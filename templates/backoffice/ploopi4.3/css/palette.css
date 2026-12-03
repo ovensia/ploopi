@@ -1,0 +1,321 @@
+/*
+    Copyright (c) 2007-2026 Ovensia
+    Contributors hold Copyright (c) to their code submissions.
+
+    This file is part of Ploopi.
+
+    Ploopi is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+
+    Ploopi is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Ploopi; if not, write to the Free Software
+    Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
+
+/******************
+  PLOOPI4.3 « CONTRASTE » : ACCESSIBILITÉ RENFORCÉE
+
+  Chargée après la feuille de ploopi4, dont elle reprend le balisage (index.tpl) :
+  - texte à 7:1 au moins (WCAG AAA), contours de saisie nets, séparateurs visibles ;
+  - menu latéral sombre sur toute la hauteur, logotype en tête ; la barre supérieure
+    commence à sa droite ;
+  - entrées de menu et commandes de 44 px (cible AAA, densité confortable) ;
+  - focus de 3 px, jaune sur le menu sombre ; état courant marqué par un filet et la
+    graisse, pas seulement par la couleur ; liens du texte soulignés ;
+  - géométrie nette (rayons de 2 à 6 px, pas d'ombre) ; thèmes clair, sombre et automatique.
+
+  Contrat avec le socle inchangé : #pagecontent.hook reste le conteneur qui défile ; la
+  taille du texte des écrans des modules reste à 12 px (leurs colonnes en dépendent) :
+  le zoom du navigateur l'agrandit sans rien casser.
+*******************/
+
+:root,
+.p4-clair {
+    --brand-950: #050507;
+    --brand-900: #0e0e12;
+    --brand-800: #16161c;
+    --brand-700: #1f1f27;
+    --brand-600: #1b3fbf;
+    --brand-500: #2f55d4;
+    --brand-400: #5a7be0;
+    --brand-300: #93a9ec;
+    --brand-200: #c3cff5;
+    --brand-100: #e0e7fb;
+    --brand-50:  #f0f3fd;
+    --accent:    #ffd23f;
+    --accent-text: #000000;
+
+    /* Surfaces et texte */
+    --bg:        #eeeeec;
+    --bg-elev:   #ffffff;
+    --surface:   #ffffff;
+    --surface-2: #f6f6f4;
+    --surface-3: #e4e4e1;
+    --border:    #9b9ba1;
+    --border-strong: #5d5d64;
+    --border-field: #3f3f46;
+    --text:      #0b0b0e;
+    --text-2:    #2c2c32;
+    --text-3:    #45454c;
+    --text-inv:  #ffffff;
+
+    --primary:   var(--brand-600);
+    --primary-hover: #142f91;
+    --primary-soft: var(--brand-50);
+    --primary-soft-2: var(--brand-100);
+    --primary-text: #16339b;
+    --on-primary: #ffffff;
+    --focus:     #0b0b0e;
+
+    --success: #0b5d2a;
+    --success-soft: #e3f4e8;
+    --warning: #6b4400;
+    --warning-soft: #fff1d6;
+    --danger:  #9b1424;
+    --danger-soft: #fce8ea;
+    --info:    #0d4a7a;
+    --info-soft: #e3eef7;
+
+    --shadow-sm: none;
+    --shadow-md: 0 2px 6px rgba(0, 0, 0, .18);
+    --shadow-lg: 0 10px 30px rgba(0, 0, 0, .3);
+    --backdrop: rgba(0, 0, 0, .6);
+}
+
+:root[data-theme="dark"] {
+    --bg:        #000000;
+    --bg-elev:   #121216;
+    --surface:   #0e0e12;
+    --surface-2: #16161b;
+    --surface-3: #22222a;
+    --border:    #6b6b75;
+    --border-strong: #9a9aa4;
+    --border-field: #a8a8b2;
+    --text:      #ffffff;
+    --text-2:    #e2e2e8;
+    --text-3:    #c4c4cc;
+    --primary:   #9db4ff;
+    --primary-hover: #bccbff;
+    --primary-soft: #1a2348;
+    --primary-soft-2: #24305e;
+    --primary-text: #b9caff;
+    --on-primary: #000000;
+    --focus:     #ffd23f;
+    --success: #6ee79a;
+    --success-soft: #0f2a1a;
+    --warning: #ffd23f;
+    --warning-soft: #2e250a;
+    --danger:  #ff8fa0;
+    --danger-soft: #36141b;
+    --info:    #8fd0ff;
+    --info-soft: #0f2536;
+    --shadow-sm: none;
+    --shadow-md: 0 2px 8px rgba(0, 0, 0, .6);
+    --shadow-lg: 0 12px 40px rgba(0, 0, 0, .7);
+    --backdrop: rgba(0, 0, 0, .7);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root[data-theme="auto"] {
+        --bg:        #000000;
+        --bg-elev:   #121216;
+        --surface:   #0e0e12;
+        --surface-2: #16161b;
+        --surface-3: #22222a;
+        --border:    #6b6b75;
+        --border-strong: #9a9aa4;
+        --border-field: #a8a8b2;
+        --text:      #ffffff;
+        --text-2:    #e2e2e8;
+        --text-3:    #c4c4cc;
+        --primary:   #9db4ff;
+        --primary-hover: #bccbff;
+        --primary-soft: #1a2348;
+        --primary-soft-2: #24305e;
+        --primary-text: #b9caff;
+        --on-primary: #000000;
+        --focus:     #ffd23f;
+        --success: #6ee79a;
+        --success-soft: #0f2a1a;
+        --warning: #ffd23f;
+        --warning-soft: #2e250a;
+        --danger:  #ff8fa0;
+        --danger-soft: #36141b;
+        --info:    #8fd0ff;
+        --info-soft: #0f2536;
+        --shadow-sm: none;
+        --shadow-md: 0 2px 8px rgba(0, 0, 0, .6);
+        --shadow-lg: 0 12px 40px rgba(0, 0, 0, .7);
+        --backdrop: rgba(0, 0, 0, .7);
+    }
+}
+
+/* Géométrie, densité, menu sombre (identique dans les deux thèmes) */
+:root {
+    --radius-sm: 2px;
+    --radius:    4px;
+    --radius-lg: 6px;
+    --sidebar-w: 272px;
+    --sidebar-rail: 76px;
+
+    --fs:        15px;
+    --fs-sm:     14px;
+    --fs-xs:     13px;
+    --control-h: 44px;
+
+    --side-bg:     #0e0e12;
+    --side-hover:  #1f1f27;
+    --side-sel:    #2a2a34;
+    --side-line:   #3a3a44;
+    --side-text:   #ffffff;
+    --side-text-2: #c8c8d0;
+}
+:root[data-density="compact"] {
+    --fs:        14px;
+    --fs-sm:     13px;
+    --fs-xs:     12px;
+    --control-h: 36px;
+}
+
+/******************
+  Focus, liens, cartes
+*******************/
+
+:focus-visible,
+.p4-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.p4-input:focus,
+.p4-select:focus { box-shadow: 0 0 0 1px var(--focus); }
+
+#pagecontent :is(p, li, dd, td) > a:not([class]) { text-decoration: underline; text-underline-offset: 2px; }
+
+.p4-card,
+.simplebloc { border-color: var(--border-strong); box-shadow: none; }
+.p4-card-header,
+.simplebloc_title { border-bottom-color: var(--border-strong); }
+.p4-btn { font-weight: 650; }
+
+/******************
+  Barre supérieure claire, à droite du menu
+*******************/
+
+.p4-topbar {
+    background: var(--surface);
+    color: var(--text);
+    border-bottom: 2px solid var(--text);
+}
+.p4-topbar .p4-btn-ghost { color: var(--text); }
+.p4-topbar .p4-btn-ghost:hover { background: var(--surface-3); color: var(--text); }
+.p4-brand,
+.p4-brand:hover { color: var(--text); }
+.p4-topbar { --logo: var(--logo-theme); }   /* barre claire : le logotype suit le thème */
+.p4-brand-ws { color: var(--text-2); border-left-color: var(--border-strong); }
+.p4-search .p4-input { background: var(--surface); border: 2px solid var(--border-field); color: var(--text); }
+.p4-search .p4-input::placeholder { color: var(--text-3); }
+.p4-search .p4-input:hover { background: var(--surface); border-color: var(--text); }
+.p4-search > .p4-icon { color: var(--text-2); }
+.p4-search .p4-kbd { background: var(--surface-2); border-color: var(--border-strong); color: var(--text-2); }
+.p4-notif .p4-count { border-color: var(--surface); }
+.p4-user-btn { color: var(--text); border-radius: var(--radius); }
+.p4-user-btn:hover { background: var(--surface-3); color: var(--text); }
+.p4-user-btn .p4-avatar { background: var(--accent); color: #000; box-shadow: inset 0 0 0 2px #000; }
+
+/******************
+  Menu latéral sombre
+*******************/
+
+.p4-sidebar { background: var(--side-bg); color: var(--side-text); border-right: 1px solid var(--side-line); }
+.p4-sidebar :focus-visible { outline-color: var(--accent); }
+.p4-sidebar-head { background: var(--side-bg); color: var(--side-text); border-bottom: 1px solid var(--side-line); }
+.p4-sidebar-head .p4-btn-ghost,
+.p4-sidebar-foot .p4-btn-ghost { color: var(--side-text); }
+.p4-sidebar-head .p4-btn-ghost:hover,
+.p4-sidebar-foot .p4-btn-ghost:hover { background: var(--side-hover); color: var(--side-text); }
+
+.p4-ws-switch,
+.p4-ws-switch:hover { background: var(--side-hover); border: 1px solid var(--side-line); color: var(--side-text); border-radius: var(--radius); }
+.p4-ws-switch:hover { border-color: var(--side-text-2); }
+.p4-ws-text small,
+.p4-ws-switch > .p4-icon { color: var(--side-text-2); }
+.p4-sidebar .p4-ws-mark { background: var(--accent); color: #000; border-radius: var(--radius-sm); }
+
+.p4-nav-title { color: var(--side-text-2); }
+.p4-nav a { height: 44px; border-radius: var(--radius); color: var(--side-text); }
+.p4-nav a .p4-icon { color: var(--side-text-2); }
+.p4-nav a:hover { background: var(--side-hover); color: var(--side-text); text-decoration: underline; text-underline-offset: 3px; }
+.p4-nav a.selected,
+.p4-nav-sub a.selected { background: var(--side-sel); color: var(--side-text); font-weight: 750; box-shadow: inset 4px 0 0 var(--accent); }
+.p4-nav a.selected .p4-icon { color: var(--accent); }
+.p4-nav-sub { border-left-color: var(--side-line); }
+.p4-nav-sub a { height: 40px; }
+.p4-nav-sub a.selected::before { display: none; }
+.p4-nav-content { color: var(--side-text-2); }
+.p4-sidebar-foot { border-top-color: var(--side-line); color: var(--side-text-2); }
+
+/* Mode à contraste forcé (Windows) : l'état courant garde un repère */
+@media (forced-colors: active) {
+    .p4-nav a.selected { outline: 2px solid CanvasText; outline-offset: -2px; }
+}
+
+/******************
+  Grand écran et tablette : menu sur toute la hauteur, logotype en tête
+*******************/
+
+@media (min-width: 900px) {
+    .p4-sidebar { top: 0; }
+    .p4-sidebar-head { display: flex; }
+    #p4-sidebar-close { display: none; }
+    .p4-topbar .p4-brand > .p4-logo { display: none; }
+    .p4-brand-ws { padding-left: 0; border-left: 0; font-size: 15px; font-weight: 650; color: var(--text); max-width: 320px; }
+    .p4-topbar { left: var(--sidebar-rail); }
+    .p4-app.p4-collapsed .p4-sidebar-head,
+    .p4-app:not(.p4-expanded) .p4-sidebar-head { justify-content: center; padding: 0; }
+    /* Menu replié : l'icône « pi » à la place du logotype */
+    .p4-app.p4-collapsed .p4-sidebar-head .p4-logo,
+    .p4-app:not(.p4-expanded) .p4-sidebar-head .p4-logo { display: none; }
+    .p4-app.p4-collapsed .p4-sidebar-head .p4-brand-mark,
+    .p4-app:not(.p4-expanded) .p4-sidebar-head .p4-brand-mark { display: block; }
+}
+@media (min-width: 1280px) {
+    .p4-topbar { left: var(--sidebar-w); }
+    .p4-app.p4-collapsed .p4-topbar { left: var(--sidebar-rail); }
+    .p4-app:not(.p4-collapsed) .p4-sidebar-head { justify-content: flex-start; padding: 0 12px 0 16px; }
+    .p4-app:not(.p4-collapsed) .p4-sidebar-head .p4-logo { display: block; }
+    .p4-app:not(.p4-collapsed) .p4-sidebar-head .p4-brand-mark { display: none; }
+}
+
+/******************
+  Connexion : panneau à gauche, visuel noir et jaune à droite
+*******************/
+
+.p4-login { background: var(--side-bg); }
+.p4-login-visual {
+    background:
+        linear-gradient(118deg, transparent 0 58%, var(--accent) 58% 64%, transparent 64%),
+        linear-gradient(118deg, var(--side-bg), var(--brand-700));
+}
+.p4-login-visual::before { opacity: .6; }
+.p4-login-visual::after { display: none; }
+.p4-login-tagline strong { color: #fff; }
+.p4-login-tagline span { opacity: 1; color: var(--side-text-2); }
+.p4-login-panel { order: -1; box-shadow: none; }
+.p4-login-form .p4-input { border-width: 2px; }
+.p4-link-btn { text-decoration: underline; text-underline-offset: 2px; }
+.p4-login-foot a { text-decoration: underline; }
+
+@media (min-width: 1024px) {
+    .p4-login { grid-template-columns: minmax(420px, 38vw) minmax(0, 1fr); }
+    .p4-login-panel { border-right: 4px solid var(--accent); }
+}
+@media (max-width: 1023px) {
+    .p4-login-panel { background: var(--surface); border: 2px solid var(--text); -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: var(--radius-lg); }
+}
+@media (max-width: 599px) {
+    .p4-login-panel { border: 0; border-top: 4px solid var(--accent); border-radius: 0; }
+}

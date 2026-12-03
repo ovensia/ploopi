@@ -51,7 +51,7 @@
     background-image: radial-gradient(rgba(255, 255, 255, .09) 1px, transparent 1px);
     background-size: 22px 22px;
 }
-/* Goutte du logo, en filets dégradés */
+/* Icône du logo (« pi » en grille de pixels), en tuiles translucides */
 .p4-login-visual::after {
     content: "";
     position: absolute;
@@ -60,7 +60,7 @@
     width: 38%;
     max-width: 400px;
     aspect-ratio: 1;
-    background: url('../img/login-goutte.svg') no-repeat center / contain;
+    background: url('../img/login-grille.svg') no-repeat center / contain;
     pointer-events: none;
 }
 .p4-login-tagline {
@@ -83,10 +83,9 @@
     box-shadow: -20px 0 60px rgba(16, 39, 44, .15);
 }
 
-.p4-login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
-.p4-login-brand .p4-brand-mark { width: 44px; height: 44px; border-radius: 10px; box-shadow: 0 6px 16px rgba(240, 180, 41, .35); }
-.p4-login-brand strong { display: block; font-family: 'Ploopi Logo', 'Nunito', var(--font); font-weight: 800; font-size: 25px; letter-spacing: -.015em; line-height: 1; color: var(--text); }
-.p4-login-brand small { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 1px; }
+.p4-login-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-bottom: 36px; }
+.p4-login-brand .p4-logo { width: 154px; height: 40px; }
+.p4-login-brand small { display: block; font-size: 12.5px; color: var(--text-3); }
 
 .p4-login-form { width: 100%; max-width: 380px; }
 .p4-login-form h1 { font-size: 26px; font-weight: 750; letter-spacing: -.02em; }
@@ -176,7 +175,8 @@
 
 /* Téléphone : bandeau puis feuille */
 @media (max-width: 599px) {
-    .p4-login { display: block; padding: 0; background: var(--surface); }
+    /* place-items de la tablette : en bloc, il réduirait le bandeau à une largeur nulle */
+    .p4-login { display: block; padding: 0; background: var(--surface); place-items: normal; }
     .p4-login-visual { position: relative; height: 26vh; min-height: 150px; }
     .p4-login-panel {
         width: 100%;

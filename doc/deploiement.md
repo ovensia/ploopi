@@ -221,6 +221,7 @@ constantes à revoir le plus souvent :
 | `_PLOOPI_MAXFILESIZE` | taille maximale d'un dépôt (à accorder avec `upload_max_filesize` et `post_max_size` de PHP) |
 | `_PLOOPI_SESSIONTIME`, `_PLOOPI_SESSION_HANDLER` | durée de session sans activité ; `php`, `db`, `file` ou `memcached` |
 | `_PLOOPI_SESSION_MAXLIFETIME` | durée de vie absolue d'une session connectée, en secondes, même entretenue (défaut 43200, soit 12 h ; 0 : pas de limite) |
+| `_PLOOPI_SESSION_REVALIDATE` | délai de relecture des droits et des espaces d'une session connectée, en secondes (défaut 60 ; 0 : à la connexion seulement). Le compte est relu à chaque requête : désactivé, supprimé, expiré ou dont le mot de passe a changé ailleurs, il perd ses sessions ouvertes |
 | `_PLOOPI_DISPLAY_ERRORS` | **`false` en production** |
 | `_PLOOPI_LOG_ERRORS_FILE` | journal des erreurs PHP (`_PLOOPI_PATHDATA/ploopi_error.log` pour les nouvelles installations, plus `/tmp`) |
 | `_PLOOPI_ADMINMAIL`, `_PLOOPI_SYSMAIL` | destinataire des alertes, expéditeur des courriels |
@@ -245,6 +246,7 @@ ajouter à côté des autres :
 
 ```php
 define ('_PLOOPI_SESSION_MAXLIFETIME', 43200);          // durée absolue d'une session, en secondes
+define ('_PLOOPI_SESSION_REVALIDATE', 60);             // relecture des droits d'une session (ajout du 9 novembre)
 define ('_PLOOPI_MAX_CONNECTION_ATTEMPS_IP', 30);       // échecs admis par adresse pendant _PLOOPI_JAILING_TIME
 define ('_PLOOPI_TRUSTED_PROXIES', '10.0.0.5');         // frontaux dont X-Forwarded-For est cru
 define ('_PLOOPI_COMPLEXE_PASSWORD_MIN_SIZE', 12);      // valait 8 : désormais exigée même sans complexité
@@ -303,6 +305,14 @@ Puis, dans le backoffice, avec un compte administrateur système :
    scripts SQL du module, retire ses fichiers obsolètes et recharge la métabase.
 
 Faire une sauvegarde **avant** toute mise à jour.
+
+**Base issue d'une Ploopi 1.9.6** : la mise à jour du socle enchaîne les scripts
+`update_ploopi_1.9.6.*` puis ceux de la branche 1.9.7 et suivants. Les requêtes qui visent
+les tables d'un module jamais installé sur la base sont sans objet et écartées ; les
+changements que les branches 1.9.6 et 1.9.7 ont portés en parallèle (colonne, index ou
+ligne déjà présents) sont signalés comme déjà appliqués. Le compte rendu de la mise à jour
+indique leur nombre ; toute autre erreur l'interrompt. Les tables MyISAM / latin1 sont
+converties en InnoDB / UTF-8 au passage.
 
 **Réindexer après la mise à jour d'octobre 2026** (remplacement de soundex-fr-bundle
 par `ploopi\phonetique`, découpage des mots en UTF-8, racines calculées sur le mot

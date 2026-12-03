@@ -56,6 +56,56 @@ feuille `css/palette.css` de la déclinaison, que `index.tpl` et `light.tpl` cha
 (WCAG AA : texte 4,5:1, contours de saisie 3:1, en clair et en sombre) sont vérifiés par
 la suite 37.
 
+Le logotype est partagé : le jeton `--logo` désigne la version du fond courant
+(`img/logo-clair.svg` ou `img/logo-sombre.svg` selon le thème, `--logo-theme`), et la
+barre supérieure de `ploopi4`, foncée dans les deux thèmes, impose `--logo-sombre`. Une
+déclinaison à barre claire le rend au thème : `.p4-topbar { --logo: var(--logo-theme); }`.
+
+### 1.2 Déclinaisons `ploopi4.2` « Horizon » et `ploopi4.3` « Contraste » : autre mise en page
+
+Même mécanisme que `ploopi4.1`, mais la feuille de la déclinaison va au-delà des couleurs :
+elle réorganise aussi le shell, sur le balisage de `index.tpl` inchangé. Écrans refondus,
+comportements (`js/shell.js`), thèmes, densité et contrat avec les modules (§ 2) restent
+ceux de `ploopi4`.
+
+| | `ploopi4.2` « Horizon » | `ploopi4.3` « Contraste » |
+|---|---|---|
+| Intention | aéré, éditorial | accessibilité d'abord |
+| Navigation (900 px et plus) | horizontale : modules en onglets soulignés, qui passent à la ligne plutôt que de se cacher ; menu du module courant en seconde barre de pastilles, avec ses sections | verticale, menu sombre sur toute la hauteur, logotype en tête ; barre supérieure à sa droite ; rail entre 900 et 1279 px |
+| Téléphone | tiroir de `ploopi4` | tiroir de `ploopi4`, sombre |
+| Contenu | centré, 1360 px au plus ; titres de page à empattement (polices du système) | pleine largeur ; texte du shell à 15 px |
+| Palette | prune et ocre sur fond papier | noir, blanc, bleu franc, repères jaunes |
+| Contrastes (suite 37) | WCAG AA | WCAG AAA (texte 7:1), menu sombre à 7:1 |
+| Repères | onglet courant souligné et en gras | entrée courante : filet jaune, gras, fond ; liens du texte soulignés ; focus de 3 px (jaune sur le menu) ; contours de saisie de 2 px |
+| Géométrie | rayons de 8 à 18 px, ombres légères | rayons de 2 à 6 px, sans ombre ; commandes de 44 px (densité confortable) |
+| Connexion | carte centrée sous un horizon dégradé | panneau à gauche, visuel noir et jaune à droite |
+
+| Horizon | Contraste |
+|---|---|
+| ![Horizon : administration](../screenshots/ploopi4.2/administration.png) | ![Contraste : administration](../screenshots/ploopi4.3/administration.png) |
+| ![Horizon : connexion](../screenshots/ploopi4.2/connexion.png) | ![Contraste : connexion](../screenshots/ploopi4.3/connexion.png) |
+| ![Horizon : thème sombre](../screenshots/ploopi4.2/documents_sombre.png) | ![Contraste : thème sombre](../screenshots/ploopi4.3/documents_sombre.png) |
+| ![Horizon : tablette](../screenshots/ploopi4.2/tablette.png) | ![Contraste : tablette](../screenshots/ploopi4.3/tablette.png) |
+| ![Horizon : téléphone](../screenshots/ploopi4.2/telephone.png) | ![Contraste : téléphone](../screenshots/ploopi4.3/telephone.png) |
+
+Écrire une telle déclinaison :
+
+- partir du balisage de `ploopi4` et de ses classes `p4-*` ; ne jamais toucher à
+  `#pagecontent.hook`, qui doit rester le conteneur qui défile ;
+- les règles du rail et du menu réduit de `ploopi4` portent des `!important` : `Horizon`
+  les neutralise par un préfixe plus spécifique (`:root .p4-body .p4-app …`) ;
+- le réglage « menu réduit » (`Alt M`, mémorisé dans le navigateur) est commun à toutes
+  les déclinaisons ; sous `Horizon`, sans menu latéral à partir de 900 px, il y est sans
+  effet ;
+- vérifier les contrastes en ajoutant la déclinaison à la liste de la suite 37, et passer
+  le parcours navigateur (`tests/instance.sh navigateur`) avec l'espace sous ce gabarit.
+
+Limites : la zone historique (écrans des modules) reste à 12 px, dont dépendent leurs
+colonnes en pixels — le zoom du navigateur l'agrandit sans rien casser ; l'entrée de menu
+courante n'est signalée que par sa classe `selected` (pas d'`aria-current`, qui demanderait
+une variable de plus dans `index.tpl`) ; sous `Horizon`, la hauteur maximale de
+l'arborescence des espaces suppose trois lignes d'onglets au plus.
+
 ## 2. Ce qui ne change pas : le contrat avec le socle et les modules
 
 Celui de `ploopi3`, vérifié par la suite 37 :
@@ -87,7 +137,10 @@ templates/backoffice/ploopi4/
 ├── js/shell.js        ploopi.shell : menus, menu latéral, thème, densité, tiroirs,
 │                      raccourcis, page de connexion
 ├── img/icons.svg      sprite Tabler (tools/ploopi4_icones.php), plus img/ de ploopi3
-├── fonts/             Inter (OFL), auto-hébergée ; Nunito réduite aux lettres du logotype
+├── img/logo-*.svg     logotype en grille de pixels (jeton --logo) : logo-clair (dégradé,
+│                      fonds clairs), logo-sombre (nuit dégradé : fonds sombres) ;
+│                      logo.svg, favicon.png, template/logo_ios.png : icône « pi »
+├── fonts/             Inter (OFL), auto-hébergée
 └── css/
     ├── base_0_jetons.css          palette claire et sombre, densité, variables --p3-*
     ├── base_1_socle.css           éléments de base, interface .p4-ui / zone historique

@@ -2,9 +2,9 @@
 <ploopi>
     <moduletype>
         <label>doc</label>
-        <version>4.10.25</version>
+        <version>4.10.26</version>
         <author>Ovensia</author>
-        <date>20261011180000</date>
+        <date>20261125000000</date>
         <description>Gestion de Documents</description>
         <paramtype>
             <name>doc_viewfoldersinblock</name>

@@ -266,4 +266,23 @@ $ploopi_errormsg[_PLOOPI_ERROR_LOSTPASSWORD_UNAVAILABLE]  = 'La récupération d
 $ploopi_msg[_PLOOPI_MSG_MAILSENT]      = 'Si ce compte existe et porte une adresse de courriel, un message lui a été envoyé';
 $ploopi_msg[_PLOOPI_MSG_PASSWORDSENT]  = 'Votre mot de passe a été modifié';
 
+/**
+ * Authentification déléguée à un SSO
+ */
+
+define ('_PLOOPI_SSO_NOACCESS',         'Vous n\'êtes pas autorisé à accéder à cette application. Rapprochez-vous de l\'administrateur du site pour demander des droits de connexion.');
+define ('_PLOOPI_SSO_TITLE',            'Accès à l\'application');
+define ('_PLOOPI_SSO_LOGGEDOUT_TITLE',  'Vous êtes déconnecté de l\'application');
+define ('_PLOOPI_SSO_LOGGEDOUT',        'Votre session applicative est fermée.');
+define ('_PLOOPI_SSO_SESSION_WARNING',  'Attention : votre session SSO reste active tant que vous ne vous déconnecterez pas du SSO.');
+define ('_PLOOPI_SSO_RETURN',           'Retour SSO');
+define ('_PLOOPI_SSO_RETURN_TITLE',     'Revenir au portail d\'authentification');
+define ('_PLOOPI_SSO_RETRY',            'Se reconnecter');
+
+$ploopi_errormsg[_PLOOPI_ERROR_SSO_NOACCOUNT]   = 'Aucun compte ne correspond à votre identité';
+$ploopi_errormsg[_PLOOPI_ERROR_SSO_FAILED]      = 'L\'authentification auprès du SSO a échoué';
+$ploopi_errormsg[_PLOOPI_ERROR_SSO_UNAVAILABLE] = 'Le service d\'authentification est momentanément indisponible';
+$ploopi_errormsg[_PLOOPI_ERROR_SSO_MFA]         = 'Cette application exige une double authentification (carte agent, application d\'authentification…) : reconnectez-vous au portail avec l\'une de ces méthodes';
+
+
 ?>

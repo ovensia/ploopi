@@ -286,7 +286,21 @@ if ($booNew)
 }
 else echo ui::field(_SYSTEM_LABEL_LOGIN, ui::readonly($user->fields['login']), array('width' => 'c12'));
 
-if (!$booReadonly)
+// Authentification déléguée à un SSO : identifiant d'appariement, attribué par un administrateur seulement
+if (ploopi\auth::issso())
+{
+    if ($booProfile || $booReadonly) echo ui::field(_SYSTEM_LABEL_SSO_UID, ui::readonly($user->fields['sso_uid']), array('width' => 'c12'));
+    else
+    {
+        $strSsoHint = ui::e(_SYSTEM_LABEL_SSO_UID_HELP);
+        if (!empty($_SESSION['system']['save_user_ssoerror'])) $strSsoHint = '<span class="p4-text-danger">'.ui::e(str_replace('<SSO_UID>', $_SESSION['system']['save_user_ssoerror'], _SYSTEM_USERF_SSO_UID_EXISTS)).'</span>';
+        echo ui::field(_SYSTEM_LABEL_SSO_UID, ui::input('user_sso_uid', $user->fields['sso_uid'], array('maxlength' => 255, 'autocomplete' => 'off', 'class' => 'p4-input p4-mono')), array('for' => 'user_sso_uid', 'width' => 'c12', 'hint' => $strSsoHint));
+    }
+    if ($user->fields['sso_rattachement'] != '') echo ui::field(_SYSTEM_LABEL_SSO_RATTACHEMENT, ui::readonly($user->fields['sso_rattachement']), array('width' => 'c12'));
+}
+
+// Mot de passe : sans objet quand l'authentification est déléguée à un SSO
+if (!$booReadonly && ploopi\auth::ispasswordallowed())
 {
     $intMinChar = _PLOOPI_USE_COMPLEXE_PASSWORD ? _PLOOPI_COMPLEXE_PASSWORD_MIN_SIZE : 6;
 
@@ -305,7 +319,7 @@ if (!$booReadonly)
     echo ui::field(_SYSTEM_LABEL_PASSWORD_CONFIRM, ui::input('usernewpass_confirm', '', array('type' => 'password', 'autocomplete' => 'new-password')), array('for' => 'usernewpass_confirm', 'required' => $booNew));
 }
 
-if (!empty($user->fields['password_validity']) && !empty($user->fields['password_last_update']))
+if (ploopi\auth::ispasswordallowed() && !empty($user->fields['password_validity']) && !empty($user->fields['password_last_update']))
 {
     echo ui::field(_SYSTEM_USERF_PASSWORD_EXPIRE, ui::readonly(date('d/m/Y', ploopi\date::timestamp2unixtimestamp($user->fields['password_last_update']) + $user->fields['password_validity'] * 86400)));
 }
@@ -317,10 +331,10 @@ if ($booProfile)
 }
 else
 {
-    echo ui::field(_SYSTEM_USERF_PASSWORD_VALIDITY, ui::input('user_password_validity', $user->fields['password_validity'], array('type' => 'number', 'min' => 0, 'check' => 'emptyint', 'label' => _SYSTEM_USERF_PASSWORD_VALIDITY)), array('for' => 'user_password_validity', 'hint' => ui::e(_SYSTEM_USERF_PASSWORD_VALIDITY_HINT)));
+    if (ploopi\auth::ispasswordallowed()) echo ui::field(_SYSTEM_USERF_PASSWORD_VALIDITY, ui::input('user_password_validity', $user->fields['password_validity'], array('type' => 'number', 'min' => 0, 'check' => 'emptyint', 'label' => _SYSTEM_USERF_PASSWORD_VALIDITY)), array('for' => 'user_password_validity', 'hint' => ui::e(_SYSTEM_USERF_PASSWORD_VALIDITY_HINT)));
     echo ui::field(_SYSTEM_LABEL_EXPIRATION_DATE, ui::date('user_date_expire', $user->fields['date_expire']), array('for' => 'user_date_expire', 'hint' => ui::e(_SYSTEM_USERF_EXPIRE_HINT)));
     echo '<div class="p4-c12 p4-toggles">';
-    echo ui::toggle('user_password_force_update', !empty($user->fields['password_force_update']), _SYSTEM_USERF_FORCEUPDATE, ui::e(_SYSTEM_USERF_FORCEUPDATE_HINT));
+    if (ploopi\auth::ispasswordallowed()) echo ui::toggle('user_password_force_update', !empty($user->fields['password_force_update']), _SYSTEM_USERF_FORCEUPDATE, ui::e(_SYSTEM_USERF_FORCEUPDATE_HINT));
     echo ui::toggle('user_disabled', !empty($user->fields['disabled']), _SYSTEM_USERF_DISABLED, ui::e(_SYSTEM_USERF_DISABLED_HINT));
     echo '</div>';
 

@@ -117,6 +117,13 @@ $arrRep = $funcTelecharger($arrDocs['image']['md5'], '&attachement=0');
 T::chk('image PNG effectivement servie',            strpos($arrRep['body'], "\x89PNG") !== false);
 T::chk('image en inline : reste en inline',         stripos($arrRep['headers'], 'Content-disposition: inline') !== false, '(pas de régression sur les aperçus)');
 
+// Réponse non compressée : aucun Content-Encoding (« none » et « identity » ne sont pas des
+// codages valides dans cet en-tête, RFC 9110 § 8.4) ; téléchargement et réponse non HTML
+$funcCodage = function($strEntetes) { return preg_match('/^Content-Encoding:\s*(none|identity)\s*$/mi', $strEntetes) === 0; };
+T::chk('téléchargement : ni « none » ni « identity » en Content-Encoding', $funcCodage($arrRep['headers']), preg_match('/^Content-Encoding:.*$/mi', $arrRep['headers'], $arrM) ? trim($arrM[0]) : '');
+$arrRep = H::req('/robots.txt');
+T::chk('réponse non HTML : ni « none » ni « identity » en Content-Encoding', $arrRep['code'] === 200 && $funcCodage($arrRep['headers']), "HTTP {$arrRep['code']}".(preg_match('/^Content-Encoding:.*$/mi', $arrRep['headers'], $arrM) ? ', '.trim($arrM[0]) : ''));
+
 T::section('XSS stockée dans l\'annuaire');
 $strCharge = 'a" onmouseover="alert(1)" x="@evil.test';
 $strMailInitial = db()->query('SELECT email FROM ploopi_user WHERE id = 2')->fetch_assoc()['email'];

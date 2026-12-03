@@ -45,6 +45,14 @@ abstract class loader
     private static $initsession = false;
 
     /**
+     * Vrai quand le rechargement de la session est la relecture périodique des droits :
+     * l'utilisateur reste sur l'écran où il est.
+     *
+     * @var boolean
+     */
+    private static $booRevalidation = false;
+
+    /**
      * Vrai quand les paramètres de la requête arrivent chiffrés (ploopi_url) : produits
      * par le serveur, donc pas choisis par le visiteur.
      *
@@ -194,6 +202,15 @@ abstract class loader
      * Connexion à la base de données.
      * Mise à jour de la session
      *
+     * Options (toutes facultatives, par défaut le comportement d'index.php / admin.php) :
+     * - script    : nom du script courant (get_script(), en-têtes CSP), 'index' par défaut ;
+     * - session   : false pour ne démarrer aucune session (appels de machine à machine) ;
+     * - rewrite   : false pour ne pas appliquer le rewriting inverse (include/rewrite.php des modules) ;
+     * - importgpr : false pour laisser les entrées telles quelles (ni déchiffrement de ploopi_url,
+     *               ni filtrage), pour un point d'entrée qui les traite lui-même.
+     *
+     * @param array $arrOptions options de démarrage
+     *
      * @package ploopi
      * @subpackage loader
      * @copyright Ovensia
@@ -201,8 +218,11 @@ abstract class loader
      * @author Ovensia
      */
 
-    public static function boot()
+    public static function boot($arrOptions = array())
     {
+        $arrOptions = array_merge(array('script' => null, 'session' => true, 'rewrite' => true, 'importgpr' => true), $arrOptions);
+        if (!is_null($arrOptions['script'])) self::$script = (string) $arrOptions['script'];
+
         /**
          * Démarrage du timer principal.
          */
@@ -271,7 +291,7 @@ abstract class loader
          * Initialisation du gestionnaire de session
          */
 
-        if (_PLOOPI_SESSION_HANDLER != 'php') {
+        if ($arrOptions['session'] && _PLOOPI_SESSION_HANDLER != 'php') {
 
             /**
              * Gestionnaire interne de session
@@ -296,50 +316,60 @@ abstract class loader
          * session.cookie_samesite n'existe qu'à partir de PHP 7.3 ; ini_set() y est sans
          * effet sur les versions antérieures.
          */
-        ini_set('session.use_only_cookies', '1');
-        ini_set('session.use_trans_sid', '0');
-        ini_set('session.cookie_httponly', '1');
-        ini_set('session.cookie_samesite', 'Lax');
-        // Identifiant de session inconnu du serveur refusé
-        ini_set('session.use_strict_mode', '1');
-        if (self::_isssl()) ini_set('session.cookie_secure', '1');
+        if ($arrOptions['session']) {
+            self::_sessionini('session.use_only_cookies', '1');
+            self::_sessionini('session.use_trans_sid', '0');
+            self::_sessionini('session.cookie_httponly', '1');
+            self::_sessionini('session.cookie_samesite', 'Lax');
+            // Identifiant de session inconnu du serveur refusé
+            self::_sessionini('session.use_strict_mode', '1');
+            if (self::_isssl()) self::_sessionini('session.cookie_secure', '1');
 
-        /**
-         * Démarrage de la session
-         */
-        ini_set('session.gc_probability', 10);
-        ini_set('session.gc_maxlifetime', _PLOOPI_SESSIONTIME);
-        session_start();
+            /**
+             * Démarrage de la session
+             */
+            self::_sessionini('session.gc_probability', '10');
+            self::_sessionini('session.gc_maxlifetime', (string) _PLOOPI_SESSIONTIME);
+            session_start();
+        }
 
         /**
          * Traitement du rewriting inverse
          */
-        self::_rewrite();
+        if ($arrOptions['rewrite']) self::_rewrite();
 
         /**
          * Filtrage des variables entrantes
          */
-        self::_importgpr();
+        if ($arrOptions['importgpr']) self::_importgpr();
 
-        /**
-         * Séquence de logout
-         */
-        // Déconnexion d'une session connectée : jeton exigé
-        if (isset($_REQUEST['ploopi_logout']) && self::checktoken()) system::logout(0, 0, false);
+        if ($arrOptions['session']) {
+            /**
+             * Séquence de logout
+             * En mode SSO, la déconnexion est prise en charge par la façade
+             * d'authentification : selon la configuration, elle se limite à la
+             * session applicative ou ferme également la session du portail.
+             */
+            // Déconnexion d'une session connectée : jeton exigé
+            if (isset($_REQUEST['ploopi_logout']) && self::checktoken()) {
+                if (auth::issso()) auth::logout();
+                else system::logout(0, 0, false);
+            }
 
-        /**
-         * Pas de session, ou host différent => init session
-         */
-        if (empty($_SESSION) || (!empty($_SESSION['ploopi']['host']) && $_SESSION['ploopi']['host'] != $_SERVER['HTTP_HOST']))  {
-            if (!empty($_SESSION)) error::syslog(LOG_INFO, 'Réinitialisation de session liée à un changement de domaine');
-            session::reset();
-            self::$initsession = true;
+            /**
+             * Pas de session, ou host différent => init session
+             */
+            if (empty($_SESSION) || (!empty($_SESSION['ploopi']['host']) && $_SESSION['ploopi']['host'] != $_SERVER['HTTP_HOST']))  {
+                if (!empty($_SESSION)) error::syslog(LOG_INFO, 'Réinitialisation de session liée à un changement de domaine');
+                session::reset();
+                self::$initsession = true;
+            }
+
+            /**
+             * Mise à jour des données de la session
+             */
+            session::update();
         }
-
-        /**
-         * Mise à jour des données de la session
-         */
-        session::update();
 
         /**
          * Initialisation du header par défaut
@@ -491,6 +521,28 @@ abstract class loader
      * @license GNU General Public License (GPL)
      * @author Ovensia
      */
+
+    /**
+     * Règle une option de session avant session_start().
+     *
+     * PHP 8.4.28 / 8.5.13 et suivants lèvent une erreur à toute modification d'un
+     * réglage de session à l'exécution quand session.upload_progress.enabled est
+     * actif (ancien .htaccess) : un réglage déjà à la bonne valeur n'est pas touché,
+     * un refus est journalisé au lieu d'interrompre la page.
+     *
+     * @param string $strName réglage
+     * @param string $strValue valeur
+     */
+    private static function _sessionini($strName, $strValue)
+    {
+        $mixActuel = ini_get($strName);
+        if ($mixActuel !== false && (string) $mixActuel === $strValue) return;
+        // Les booléens se lisent « 1 » ou « » selon leur origine (.htaccess, php.ini)
+        if (in_array($strValue, array('0', '1'), true) && in_array(strtolower((string) $mixActuel), $strValue === '1' ? array('on', 'true', 'yes') : array('', 'off', 'false', 'no'), true)) return;
+
+        try { ini_set($strName, $strValue); }
+        catch (\Error $e) { error::syslog(LOG_WARNING, "Réglage {$strName} = {$strValue} refusé par PHP ({$e->getMessage()}) : le fixer dans .htaccess ou php.ini"); }
+    }
 
     private static function _isssl()
     {
@@ -709,6 +761,14 @@ abstract class loader
 
     public static function dispatch()
     {
+        // Modules écrits pour le socle 1.9 (via une couche de compatibilité) :
+        // leurs scripts, inclus dans la portée de cette méthode, attendent $db, $skin et
+        // $ploopi_timer globaux. Un module 2.x qui les affecte au niveau du script (et non
+        // dans une fonction) écrit donc la variable globale : modules/system n'y met que
+        // ploopi\db::get(), la connexion déjà partagée.
+        global $db;
+        global $skin;
+        global $ploopi_timer;
         global $template_body;
         global $ploopi_viewmodes;
         global $ploopi_system_levels;
@@ -739,7 +799,11 @@ abstract class loader
             break;
 
             case 'webservice':
-                if (isset($_REQUEST['ploopi_login'])) self::start();
+                // L'authentification par identifiant et mot de passe n'est
+                // acceptée qu'en mode local : sans ce contrôle, le webservice
+                // resterait un second chemin d'authentification ouvert alors
+                // que le site est raccordé à un SSO.
+                if (isset($_REQUEST['ploopi_login']) && auth::ispasswordallowed()) self::start();
                 else self::startlight();
                 include_once './include/webservice.php';
             break;
@@ -760,6 +824,9 @@ abstract class loader
                         $_SESSION['ploopi']['workspaceid'] = $_SESSION['ploopi']['frontoffice']['workspaceid'] = $_SESSION['ploopi']['hosts']['frontoffice'][0];
                     }
                 }
+
+                // Opérations rapides : le compte d'une session connectée est relu aussi
+                self::_checkaccount(false);
 
                 self::_setheader();
                 self::_setheader_connected();
@@ -872,9 +939,24 @@ abstract class loader
 
         /**
          * Gestion de la connexion d'un utilisateur
+         *
+         * Deux chemins mènent à l'ouverture d'une session :
+         * - le couple identifiant / mot de passe géré par Ploopi (mode 'local') ;
+         * - la délégation à un SSO, en fédération d'identités OpenID Connect
+         *   (mode 'oidc') ou derrière un Reverse Proxy SSO (mode 'proxy').
+         *
+         * Les deux chemins convergent vers la même séquence d'ouverture de
+         * session : $arrAuthUser porte alors la ligne ploopi_user de
+         * l'utilisateur authentifié.
          */
 
-        if ((!empty($_REQUEST['ploopi_login']) && !empty($_REQUEST['ploopi_password'])))
+        $arrAuthUser = false;
+
+        if (auth::issso())
+        {
+            $arrAuthUser = auth::authenticate(self::$script);
+        }
+        elseif ((!empty($_REQUEST['ploopi_login']) && !empty($_REQUEST['ploopi_password'])))
         {
             /**
              * Trop d'échecs depuis cette adresse, tous comptes confondus : refus sans
@@ -913,8 +995,19 @@ abstract class loader
                 $booJailed = $fields['jailed_since'] > 0 && $fields['jailed_since'] + _PLOOPI_JAILING_TIME > date::createtimestamp();
 
                 /**
-                 * Mot de passe vérifié AVANT les états du compte : suspendu ou désactivé,
-                 * un compte ne se signale qu'à qui connaît son mot de passe.
+                 * Compte suspendu : la réponse d'un échec, quel que soit le mot de passe. La
+                 * vérification est faite quand même : la durée ne trahit pas la suspension.
+                 */
+                if ($booJailed) {
+                    user::password_verify($_REQUEST['ploopi_password'], $_REQUEST['ploopi_login'], $fields['password']);
+                    user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, $_REQUEST['ploopi_login'],_PLOOPI_MODULE_SYSTEM,_PLOOPI_MODULE_SYSTEM);
+                    error::syslog(LOG_INFO, "Le compte {$_REQUEST['ploopi_login']} est suspendu pendant "._PLOOPI_JAILING_TIME."s suite à un trop grand nombre de tentatives de connexion");
+                    system::logout(_PLOOPI_ERROR_LOGINERROR);
+                }
+
+                /**
+                 * Mot de passe vérifié AVANT l'état désactivé : un compte désactivé ne se
+                 * signale qu'à qui connaît son mot de passe.
                  */
                 // Mot de passe erronné
                 $booPasswordOk = true;
@@ -922,17 +1015,14 @@ abstract class loader
                     if (!user::password_verify($_REQUEST['ploopi_password'], $_REQUEST['ploopi_login'], $fields['password'], true)) {
                         $booPasswordOk = false;
 
-                        if (!$booJailed)
-                        {
-                            $objUser = new user();
-                            $objUser->open($fields['id']);
-                            $objUser->fields['failed_attemps']++;
-                            // Nombre de tentatives echouées trop élevé ? => case prison
-                            if (_PLOOPI_MAX_CONNECTION_ATTEMPS && $objUser->fields['failed_attemps'] >= _PLOOPI_MAX_CONNECTION_ATTEMPS) {
-                                $objUser->fields['jailed_since'] = date::createtimestamp();
-                            }
-                            $objUser->save();
+                        $objUser = new user();
+                        $objUser->open($fields['id']);
+                        $objUser->fields['failed_attemps']++;
+                        // Nombre de tentatives echouées trop élevé ? => case prison
+                        if (_PLOOPI_MAX_CONNECTION_ATTEMPS && $objUser->fields['failed_attemps'] >= _PLOOPI_MAX_CONNECTION_ATTEMPS) {
+                            $objUser->fields['jailed_since'] = date::createtimestamp();
                         }
+                        $objUser->save();
 
                         user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, $_REQUEST['ploopi_login'], _PLOOPI_MODULE_SYSTEM, _PLOOPI_MODULE_SYSTEM);
                         error::syslog(LOG_INFO, "Mot de passe incorrect pour {$_REQUEST['ploopi_login']}");
@@ -941,12 +1031,6 @@ abstract class loader
                     // Connexion avec algo de chiffrement
                     // Nécessité de changer de mot de passe
                     else $fields['password_force_update'] = 1;
-                }
-
-                if ($booJailed) {
-                    user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, $_REQUEST['ploopi_login'],_PLOOPI_MODULE_SYSTEM,_PLOOPI_MODULE_SYSTEM);
-                    error::syslog(LOG_INFO, "Le compte {$_REQUEST['ploopi_login']} est suspendu pendant "._PLOOPI_JAILING_TIME."s suite à un trop grand nombre de tentatives de connexion");
-                    system::logout(_PLOOPI_ERROR_ACCOUNTJAILED);
                 }
 
                 // Compte désactivé
@@ -1021,39 +1105,77 @@ abstract class loader
                 }
 
 
-                $_SESSION['ploopi']['login'] = $fields['login'];
-                $_SESSION['ploopi']['userid'] = $fields['id'];
-                $_SESSION['ploopi']['user'] = $fields;
+                $arrAuthUser = $fields;
+            }
+            else
+            {
+                // Même coût qu'un compte existant : la durée ne révèle pas l'identifiant
+                user::password_verify($_REQUEST['ploopi_password'], $_REQUEST['ploopi_login'], user::DUMMY_HASH);
+                user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, $_REQUEST['ploopi_login'], _PLOOPI_MODULE_SYSTEM, _PLOOPI_MODULE_SYSTEM);
+                error::syslog(LOG_INFO, "Utilisateur inconnu ({$_REQUEST['ploopi_login']})");
+                system::logout(_PLOOPI_ERROR_LOGINERROR);
+            }
+        }
 
-                user_action_log::record(_SYSTEM_ACTION_LOGIN_OK, $_REQUEST['ploopi_login'],_PLOOPI_MODULE_SYSTEM,_PLOOPI_MODULE_SYSTEM);
+        /**
+         * Ouverture de session, commune au mode local et aux modes SSO
+         */
 
-                $objUser = new user();
-                $objUser->open($fields['id']);
-                $objUser->fields['last_connection'] = date::createtimestamp();
-                $objUser->save();
+        if (!empty($arrAuthUser))
+        {
+            $fields = $arrAuthUser;
 
-                // Reset de la session + nouvel ID
-                session::reset();
-                // Indique qu'il faut recharger la session
-                self::$initsession = true;
+            $_SESSION['ploopi']['login'] = $fields['login'];
+            $_SESSION['ploopi']['userid'] = $fields['id'];
+            $_SESSION['ploopi']['user'] = $fields;
 
-                $_SESSION['ploopi']['login'] = $fields['login'];
-                $_SESSION['ploopi']['userid'] = $fields['id'];
-                $_SESSION['ploopi']['user'] = $fields;
+            user_action_log::record(_SYSTEM_ACTION_LOGIN_OK, $fields['login'],_PLOOPI_MODULE_SYSTEM,_PLOOPI_MODULE_SYSTEM);
 
-                // Vérification de la validité du profil
-                // Il faut récupérer la liste des champs à contrôler dans les paramètres du module system
-                $objParamDefault = new param_default();
-                if ($objParamDefault->open(1, 'system_user_required_fields') && !empty($objParamDefault->fields['value']))
+            $objUser = new user();
+            $objUser->open($fields['id']);
+            $objUser->fields['last_connection'] = date::createtimestamp();
+            $objUser->save();
+
+            // Contexte SSO à reporter dans la nouvelle session (vidée par le reset)
+            $arrSsoContext = isset($_SESSION['ploopi']['sso']) ? $_SESSION['ploopi']['sso'] : array();
+            $strSsoIdToken = isset($_SESSION['ploopi']['sso_idtoken']) ? $_SESSION['ploopi']['sso_idtoken'] : '';
+            $strSsoTarget = isset($_SESSION['ploopi']['sso_target']) ? $_SESSION['ploopi']['sso_target'] : '';
+
+            // Reset de la session + nouvel ID
+            session::reset();
+            // Indique qu'il faut recharger la session
+            self::$initsession = true;
+
+            $_SESSION['ploopi']['login'] = $fields['login'];
+            $_SESSION['ploopi']['userid'] = $fields['id'];
+            $_SESSION['ploopi']['user'] = $fields;
+            // Un mot de passe changé après cet instant ferme la session
+            $_SESSION['ploopi']['login_ts'] = date::createtimestamp();
+
+            if (!empty($arrSsoContext)) $_SESSION['ploopi']['sso'] = $arrSsoContext;
+            if ($strSsoIdToken !== '') $_SESSION['ploopi']['sso_idtoken'] = $strSsoIdToken;
+
+            // Vérification de la validité du profil
+            // Il faut récupérer la liste des champs à contrôler dans les paramètres du module system
+            $objParamDefault = new param_default();
+            if ($objParamDefault->open(1, 'system_user_required_fields') && !empty($objParamDefault->fields['value']))
+            {
+                foreach(explode(',', $objParamDefault->fields['value']) as $strField)
                 {
-                    foreach(explode(',', $objParamDefault->fields['value']) as $strField)
-                    {
-                        $strField = trim($strField);
-                        if (isset($fields[$strField]) && $fields[$strField] == '') { $_SESSION['ploopi']['updateprofile'] = true; break; }
-                    }
+                    $strField = trim($strField);
+                    if (isset($fields[$strField]) && $fields[$strField] == '') { $_SESSION['ploopi']['updateprofile'] = true; break; }
                 }
+            }
 
-                if (empty($_REQUEST['noredir'])) {
+            if (empty($_REQUEST['noredir'])) {
+                // En mode SSO, on ramène l'utilisateur là où il souhaitait aller
+                // avant d'être dérouté vers le portail d'authentification.
+                if (auth::issso()) {
+                    // $strSsoTarget est relatif à la racine du site, _PLOOPI_BASEPATH
+                    // portant déjà le chemin d'installation.
+                    $strLoginRedirect = _PLOOPI_BASEPATH.'/'.(($strSsoTarget !== '') ? $strSsoTarget : basename(!empty($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : 'admin.php'));
+                }
+                else {
                     // Gestion de la redirection après login (en fonction de l'url de provenance et du script d'authentification)
                     $arrReferer = isset($_SERVER['HTTP_REFERER']) ? parse_url($_SERVER['HTTP_REFERER']) : array(); // Provenance
                     $arrRequest = isset($_SERVER['REQUEST_URI']) ? parse_url($_SERVER['REQUEST_URI']) : array();  // Demande d'authentification
@@ -1073,17 +1195,13 @@ abstract class loader
                     // on force la redirection sur le domaine+script courant
                     else $strLoginRedirect = _PLOOPI_BASEPATH.'/'.$strRequestScript;
                 }
-
-            }
-            else
-            {
-                // Même coût qu'un compte existant : la durée ne révèle pas l'identifiant
-                user::password_verify($_REQUEST['ploopi_password'], $_REQUEST['ploopi_login'], user::DUMMY_HASH);
-                user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, $_REQUEST['ploopi_login'], _PLOOPI_MODULE_SYSTEM, _PLOOPI_MODULE_SYSTEM);
-                error::syslog(LOG_INFO, "Utilisateur inconnu ({$_REQUEST['ploopi_login']})");
-                system::logout(_PLOOPI_ERROR_LOGINERROR);
             }
         }
+
+        /**
+         * Session connectée : compte relu à chaque requête, droits relus périodiquement
+         */
+        self::_checkaccount(true);
 
         /**
          * Permet de forcer un rechargement de session
@@ -1119,6 +1237,10 @@ abstract class loader
                 else
                 {
                     $newmode = (_PLOOPI_FRONTOFFICE && is_dir('./modules/webedit/') && isset($_SESSION['ploopi']['hosts']['frontoffice'][0])) ? 'frontoffice' : 'backoffice';
+
+                    // SSO OIDC : sur un site doté d'un frontoffice, c'est ici seulement que l'on sait
+                    // si index.php sert le backoffice (auth::authenticate() ne redirige pas avant)
+                    if ($newmode == 'backoffice' && self::$script == 'index') auth::redirectbackoffice();
 
                     if ($_SESSION['ploopi']['mode'] != $newmode && $newmode == 'frontoffice')
                     {
@@ -1261,7 +1383,7 @@ abstract class loader
                 $_SESSION['ploopi']['workspaces_allowed'] = array();
                 foreach($_SESSION['ploopi']['workspaces'] as $idwsp => $workspace) if (!empty($workspace['adminlevel'])) $_SESSION['ploopi']['workspaces_allowed'][] = $idwsp;
 
-                if (!isset($_REQUEST['reloadsession'])) $ploopi_mainmenu = _PLOOPI_MENU_WORKSPACES;
+                if (!isset($_REQUEST['reloadsession']) && !self::$booRevalidation) $ploopi_mainmenu = _PLOOPI_MENU_WORKSPACES;
             }
         }
 
@@ -1614,6 +1736,8 @@ abstract class loader
             $objConnectedUser->fields['module_id'] = isset($_SESSION['ploopi']['moduleid']) ? intval($_SESSION['ploopi']['moduleid'], 10) : 0;
             $objConnectedUser->fields['timestp'] = date::createtimestamp();
             $objConnectedUser->save();
+            // Désormais suivie : la ligne effacée par un administrateur ferme la session
+            if (!empty($_SESSION['ploopi']['userid'])) $_SESSION['ploopi']['connecteduser_suivi'] = 1;
             $db->query("SELECT count(*) as c FROM ploopi_connecteduser WHERE user_id > 0");
             $row = $db->fetchrow();
             $_SESSION['ploopi']['connectedusers'] = $row['c'];
@@ -1647,6 +1771,58 @@ abstract class loader
         }
 
         $_SESSION['ploopi']['uri'] = (empty($_SERVER['QUERY_STRING'])) ? '' : "admin.php?{$_SERVER['QUERY_STRING']}";
+    }
+
+    /**
+     * Vérifie que le compte d'une session connectée peut encore l'être.
+     *
+     * Le compte est relu à chaque requête ; la session est fermée s'il a été
+     * supprimé, désactivé ou s'il a expiré, si son mot de passe a changé depuis la connexion
+     * (hors changement fait dans la session même, cf. user::save), ou si un administrateur
+     * a effacé la ligne de la session parmi les utilisateurs connectés. Les droits et les
+     * espaces sont relus toutes les _PLOOPI_SESSION_REVALIDATE secondes (60 par défaut).
+     *
+     * @param boolean $booDroits true pour relire aussi, périodiquement, droits et espaces
+     */
+
+    private static function _checkaccount($booDroits)
+    {
+        if (empty($_SESSION['ploopi']['userid'])) return;
+
+        $db = db::get();
+
+        // Session ouverte avant la mise à jour : sa date de connexion est inconnue
+        if (empty($_SESSION['ploopi']['login_ts'])) $_SESSION['ploopi']['login_ts'] = date::createtimestamp();
+
+        $db->query('SELECT disabled, date_expire, password_last_update FROM ploopi_user WHERE id = '.(int) $_SESSION['ploopi']['userid']);
+        $row = $db->fetchrow();
+
+        $strMotif = '';
+        if (!$row) $strMotif = 'compte supprimé';
+        elseif ($row['disabled']) $strMotif = 'compte désactivé';
+        elseif (!empty($row['date_expire']) && $row['date_expire'] <= date::createtimestamp()) $strMotif = 'compte expiré';
+        elseif ((string) $row['password_last_update'] > (string) $_SESSION['ploopi']['login_ts']) $strMotif = 'mot de passe changé';
+        elseif (!empty($_SESSION['ploopi']['connecteduser_suivi']))
+        {
+            $db->query("SELECT 1 FROM ploopi_connecteduser WHERE sid = '".$db->addslashes(session_id())."'");
+            if (!$db->numrows()) $strMotif = 'session fermée par un administrateur';
+        }
+
+        if ($strMotif !== '')
+        {
+            error::syslog(LOG_INFO, "Session de l'utilisateur {$_SESSION['ploopi']['userid']} fermée : {$strMotif}");
+            system::logout(_PLOOPI_ERROR_SESSIONEXPIRE);
+        }
+
+        if (!$booDroits) return;
+
+        $intDelai = defined('_PLOOPI_SESSION_REVALIDATE') ? (int) _PLOOPI_SESSION_REVALIDATE : 60;
+        if (empty($_SESSION['ploopi']['revalidation'])) $_SESSION['ploopi']['revalidation'] = time();
+        elseif ($intDelai > 0 && time() - $_SESSION['ploopi']['revalidation'] >= $intDelai)
+        {
+            $_SESSION['ploopi']['revalidation'] = time();
+            self::$initsession = self::$booRevalidation = true;
+        }
     }
 
     /**

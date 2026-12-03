@@ -35,7 +35,7 @@ require __DIR__.'/bootstrap.php';
 $strInstalleur = file_get_contents(PLOOPI_ROOT.'/config/install/install.php');
 
 T::section('Le modèle de configuration produit un fichier valide');
-$arrValeurs = array('ADMIN_MAIL' => 'a@b.test', 'CIPHER' => 'AES-128-CBC', 'DATAPATH' => '/tmp',
+$arrValeurs = array('ADMIN_MAIL' => 'a@b.test', 'AUTH_MODE' => 'local', 'CIPHER' => 'AES-128-CBC', 'DATAPATH' => '/tmp',
     'DB_DATABASE' => 'd', 'DB_LOGIN' => 'l', 'DB_PASSWORD' => 'p', 'DB_SERVER' => '127.0.0.1',
     'HASH_ALGO' => 'bcrypt', 'NBCORE' => 1, 'PUBLIC_URL' => 'https://www.exemple.test', 'SECRETKEY' => 'k', 'SYS_MAIL' => 's@b.test');
 $arrTags = $arrRemplacements = array();

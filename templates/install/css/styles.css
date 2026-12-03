@@ -66,29 +66,19 @@
 
 .p4-install-brand {
     display: flex;
-    align-items: center;
-    gap: 12px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    --logo: var(--logo-sombre);
 }
 
-.p4-install-brand .p4-brand-mark {
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    box-shadow: 0 6px 16px rgba(240, 180, 41, .35);
-}
-
-.p4-install-brand strong {
-    display: block;
-    font-family: 'Ploopi Logo', 'Nunito', var(--font);
-    font-weight: 800;
-    font-size: 25px;
-    letter-spacing: -.015em;
-    line-height: 1;
+.p4-install-brand .p4-logo {
+    width: 139px;
+    height: 36px;
 }
 
 .p4-install-brand small {
     display: block;
-    margin-top: 1px;
     font-size: 12.5px;
     opacity: .72;
 }

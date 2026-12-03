@@ -37,29 +37,36 @@
  */
 ploopi\module::init('booking');
 
+/**
+ * L'écran exige les droits que ses opérations exigent déjà
+ */
+$booAdminType = ploopi\acl::isactionallowed(_BOOKING_ACTION_ADMIN_TYPERESOURCE);
+$booAdminRessource = ploopi\acl::isactionallowed(_BOOKING_ACTION_ADMIN_RESOURCE);
+if (!$booAdminType && !$booAdminRessource) ploopi\output::redirect('admin.php?ploopi_action=public');
+
 $op = (empty($_REQUEST['op'])) ? '' : $_REQUEST['op'];
 
-if (isset($_GET['booking_tab'])) $_SESSION['booking']['booking_tab'] = $_GET['booking_tab'];
-if (empty($_SESSION['booking']['booking_tab'])) $_SESSION['booking']['booking_tab'] = 'resourcetype';
-
 /**
- * Définition des onglets
+ * Définition des onglets : ceux que les droits permettent
  */
 $tabs = array();
-$tabs['resourcetype'] =  array(
+if ($booAdminType) $tabs['resourcetype'] =  array(
     'title' => 'Types de ressources',
     'url' => "admin.php?booking_tab=resourcetype"
 );
 
-$tabs['resource'] = array(
+if ($booAdminRessource) $tabs['resource'] = array(
     'title' => 'Ressources',
     'url' => "admin.php?booking_tab=resource"
 );
 
-$tabs['subresource'] = array(
+if ($booAdminRessource) $tabs['subresource'] = array(
     'title' => 'Sous-Ressources',
     'url' => "admin.php?booking_tab=subresource"
 );
+
+if (isset($_GET['booking_tab'])) $_SESSION['booking']['booking_tab'] = $_GET['booking_tab'];
+if (empty($_SESSION['booking']['booking_tab']) || !isset($tabs[$_SESSION['booking']['booking_tab']])) $_SESSION['booking']['booking_tab'] = key($tabs);
 
 echo ploopi\skin::get()->create_pagetitle(ploopi\str::htmlentities("{$_SESSION['ploopi']['modulelabel']} - Administration"));
 echo ploopi\skin::get()->create_tabs($tabs, $_SESSION['booking']['booking_tab']);

@@ -876,7 +876,10 @@ function webedit_getobjectcontent($matches)
         $key = preg_split('/\//',$matches[1]);
         $id_object = preg_split('/,/',$key[0]);
 
-        if (sizeof($id_object) == 2 || sizeof($id_object) == 3) // normal size !
+        /**
+         * Identifiants numériques seulement : le marqueur vient du contenu de l'article
+         */
+        if ((sizeof($id_object) == 2 || sizeof($id_object) == 3) && count(array_filter($id_object, 'ctype_digit')) == sizeof($id_object))
         {
 
             $resobj = $db->query("
@@ -887,21 +890,22 @@ function webedit_getobjectcontent($matches)
                         ploopi_module m,
                         ploopi_module_type mt
 
-                WHERE   mwo.id = {$id_object[0]}
+                WHERE   mwo.id = ".(int) $id_object[0]."
                 AND     mwo.id_module_type = m.id_module_type
-                AND     m.id = {$id_object[1]}
+                AND     m.id = ".(int) $id_object[1]." 
                 AND     mt.id = m.id_module_type
             ");
 
             if($obj = $db->fetchrow($resobj))
             {
 
-                $obj['module_id'] = $id_object[1];
-                if (isset($id_object[2])) $obj['object_id'] = $id_object[2];
+                $obj['module_id'] = (int) $id_object[1];
+                if (isset($id_object[2])) $obj['object_id'] = (int) $id_object[2];
 
-                $arrQuery = explode("&",trim($obj['script'],"?"));
-
-                foreach ($arrQuery as $key => $value) eval("$".$value.";");
+                // Variables du script de l'objet (« ?op='display' », « ?entity=front ») : lues, plus évaluées
+                parse_str(trim($obj['script'], '?'), $arrScriptVars);
+                foreach ($arrScriptVars as $strVar => $mixValue) if (is_string($mixValue)) $arrScriptVars[$strVar] = trim($mixValue, "'\"");
+                extract($arrScriptVars, EXTR_SKIP);
 
                 ob_start();
                 // Module actif et disponible dans l'espace de travail

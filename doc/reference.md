@@ -68,7 +68,9 @@ langue sont en français. S'y conformer.
 ├── templates/
 │   ├── backoffice/         Templates BO (index.tpl, light.tpl, css, img) — ploopi4 (défaut des installations neuves : shell adaptatif,
 │   │                       thèmes clair/sombre, écrans refondus de system ; cf. doc/ploopi4.md), ploopi4.1 (déclinaison :
-│   │                       skin.ini « extends = ploopi4 » + css/palette.css, cf. skin::resolve), ploopi3 et ploopi2 (cf. doc/habillage.md)
+│   │                       skin.ini « extends = ploopi4 » + css/palette.css, cf. skin::resolve), ploopi4.2 « Horizon »
+│   │                       et ploopi4.3 « Contraste » (déclinaisons qui réorganisent aussi le shell, doc/ploopi4.md § 1.2),
+│   │                       ploopi3 et ploopi2 (cf. doc/habillage.md)
 │   ├── frontoffice/        Templates FO (utilisés par webedit) : corporate (seul gabarit livré, gabarit
 │   │                       par défaut des rubriques ; cf. templates/frontoffice/corporate/LISEZMOI.md)
 │   └── install/            Feuille et script de l'assistant d'installation (habillage ploopi4)
@@ -1031,6 +1033,7 @@ _PLOOPI_USE_CACHE                                    Cache interne
 _PLOOPI_MAXFILESIZE                                  Taille max d'upload
 _PLOOPI_SESSIONTIME / _SESSION_HANDLER               php | db | file | memcached
 _PLOOPI_SESSION_MAXLIFETIME                          Durée absolue d'une session connectée (12 h)
+_PLOOPI_SESSION_REVALIDATE                           Relecture des droits d'une session connectée (60 s)
 _PLOOPI_MEMCACHED_SERVER / _PORT
 _PLOOPI_ELASTICSEARCH_HOST
 _PLOOPI_DISPLAY_ERRORS / _ERROR_REPORTING / _MAIL_ERRORS / _ADMINMAIL

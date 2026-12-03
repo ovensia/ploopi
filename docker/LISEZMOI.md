@@ -215,3 +215,123 @@ $f cp web:/var/www/ploopi-config/config.php ./config-$(date +%F).php
 
 Le volume `caddy_data` contient les certificats : ne le supprimez pas (pas de
 `down -v`), Let's Encrypt limite le nombre de nouvelles demandes.
+
+## Serveur en réseau local
+
+Pour un Ploopi utilisé seulement chez vous ou au bureau, sans accès depuis
+Internet, sur un serveur (ou une machine virtuelle) qui fait peut-être déjà
+tourner d'autres sites. On garde `docker-compose.prod.yml` (code dans l'image,
+opcache, mots de passe hors du dépôt) avec trois adaptations : HTTP simple au
+lieu de HTTPS, un autre port si le 80 est pris, et phpMyAdmin si besoin.
+
+### 1. Installer Docker
+
+Sur Debian ou Ubuntu (pas la version *snap* de Docker, qui gère mal les volumes) :
+
+```sh
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"      # puis se déconnecter et se reconnecter
+docker run --rm hello-world          # « Hello from Docker! »
+docker compose version               # 2.24.4 ou plus récent
+```
+
+### 2. Récupérer le dépôt
+
+```sh
+git clone https://github.com/faf2019/ploopi.git ~/ploopi   # -b <branche> au besoin
+cd ~/ploopi
+```
+
+### 3. Ports déjà pris ?
+
+```sh
+sudo ss -tlnp | grep -E ':(80|443|8081|8090|3306|3307)\b'
+```
+
+Un Apache ou un Nginx sur 80, un MariaDB sur 3306 ne gênent pas : Ploopi a sa
+propre base dans Docker et sera publié sur un autre port.
+
+### 4. `.env` et `docker-compose.local.yml`
+
+```sh
+cp docker/env.prod.modele .env
+cp docker/docker-compose.local.modele.yml docker-compose.local.yml
+openssl rand -base64 24; openssl rand -base64 24    # deux mots de passe
+nano .env
+```
+
+Dans `.env` :
+
+```
+PLOOPI_DOMAIN=:80
+MARIADB_PASSWORD=<premier mot de passe>
+MARIADB_ROOT_PASSWORD=<second mot de passe>
+COMPOSE_FILE=docker-compose.prod.yml:docker-compose.local.yml
+```
+
+- `PLOOPI_DOMAIN=:80` : Caddy sert Ploopi en HTTP, sans demander de certificat
+  (impossible pour un serveur que l'extérieur ne joint pas). Ce `:80` est le port
+  **dans le conteneur**, pas celui du serveur : il ne gêne pas un Apache déjà en
+  place.
+- `COMPOSE_FILE` : `docker compose` lit les deux fichiers, plus besoin de `-f`.
+
+Dans `docker-compose.local.yml`, gardez les blocs utiles et supprimez les autres :
+
+| Bloc | Effet |
+|---|---|
+| `caddy` | Ploopi sur le port **8090** du serveur au lieu de 80 / 443 (`!override` remplace les ports de la production ; sans lui, Docker refuse de démarrer : « port is already allocated ») |
+| `phpmyadmin` | phpMyAdmin sur le port **8081**, réservé au serveur |
+| `db` | la base sur le port **3307**, réservée au serveur, pour un client SQL (DBeaver, HeidiSQL…) |
+
+Écrire un port `"8090:80"` signifie « port 8090 du serveur → port 80 du
+conteneur », ouvert à tout le réseau local. Le préfixe `127.0.0.1:` du modèle
+(`"127.0.0.1:8081:80"`) réserve phpMyAdmin et la base au serveur lui-même : on
+les atteint depuis son poste par un tunnel SSH,
+`ssh -L 8081:127.0.0.1:8081 -L 3307:127.0.0.1:3307 utilisateur@serveur`, puis
+`http://localhost:8081/` et `localhost:3307`. Retirer ce préfixe les ouvre à tout
+appareil du réseau local, invités en Wi-Fi compris.
+
+### 5. Démarrer
+
+```sh
+docker compose up --build -d         # quelques minutes la première fois
+docker compose ps                    # db (healthy), web, caddy, phpmyadmin : running
+hostname -I                          # adresse du serveur
+```
+
+- Ploopi : `http://<adresse>:8090/` → assistant d'installation. Serveur SQL `db`,
+  utilisateur `ploopi`, mot de passe `MARIADB_PASSWORD` de `.env`, adresse
+  publique `http://<adresse>:8090`.
+- phpMyAdmin : `http://localhost:8081/` à travers le tunnel SSH, compte `ploopi`
+  ou `root`.
+- Client SQL : `localhost:3307` à travers le tunnel, utilisateur et base `ploopi`.
+
+Réservez l'adresse du serveur dans la box (bail DHCP fixe) : sinon elle peut
+changer et les liens cassent. Toutes les commandes des sections précédentes
+s'écrivent sans `-f` (`docker compose restart web`, `docker compose logs -f web`…).
+
+### 6. Reprendre des données d'un ancien Ploopi
+
+Exportez les tables utiles de l'ancienne base (par exemple
+`mysqldump -u … ancienne_base ploopi_mod_contact_customer … > anciennes.sql`, ou
+l'onglet *Exporter* de son phpMyAdmin), puis chargez-les dans la nouvelle :
+
+```sh
+docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" ploopi' < anciennes.sql
+```
+
+ou par l'onglet *Importer* de phpMyAdmin. Le module concerné les reprend ensuite
+depuis son écran de paramètres (module `affaires` : *Paramètres → Reprise des
+données*).
+
+### Précautions
+
+- **Ne redirigez jamais** les ports 8090, 8081 ou 3307 depuis la box : phpMyAdmin
+  et la base sont parmi les cibles les plus attaquées.
+- Docker ouvre ses ports sans passer par le pare-feu `ufw` du serveur : une règle
+  `ufw` ne ferme pas un port publié. Seul le préfixe `127.0.0.1:` le réserve au
+  serveur, et la box reste la seule barrière avec Internet.
+- Mots de passe longs dans `.env`, même avec phpMyAdmin réservé au serveur.
+  Arrêtez-le quand il ne sert pas (`docker compose stop phpmyadmin`).
+- Sauvegardes : celles de la section précédente, vers un autre disque (NAS,
+  disque externe) que celui du serveur.

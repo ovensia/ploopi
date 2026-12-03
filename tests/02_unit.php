@@ -488,4 +488,21 @@ putenv('PLOOPI_CONFIG=');
 T::eq('PLOOPI_CONFIG vide : config/config.php du dépôt', './config/config.php', ploopi\loader::configpath());
 putenv($strAvant === false ? 'PLOOPI_CONFIG' : 'PLOOPI_CONFIG='.$strAvant);
 
+T::section('Migration du socle : requêtes sans objet ou déjà appliquées (schema)');
+T::eq('cible d\'un ALTER TABLE', 'ploopi_mod_booking_event', ploopi\schema::cible("ALTER TABLE `ploopi_mod_booking_event` DEFAULT CHARACTER SET utf8;"));
+T::eq('cible d\'un INSERT IGNORE INTO', 'ploopi_param_type', ploopi\schema::cible("INSERT IGNORE INTO ploopi_param_type (a) VALUES (1)"));
+T::eq('cible d\'un UPDATE précédé d\'un commentaire', 'ploopi_mod_forms_form', ploopi\schema::cible("-- commentaire\nUPDATE `ploopi_mod_forms_form` SET a = 1"));
+T::eq('cible d\'un CREATE INDEX … ON', 'ploopi_log', ploopi\schema::cible("CREATE INDEX ts ON `ploopi_log` (ts)"));
+T::eq('pas de cible pour un CREATE TABLE', null, ploopi\schema::cible("CREATE TABLE IF NOT EXISTS `ploopi_mod_x_y` (id int)"));
+$arrModules = array('system', 'doc', 'wiki'); $arrTables = array('ploopi_user', 'ploopi_mod_doc_file');
+T::vrai('table absente d\'un module non installé : sans objet', ploopi\schema::sansobjet("ALTER TABLE `ploopi_mod_booking_event` ADD x int", $arrModules, $arrTables));
+T::vrai('table absente d\'un module installé : exécutée (l\'erreur remontera)', !ploopi\schema::sansobjet("ALTER TABLE `ploopi_mod_doc_folder` ADD x int", $arrModules, $arrTables));
+T::vrai('table présente : exécutée', !ploopi\schema::sansobjet("ALTER TABLE `ploopi_mod_doc_file` ADD x int", $arrModules, $arrTables));
+T::vrai('table du socle absente : exécutée (l\'erreur remontera)', !ploopi\schema::sansobjet("ALTER TABLE `ploopi_inconnue` ADD x int", $arrModules, $arrTables));
+T::vrai('colonne déjà présente (1060) : déjà appliqué', ploopi\schema::dejaapplique(1060, 'ALTER TABLE t ADD c int'));
+T::vrai('index déjà présent (1061) : déjà appliqué', ploopi\schema::dejaapplique(1061, 'ALTER TABLE t ADD INDEX (c)'));
+T::vrai('doublon sur un INSERT (1062) : déjà appliqué', ploopi\schema::dejaapplique(1062, "INSERT INTO t VALUES (1)"));
+T::vrai('doublon sur un UPDATE (1062) : erreur', !ploopi\schema::dejaapplique(1062, "UPDATE t SET id = 1"));
+T::vrai('colonne inconnue (1054) : erreur', !ploopi\schema::dejaapplique(1054, 'ALTER TABLE t CHANGE c c int'));
+
 exit(T::bilan());

@@ -1032,7 +1032,6 @@ class formsForm extends ploopi\data_object
         header('Content-Disposition: attachment; Filename="'.$strFileName.'"');
         header('Cache-Control: private');
         header('Pragma: private');
-        header('Content-Encoding: None');
 
         ploopi\buffer::clean();
 

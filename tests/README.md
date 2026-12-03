@@ -20,8 +20,8 @@ Cinq niveaux, du plus immédiat au plus complet :
 | Niveau | Commande | Demande | Sert à |
 |---|---|---|---|
 | Suites unitaires | `tests/run.sh` | PHP | Boucle courte, quelques secondes : classes du socle, conventions, paquets. Les suites qui exigent une instance sont « non évaluées » |
-| Suite complète | `tests/instance.sh test` | PHP, client et serveur MySQL, `curl` (+ Node et Playwright avec `--navigateur`) | Avant de pousser : instance jetable installée par l'assistant, toutes les suites |
-| Docker | `tests/docker.sh 8.x` ou `tout` | Docker seul | La suite complète sur une version précise de PHP, ou les cinq comme la CI, sans rien installer d'autre ; `--publier` affiche le résultat sur le commit dans GitHub, sans minute de CI |
+| Suite complète | `tests/instance.sh test` | PHP, client et serveur MySQL, `curl` (+ Node et Playwright avec `--navigateur` ; + Keycloak démarré avec `--sso`) | Avant de pousser : instance jetable installée par l'assistant, toutes les suites |
+| Docker | `tests/docker.sh 8.x` ou `tout` | Docker seul | La suite complète sur une version précise de PHP, ou les cinq comme la CI, sans rien installer d'autre (`--sso` : recette SSO contre un Keycloak jetable) ; `--publier` affiche le résultat sur le commit dans GitHub, sans minute de CI |
 | CI | GitHub, *Actions* → *Tests* → *Run workflow* | — | À la demande : matrice PHP 8.1 à 8.5, `composer audit`, PHPCompatibility |
 
 Chaque passage de `tests/run.sh` (et donc des deux suivants) écrit ses résultats dans
@@ -231,6 +231,39 @@ Prérequis : Node.js et le module `playwright` (cherché dans `npm root -g`, ou
 `PLAYWRIGHT_MODULE`), avec Chromium (`npx playwright install chromium`). Les modules
 déployés dans `modules/` pour le parcours sont retirés au démontage.
 
+## Recette SSO
+
+`tests/sso/` éprouve l'authentification déléguée à un SSO (OpenID Connect) de bout en
+bout, dans un vrai navigateur, contre le Keycloak de développement :
+
+```sh
+tools/keycloak_dev.sh                 # dans un autre terminal (Java 17+, ~140 Mo au premier lancement)
+tests/instance.sh test --sso          # suite complète, puis la recette
+tests/instance.sh sso                 # sur une instance déjà montée (up)
+tests/docker.sh 8.5 --sso             # ou : Docker seul, Keycloak 26.0.7 jetable (tout : les cinq versions)
+```
+
+Avec `tests/docker.sh --sso`, ni Java ni `tools/keycloak_dev.sh` : un conteneur Keycloak
+importe le realm sur le réseau du passage, joint sous le nom `keycloak` par l'application
+comme par Chromium (même émetteur des deux côtés), et l'image `-navigateur` porte
+Playwright. `PLOOPI_TEST_KEYCLOAK_IMAGE` change l'image de Keycloak.
+
+Le temps de la recette, l'instance passe en mode `oidc` (`configurer.php`, sur une copie
+de `config/config.php` remise en place ensuite), raccordée au realm
+`doc/sso/keycloak-realm-ploopi.json`, et son compte admin est rattaché à `jdupont`.
+`recette.js` déroule alors : connexion nominale, profil, « Retour SSO » (fenêtre
+d'avertissement, pas de reconnexion silencieuse, « Se reconnecter »), refus (identifiant
+inconnu, revendication absente, compte sans espace de travail, réponse falsifiée du
+portail), chemins de mot de passe fermés, fiche et création d'un compte sous ploopi4,
+retour vers l'URL du rattachement et déconnexion complète. Chaque refus doit être
+journalisé avec son motif. La recette crée le compte `pmartin` et touche deux paramètres
+du module system (remis à leur valeur) : à lancer après la suite, comme le parcours.
+
+Prérequis : ceux du parcours navigateur, et Keycloak joignable sur
+`PLOOPI_TEST_KEYCLOAK` (défaut `http://localhost:8080`) ; sinon la recette s'arrête sans
+rien modifier. Après un changement du realm, relancer Keycloak avec
+`tools/keycloak_dev.sh --reset` : un realm déjà importé n'est pas relu.
+
 ## Tests dans Docker
 
 `tests/docker.sh` lance `tests/instance.sh test` dans un conteneur PHP de la version
@@ -357,10 +390,11 @@ passage suivant de la même version ; autre dossier : `PLOOPI_TESTS_RESULTATS`) 
 
 | Fichier | Contenu |
 |---|---|
-| `rapport.html` | Rapport autonome : bilan, détail des échecs, suites, contrôles non évalués, galerie des captures du parcours navigateur, journaux. Les captures y sont liées : garder le dossier entier |
-| `junit.xml` | Rapport JUnit (une suite par fichier, un cas par contrôle ; le parcours en suite `navigateur`), lisible par les outils d'intégration continue |
+| `rapport.html` | Rapport autonome : bilan, détail des échecs, suites, contrôles non évalués, galerie des captures du parcours navigateur, recette SSO, journaux. Les captures y sont liées : garder le dossier entier |
+| `junit.xml` | Rapport JUnit (une suite par fichier, un cas par contrôle ; le parcours en suite `navigateur`, la recette SSO en suite `sso`), lisible par les outils d'intégration continue |
 | `sorties/<suite>.txt` | Sortie de chaque suite, sans couleurs |
 | `navigateur/` | Captures par passe, `rapport.md`, `resultats.json` |
+| `sso/` | Recette SSO : une capture par étape, `resultats.json` |
 | `composer-audit.json`, `dependances.txt` | `tests/docker.sh` seulement : résultat de `composer audit` et son résumé pour le badge des dépendances |
 | `journaux/` | Conservés au démontage de l'instance : `serveur.log` (serveur PHP intégré), `ploopi_erreurs.log` (part du journal d'erreurs écrite par cette instance), `courriels.txt` |
 

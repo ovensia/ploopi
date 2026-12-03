@@ -176,7 +176,7 @@ switch($op)
             if ($arg[0] == 'proc' && isset($arg[1])) $intNbProc = max(1, intval($arg[1]));
         }
 
-        $timer = new timer();
+        $timer = new ploopi\timer();
         $timer->start();
 
         printf("\n\n\033[1;33mIndexation des {$intNbElt} documents via {$intNbProc} processus\033[0m\n\n");

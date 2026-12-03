@@ -134,4 +134,7 @@ foreach($arrTemplates as $strTemplate)
 }
 T::vrai('tous les templates du dépôt se compilent et se rendent', empty($arrEnErreur), implode(', ', $arrEnErreur));
 
+T::section('extension .tpl neutralisée');
+T::eq('un .tpl déposé est neutralisé (fs::safe_extension)', ploopi\fs::safe_extension('jpg') === 'jpg' ? ploopi\fs::safe_extension('php') : 'jpg', ploopi\fs::safe_extension('tpl'));
+
 exit(T::bilan('12_template'));

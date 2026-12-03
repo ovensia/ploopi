@@ -264,6 +264,13 @@ if (isset($_REQUEST['confirm']))
             'options' => array('sort' => true)
         );
 
+    $arrColumns['left']['sso_uid'] =
+        array(
+            'label' => 'Identifiant SSO',
+            'width' => 90,
+            'options' => array('sort' => true)
+        );
+
     $arrColumns['left']['entity'] =
         array(
             'label' => _SYSTEM_LABEL_ENTITY,
@@ -325,6 +332,10 @@ if (isset($_REQUEST['confirm']))
                         'origin' =>
                             array(
                                 'label' => ploopi\str::htmlentities($currentGroup['label'])
+                            ),
+                        'sso_uid' =>
+                            array(
+                                'label' => ploopi\str::htmlentities($row['sso_uid'])
                             ),
                         'entity' =>
                             array(
@@ -492,6 +503,40 @@ if (isset($_REQUEST['confirm']))
                         }
                         ?>
                     </p>
+                    <p>
+                        <label><?php echo _SYSTEM_LABEL_SSO_UID; ?>:</label>
+                        <input type="text" class="text" style="width:180px;" name="user_sso_uid" id="user_sso_uid" value="<?php echo ploopi\str::htmlentities($user->fields['sso_uid']); ?>" maxlength="255" tabindex="21" />
+                        <em style="display:block;font-size:10px;"><?php echo _SYSTEM_LABEL_SSO_UID_HELP; ?></em>
+                        <?php
+                        if (!empty($_SESSION['system']['save_user_ssoerror']))
+                        {
+                            ?>
+                            <div class="error">Attention ! L'identifiant SSO &laquo;&nbsp;<?php echo ploopi\str::htmlentities($_SESSION['system']['save_user_ssoerror']); ?>&nbsp;&raquo; est déjà attribué à un autre compte. Un matricule ne peut désigner qu'un seul utilisateur.</div>
+                            <?php
+                        }
+                        ?>
+                    </p>
+                    <?php
+                    if (!empty($user->fields['sso_rattachement']))
+                    {
+                        ?>
+                        <p>
+                            <label><?php echo _SYSTEM_LABEL_SSO_RATTACHEMENT; ?>:</label>
+                            <strong><?php echo ploopi\str::htmlentities($user->fields['sso_rattachement']); ?></strong>
+                        </p>
+                        <?php
+                    }
+                    ?>
+
+                    <?php
+                    /**
+                     * Les champs de mot de passe n'ont plus d'objet lorsque
+                     * l'authentification est déléguée à un SSO. Leur masquage
+                     * est doublé d'un contrôle serveur dans admin_index_users.php.
+                     */
+                    if (ploopi\auth::ispasswordallowed())
+                    {
+                    ?>
                     <?php
                     if (!$user->new)
                     {
@@ -536,6 +581,11 @@ if (isset($_REQUEST['confirm']))
                         <input type="text" style="width:100px;" class="text" readonly="readonly" disabled="disabled" value="<?php echo date('d/m/Y', ploopi\date::timestamp2unixtimestamp($user->fields['password_last_update'])+$user->fields['password_validity']*86400); ?>" tabindex="24" />
                     </p>
                     <?php } ?>
+
+                    <?php
+                    }
+                    /* fin du bloc « mot de passe », masqué en mode SSO */
+                    ?>
 
                     <p>
                         <label><?php echo _SYSTEM_LABEL_EXPIRATION_DATE; ?>:</label>

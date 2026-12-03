@@ -354,4 +354,47 @@ T::contient('fiche de l\'article servie', 'webedit_frame_editor', $arrRep['body'
 T::contientpas('fiche : le titre ne referme pas l\'attribut', 'Lien \\"piege', $arrRep['body']);
 T::contient('fiche : titre échappé pour l\'attribut', 'Lien \\&quot;piege\\&quot; &lt;i&gt;', $arrRep['body']);
 
+T::section('Gestion du contenu : une action exigée');
+/**
+ * L'arborescence (rubriques privées, brouillons) exige au moins une action sur l'instance.
+ */
+amorcer_socle();
+$strLoginB5 = 'webedit_b5_sansdroit';
+$strMdpB5 = 'Sans!Droit2026x';
+db()->query("DELETE FROM ploopi_user WHERE login = '{$strLoginB5}'");
+db()->query(sprintf("INSERT INTO ploopi_user (login, password, lastname, firstname, email, date_creation) VALUES ('%s', '%s', 'B5', 'Webedit', '', '%s')",
+    $strLoginB5, db()->real_escape_string(ploopi\user::generate_hash($strMdpB5, $strLoginB5)), date('YmdHis')));
+$intUserB5 = db()->insert_id;
+db()->query("INSERT INTO ploopi_workspace_user (id_user, id_workspace, adminlevel) VALUES ({$intUserB5}, 2, 10)");
+register_shutdown_function(function() use ($intUserB5) {
+    db()->query("DELETE FROM ploopi_workspace_user WHERE id_user = {$intUserB5}");
+    db()->query("DELETE FROM ploopi_user WHERE id = {$intUserB5}");
+});
+
+/**
+ * Gestion du contenu demandée par la session courante.
+ *
+ * @return string page reçue (suivie d'une redirection éventuelle)
+ */
+$funcGestion = function() use ($intSiteA) {
+    $arrEnv = explode('/', H::env());
+    $arrEnv[1] = 2;
+    $arrEnv[2] = $intSiteA;
+    $arrEnv[3] = 'admin';
+    $arrRep = H::req('/admin.php?ploopi_env='.urlencode(implode('/', $arrEnv)));
+    return $arrRep['body'].($arrRep['code'] == 302 ? H::req('/admin.php')['body'] : '');
+};
+
+H::reset();
+H::connexion();
+$strPage = $funcGestion();
+T::contient('témoin : l\'administrateur voit la gestion du contenu', 'Gestion du contenu', $strPage);
+T::contient('témoin : et la rubrique privée', 'Interne', $strPage);
+
+H::reset();
+H::req('/admin.php', 'ploopi_login='.$strLoginB5.'&ploopi_password='.urlencode($strMdpB5));
+$strPage = $funcGestion();
+T::contientpas('sans droit : pas de gestion du contenu', 'Gestion du contenu', $strPage);
+T::contientpas('sans droit : ni la rubrique privée', 'Interne', $strPage);
+
 exit(T::bilan('17_module_webedit'));

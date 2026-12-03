@@ -1,3 +1,16 @@
+== Module DOC - version 4.10.26 ======================================================
+
+2026-11-25  Ovensia <stephane@ovensia.fr>
+
+* Réindexation en ligne de commande (./cli module=doc op=reindex) : elle
+  s'arrêtait aussitôt sur « Class "timer" not found » (classe du socle appelée
+  sans son espace de noms). Ses sous-processus (op=mpreindex) sont de nouveau
+  acceptés par le point d'entrée cli, qui exigeait aussi action=.
+* Extraction du texte des documents XML : le chemin enregistré, bin/xml2txt,
+  ne désignait aucun fichier (le script livré est bin/xml2txt.sh) ; les
+  documents XML n'étaient jamais indexés. Corrigé à l'installation et, pour
+  les instances existantes, par update_4.10.26.sql.
+
 == Module DOC - version 4.10.25 ======================================================
 
 2026-10-21  Ovensia <stephane@ovensia.fr>

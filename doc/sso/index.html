@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Authentification SSO — documentation technique Ploopi</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="shell">
+
+<header class="masthead">
+  <p class="eyebrow">Documentation technique · Socle Ploopi</p>
+  <h1>Authentification déléguée à un SSO</h1>
+  <p class="standfirst">Raccorder un site Ploopi à un portail WebSSO, par fédération d'identités OpenID Connect ou derrière un Reverse Proxy, sans forker le socle et sans toucher au modèle d'habilitation.</p>
+  <dl class="docref">
+    <div><dt>Version du socle</dt><dd>Ploopi 2.3.0</dd></div>
+    <div><dt>Modes</dt><dd>local · oidc · proxy</dd></div>
+    <div><dt>Plateformes visées</dt><dd>plusieurs portails d'un même fournisseur</dd></div>
+    <div><dt>Brique SSO</dt><dd>LemonLDAP::NG</dd></div>
+    <div><dt>Voir aussi</dt><dd><a href="keycloak.html">Mise en place de Keycloak</a></dd></div>
+  </dl>
+</header>
+
+<div class="frame">
+
+  <nav class="rail">
+    <h2>Sommaire</h2>
+    <ol>
+      <li><a href="#s1"><span>1</span>Principe</a></li>
+      <li><a href="#s2"><span>2</span>Configuration</a></li>
+      <li><a href="#s3"><span>3</span>Mode OIDC</a></li>
+      <li><a href="#s4"><span>4</span>Option JWS</a></li>
+      <li><a href="#s5"><span>5</span>Mode Reverse Proxy</a></li>
+      <li><a href="#s6"><span>6</span>Comptes utilisateurs</a></li>
+      <li><a href="#s7"><span>7</span>Paramètres système</a></li>
+      <li><a href="#s8"><span>8</span>Déconnexion</a></li>
+      <li><a href="#s9"><span>9</span>Installation &amp; migration</a></li>
+      <li><a href="#s10"><span>10</span>Référence des classes</a></li>
+      <li><a href="#s11"><span>11</span>Exploitation</a></li>
+      <li><a href="#s12"><span>12</span>Sécurité</a></li>
+    </ol>
+    <p class="railnote">Environnement de développement : <a href="keycloak.html">mise en place de Keycloak</a></p>
+  </nav>
+
+  <article>
+
+    <!-- ============================================================ -->
+    <section id="s1">
+      <h2 class="sec"><b>01</b>Principe</h2>
+
+      <p>Ploopi sait s'authentifier de trois manières. Le mode est choisi à l'installation et stocké dans <code>config/config.php</code>, ce qui permet à un même code de servir les trois cas — c'est ce qui évite un fork.</p>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th style="width:80px">Mode</th><th>Description</th><th>L'application est…</th></tr></thead>
+          <tbody>
+            <tr><td class="key">local</td><td>Identifiant et mot de passe gérés par Ploopi. Comportement historique, <strong>strictement inchangé</strong>. C'est la valeur par défaut, retenue également lorsque la constante est absente — une installation antérieure continue donc de fonctionner à l'identique.</td><td>jointe directement</td></tr>
+            <tr><td class="key">oidc</td><td>Fédération d'identités OpenID Connect. Ploopi est un « Relaying Party » auprès d'un ou plusieurs portails SSO.</td><td>jointe directement, <strong>en HTTPS obligatoirement</strong></td></tr>
+            <tr><td class="key">proxy</td><td>L'application est protégée par un Reverse Proxy SSO qui authentifie l'utilisateur et transmet son identité dans des entêtes HTTP.</td><td>joignable <strong>uniquement</strong> par les Reverse Proxies</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Ce qui change, et ce qui ne change pas</h3>
+
+      <p>Dans les modes <code>oidc</code> et <code>proxy</code>, Ploopi <strong>n'authentifie plus</strong> : il reçoit une identité déjà établie et se contente de la rattacher à un compte. En revanche il <strong>conserve l'intégralité</strong> de la gestion des comptes, des espaces de travail, des groupes, des rôles et des droits. Les gestionnaires d'espaces continuent de travailler exactement comme avant.</p>
+
+      <p>L'appariement se fait sur le champ <code>ploopi_user.sso_uid</code>, qui porte le matricule de l'utilisateur. Le champ <code>login</code> est conservé : il reste la clé fonctionnelle interne (unicité, affichage, journalisation). Le champ <code>password</code> subsiste mais n'est plus ni utilisé ni modifiable.</p>
+
+      <p>Les contrôles existants restent actifs et pertinents : compte désactivé (<code>disabled</code>), validité du compte (<code>date_expire</code>), appartenance à au moins un espace de travail. En revanche la mise en prison après échecs répétés (<code>failed_attemps</code>, <code>jailed_since</code>) devient sans objet, l'authentification étant portée par le SSO.</p>
+
+      <div class="note good">
+        <span class="lbl">Point d'entrée unique</span>
+        <p>Toute la logique tient dans la façade <code>ploopi\auth</code>, appelée depuis <code>loader::start()</code> juste avant le traitement du couple identifiant / mot de passe. Les deux chemins convergent ensuite vers la même séquence d'ouverture de session : la session, la journalisation, la régénération d'identifiant et les redirections sont partagées, sans duplication.</p>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s2">
+      <h2 class="sec"><b>02</b>Configuration</h2>
+
+      <p>Tout se règle dans <code>config/config.php</code>, généré à l'installation depuis <code>config/config.php.model</code>. Ce fichier est structuré par <code>switch($http_host)</code> : un même code peut donc servir plusieurs sites avec des modes d'authentification différents.</p>
+
+      <h3>Constantes communes</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Constante</th><th>Rôle</th></tr></thead>
+          <tbody>
+            <tr><td class="key">_PLOOPI_AUTH_MODE</td><td><code>'local'</code>, <code>'oidc'</code> ou <code>'proxy'</code>. Toute autre valeur, comme l'absence de la constante, vaut <code>'local'</code>.</td></tr>
+            <tr><td class="key">_PLOOPI_AUTH_CALLBACK_URL</td><td>URL de retour déclarée auprès des administrateurs SSO. Doit être strictement identique à celle enregistrée de leur côté. Vide ⇒ <code>&lt;url du site&gt;/admin.php</code>.</td></tr>
+            <tr><td class="key">_PLOOPI_AUTH_CA_BUNDLE</td><td>Magasin de certificats pour valider celui du portail. Vide ⇒ magasin du système.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Mode OIDC</h3>
+      <pre><code><span class="c">// config/config.php</span>
+define ('_PLOOPI_AUTH_MODE', 'oidc');
+
+define ('_PLOOPI_AUTH_PROVIDERS', array(
+    'federation' =&gt; array(
+        'label'          =&gt; 'Portail fédérateur',
+        'discovery'      =&gt; 'https://auth.preprod.sso.example.org/.well-known/openid-configuration',
+        'issuer'         =&gt; '',                      <span class="c">// vide = celui annoncé par la découverte</span>
+        'client_id'      =&gt; 'APP-PLOOPI',
+        'client_secret'  =&gt; '...',                   <span class="c">// 50 caractères minimum</span>
+        'scopes'         =&gt; array('openid'),
+        'claim_uid'      =&gt; 'SSO_UID',           <span class="c">// revendication portant le matricule</span>
+        'claim_provider' =&gt; 'SSO_RATTACHEMENT',  <span class="c">// revendication portant le rattachement</span>
+        'acr_values'     =&gt; '',                      <span class="c">// 'loa-5' pour imposer la carte agent</span>
+        'acr_required'   =&gt; array(),                 <span class="c">// niveaux (acr) acceptés : double authentification</span>
+        'amr_required'   =&gt; array(),                 <span class="c">// méthodes (amr) dont l'une au moins est exigée</span>
+        'request_object' =&gt; array('enabled' =&gt; false)
+    )
+));
+
+define ('_PLOOPI_AUTH_DEFAULT_PROVIDER', 'federation');
+define ('_PLOOPI_AUTH_CALLBACK_URL', 'https://ploopi.example.org/admin.php');</code></pre>
+
+      <p>Déclarer plusieurs fournisseurs est possible : un raccordement par portail (intranet, extranet, fédération). L'utilisateur peut alors viser un portail précis avec <code>?ploopi_sso_provider=&lt;clé&gt;</code>. La valeur est contrôlée contre la liste déclarée : elle ne peut pas désigner une destination arbitraire.</p>
+
+      <div class="note">
+        <span class="lbl">Recommandation</span>
+        <p>Privilégier un <strong>raccordement unique sur le portail fédérateur</strong>, qui regroupe les autres : un seul <code>client_id</code>, un seul callback, et la revendication de rattachement suffit à savoir d'où vient l'utilisateur. Une configuration à trois raccordements impose un écran de choix du portail avant redirection, ce qui contredit l'objectif d'un accès direct à la page d'accueil.</p>
+      </div>
+
+      <h3>Mode Reverse Proxy</h3>
+      <pre><code>define ('_PLOOPI_AUTH_MODE', 'proxy');
+
+define ('_PLOOPI_AUTH_PROXY', array(
+    'header_uid'      =&gt; 'SSO-UID',
+    'header_provider' =&gt; 'SSO-RATTACHEMENT',
+    'trusted_proxies' =&gt; array('10.20.129.0/24', '10.21.144.131'),
+    'logout_url'      =&gt; ''
+));</code></pre>
+
+      <p><code>trusted_proxies</code> accepte une adresse exacte, une notation CIDR (<code>10.0.0.0/24</code>) ou un préfixe avec joker (<code>10.0.0.*</code>). <strong>Une liste vide refuse toutes les requêtes</strong> : sans filtrage, un client joignant directement l'application pourrait forger l'entête d'identité. Pour ouvrir volontairement, en développement seulement, déclarer <code>0.0.0.0/0</code>.</p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s3">
+      <h2 class="sec"><b>03</b>Mode OIDC</h2>
+
+      <p>Le flux mis en œuvre est le flux « Authorization Code » avec PKCE, seul autorisé par la politique de sécurité du fournisseur d'identité.</p>
+
+      <figure>
+        <div class="diagwrap">
+          <svg class="seq" viewBox="0 0 780 540" role="img" aria-label="Diagramme de sequence du flux Authorization Code avec PKCE">
+            <defs>
+              <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z"></path>
+              </marker>
+            </defs>
+
+            <g class="lane">
+              <rect x="30" y="10" width="150" height="30"></rect>
+              <rect x="300" y="10" width="170" height="30"></rect>
+              <rect x="590" y="10" width="160" height="30"></rect>
+            </g>
+            <g class="lname">
+              <text x="105" y="30">Navigateur</text>
+              <text x="385" y="30">Ploopi &#183; RP</text>
+              <text x="670" y="30">Portail SSO &#183; OP</text>
+            </g>
+
+            <g class="life">
+              <line x1="105" y1="42" x2="105" y2="528"></line>
+              <line x1="385" y1="42" x2="385" y2="528"></line>
+              <line x1="670" y1="42" x2="670" y2="528"></line>
+            </g>
+
+            <g class="arrow">
+              <line x1="105" y1="80" x2="381" y2="80" marker-end="url(#ar)"></line>
+              <line x1="385" y1="148" x2="109" y2="148" marker-end="url(#ar)"></line>
+              <line x1="105" y1="188" x2="666" y2="188" marker-end="url(#ar)"></line>
+              <line x1="670" y1="246" x2="109" y2="246" marker-end="url(#ar)"></line>
+              <line x1="105" y1="286" x2="381" y2="286" marker-end="url(#ar)"></line>
+              <line x1="385" y1="338" x2="666" y2="338" marker-end="url(#ar)"></line>
+              <line x1="670" y1="366" x2="389" y2="366" marker-end="url(#ar)"></line>
+              <line x1="385" y1="418" x2="666" y2="418" marker-end="url(#ar)"></line>
+              <line x1="670" y1="446" x2="389" y2="446" marker-end="url(#ar)"></line>
+              <line x1="385" y1="522" x2="109" y2="522" marker-end="url(#ar)"></line>
+            </g>
+
+            <rect class="selfbox" x="326" y="454" width="296" height="40" rx="2"></rect>
+
+            <g class="stepno">
+              <text x="30" y="72">1</text><text x="30" y="140">2</text><text x="30" y="180">3</text>
+              <text x="30" y="238">4</text><text x="30" y="278">5</text><text x="300" y="330">6</text>
+              <text x="300" y="410">7</text><text x="300" y="474">8</text><text x="30" y="514">9</text>
+            </g>
+
+            <g class="msg">
+              <text x="112" y="72">GET /admin.php</text>
+              <text x="112" y="140">302 &#8594; /oauth2/authorize</text>
+              <text x="112" y="180">GET /authorize (client_id, code_challenge, state, nonce)</text>
+              <text x="112" y="238">302 &#8594; redirect_uri (code, state)</text>
+              <text x="112" y="278">GET callback ?code=&#8230;&amp;state=&#8230;</text>
+              <text x="392" y="330">POST /token &#8212; code + code_verifier</text>
+              <text x="392" y="358">&#8592; id_token, access_token</text>
+              <text x="392" y="410">GET /userinfo &#8212; Bearer access_token</text>
+              <text x="392" y="438">&#8592; SSO_UID, SSO_RATTACHEMENT</text>
+              <text x="338" y="470">appariement sso_uid &#183; session::reset()</text>
+              <text x="338" y="486">journalisation LOGIN_OK</text>
+              <text x="112" y="514">302 &#8594; page demand&#233;e</text>
+            </g>
+
+            <g class="note">
+              <text x="392" y="98">pas de session &#183; state + nonce + PKCE mis en session</text>
+              <text x="430" y="206">authentification carte agent (loa-5)</text>
+              <text x="430" y="220">ou identifiant + mot de passe (loa-2)</text>
+              <text x="392" y="304">v&#233;rification du state</text>
+              <text x="392" y="384">v&#233;rification signature JWKS &#183; iss &#183; aud &#183; exp &#183; nonce</text>
+            </g>
+          </svg>
+        </div>
+        <figcaption>Aux étapes 8 et 9, le traitement rejoint la séquence d'ouverture de session commune au mode local.</figcaption>
+      </figure>
+
+      <h3>Ce que le client applique</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Exigence</th><th>Mise en œuvre</th></tr></thead>
+          <tbody>
+            <tr><td>Flux « Authorization Code » seul</td><td><code>response_type=code</code>, aucun autre flux implémenté</td></tr>
+            <tr><td>PKCE systématique</td><td><code>code_challenge_method=S256</code>, vérificateur de 32 octets aléatoires conservé en session</td></tr>
+            <tr><td><code>state</code> et <code>nonce</code></td><td>Produits par <code>random_bytes()</code>, contrôlés au retour avec <code>hash_equals()</code></td></tr>
+            <tr><td>Client privé</td><td>Authentification HTTP Basic au point d'accès <code>token</code></td></tr>
+            <tr><td>Signature RS*, HS interdits</td><td><code>ploopi\jwt</code> n'implémente que RS256 / RS384 / RS512 ; <code>alg: none</code> et <code>HS*</code> sont rejetés</td></tr>
+            <tr><td>Rotation de clés</td><td>Le JWKS est mis en cache une heure ; en cas d'échec de signature, il est rechargé une fois puis la vérification est retentée</td></tr>
+            <tr><td>Revendications sur <code>userinfo</code></td><td>Le point d'accès est toujours appelé ; les revendications sont fusionnées avec celles du jeton d'identité, <code>userinfo</code> primant</td></tr>
+            <tr><td>Réponse <code>userinfo</code> signée</td><td>Les formats <code>application/json</code> <strong>et</strong> <code>application/jwt</code> sont traités</td></tr>
+            <tr><td>Code d'autorisation valable 1 minute</td><td>Échangé immédiatement ; délai réseau plafonné à 15 s</td></tr>
+            <tr><td>Certificat du portail</td><td><code>CURLOPT_SSL_VERIFYPEER</code> et <code>VERIFYHOST</code> toujours actifs, sans possibilité de les désactiver</td></tr>
+            <tr><td>Double authentification</td><td>Niveau demandé et vérifié au retour (ci-dessous)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Raccordement à ProConnect</h3>
+      <p>ProConnect ne transmet pas de revendication métier libre : un jeu fixe (<code>sub</code>, <code>email</code>, <code>uid</code>, <code>given_name</code>, <code>usual_name</code>, <code>siret</code>, <code>idp_id</code>…) et, avec la portée <code>custom</code>, les seuls attributs que le fournisseur d'identité publie, dans un objet <code>custom</code>. Deux réglages du fournisseur s'y adaptent :</p>
+      <ul>
+        <li><code>claim_uid</code> accepte un chemin pointé : <code>custom.matricule</code> lit la propriété <code>matricule</code> de l'objet <code>custom</code> (un nom contenant lui-même un point reste lu tel quel). À défaut de matricule publié, <code>email</code> : <code>sso_uid</code> accepte 255 caractères ;</li>
+        <li><code>claim_provider</code> = <code>idp_id</code> (le fournisseur d'identité qui a authentifié l'agent), traduit en rattachement par <code>rattachement_map</code> : <code>array('&lt;idp_id de PASSAGE 2&gt;' =&gt; 'passage2', '*' =&gt; 'proconnect')</code>, la clé <code>*</code> servant à défaut.</li>
+      </ul>
+      <pre><code>'proconnect' =&gt; array(
+    'label'            =&gt; 'ProConnect',
+    'discovery'        =&gt; '…',   <span class="c">// communiquée à l'inscription (DataPass)</span>
+    'client_id'        =&gt; '…',
+    'client_secret'    =&gt; '…',
+    'scopes'           =&gt; array('openid', 'email', 'given_name', 'usual_name', 'uid', 'idp_id', 'custom'),
+    'claim_uid'        =&gt; 'custom.matricule',
+    'claim_provider'   =&gt; 'idp_id',
+    'rattachement_map' =&gt; array('&lt;idp_id de PASSAGE 2&gt;' =&gt; 'passage2', '*' =&gt; 'proconnect'),
+    'acr_required'     =&gt; array('eidas2', 'eidas3', 'https://proconnect.gouv.fr/assurance/consistency-checked-2fa')
+)</code></pre>
+      <p>À l'inscription, choisir <strong>RS256</strong> pour la signature des jetons (<code>ploopi\jwt</code> ne traite ni ES256 ni HS256) et déclarer l'URL de retour comme URL de redirection <strong>et</strong> de déconnexion. Le reste des exigences ProConnect est déjà couvert : <code>state</code> et <code>nonce</code> de 43 caractères (32 exigés), réponse <code>userinfo</code> en JWT signé, déconnexion par <code>end_session_endpoint</code> avec <code>id_token_hint</code>.</p>
+
+      <h3>Double authentification exigée</h3>
+      <p>La double authentification est portée par le SSO ; Ploopi l'<strong>exige</strong> et la <strong>vérifie</strong>. Avec <code>acr_required</code> (et, au besoin, <code>amr_required</code>) renseigné pour un fournisseur :</p>
+      <ul>
+        <li>la requête d'autorisation demande le niveau comme revendication essentielle du jeton d'identité, par le paramètre <code>claims</code> : <code>{"id_token":{"acr":{"essential":true,"values":[…]},"amr":{"essential":true}}}</code>, forme qu'attend ProConnect ;</li>
+        <li>au retour, <code>ploopi\oidc::checkassurance()</code> lit <code>acr</code> et <code>amr</code> dans le <strong>jeton d'identité signé</strong> (et non dans <code>userinfo</code>). Un niveau absent ou absent de la liste est refusé : écran d'accès avec le message dédié, refus journalisé avec le niveau reçu et le niveau attendu.</li>
+      </ul>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Fournisseur</th><th><code>acr_required</code> (exemples)</th></tr></thead>
+          <tbody>
+            <tr><td>ProConnect</td><td><code>eidas2</code>, <code>eidas3</code>, <code>https://proconnect.gouv.fr/assurance/consistency-checked-2fa</code> ; l'OTP par courriel (<code>eidas1-mfa</code>) n'est qu'une solution d'attente</td></tr>
+            <tr><td>LemonLDAP::NG</td><td><code>loa-5</code> (carte agent) ; <code>acr_values</code> peut aussi le demander</td></tr>
+            <tr><td>Keycloak de développement</td><td><code>1</code> pour une authentification fraîche (<code>0</code> lors d'une reprise de session) ; le mapper <code>acr</code> du client publie la revendication</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note good">
+        <span class="lbl">Portabilité Keycloak / LemonLDAP::NG</span>
+        <p>Le client est écrit sur le document de découverte (<code>/.well-known/openid-configuration</code>) et jamais sur des URL codées en dur. Les deux écarts connus entre Keycloak et LemonLDAP::NG — emplacement des revendications, format de la réponse <code>userinfo</code> — sont absorbés par la fusion systématique des revendications et par la double lecture JSON / JWT. Le même code fonctionne sur les deux sans modification.</p>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s4">
+      <h2 class="sec"><b>04</b>Option : requête d'autorisation signée (JWS)</h2>
+
+      <p>Le guide de raccordement du fournisseur indique qu'« un JWS sera exigé pour toutes les demandes d'autorisation ». Lue strictement, cette phrase impose un <em>Request Object</em> signé au sens de la <strong>RFC 9101</strong> : les paramètres de la requête d'autorisation sont transportés dans un jeton signé par l'application, et non plus en clair dans la chaîne de requête.</p>
+
+      <p>Cette exigence est <strong>facultative et configurable par fournisseur</strong>, car elle n'est pas certaine et n'est pas universelle. Elle s'active ainsi :</p>
+
+      <pre><code>'request_object' =&gt; array(
+    'enabled'     =&gt; true,
+    'private_key' =&gt; '/etc/ploopi/ploopi-oidc-private.pem',  <span class="c">// hors racine web</span>
+    'alg'         =&gt; 'RS256',
+    'kid'         =&gt; 'ploopi-2026'
+)</code></pre>
+
+      <h3>Production de la paire de clés</h3>
+      <pre><code><span class="c"># Clé privée (à protéger : lisible par le seul utilisateur du serveur web)</span>
+openssl genrsa -out /etc/ploopi/ploopi-oidc-private.pem 2048
+chown www-data /etc/ploopi/ploopi-oidc-private.pem
+chmod 400 /etc/ploopi/ploopi-oidc-private.pem
+
+<span class="c"># Clé publique à transmettre aux administrateurs SSO</span>
+openssl rsa -in /etc/ploopi/ploopi-oidc-private.pem -pubout -out ploopi-oidc-public.pem</code></pre>
+
+      <p>Lorsque l'option est active, <code>ploopi\oidc</code> construit un jeton signé contenant tous les paramètres d'autorisation, augmentés de <code>iss</code> (le <code>client_id</code>), <code>aud</code> (l'émetteur du portail), <code>iat</code>, <code>exp</code> (5 minutes) et <code>jti</code>. Les paramètres <code>response_type</code>, <code>client_id</code> et <code>scope</code> restent également présents en clair, comme l'exige OAuth 2.0.</p>
+
+      <div class="note">
+        <span class="lbl">À confirmer avec les administrateurs SSO</span>
+        <p>Deux points restent à valider au raccordement : l'exigence réelle du Request Object, et le mode de publication de la clé publique (fichier transmis, ou JWKS exposé par l'application). Le code couvre le premier cas ; le second ne demanderait qu'un point d'accès statique supplémentaire.</p>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s5">
+      <h2 class="sec"><b>05</b>Mode Reverse Proxy</h2>
+
+      <p>Dans ce mode, l'application n'est jamais jointe directement. Toutes les requêtes traversent un Reverse Proxy SSO qui porte un agent LemonLDAP::NG : celui-ci authentifie l'utilisateur, calcule les règles d'accès et transmet les données d'identité dans des entêtes HTTP.</p>
+
+      <p>Ce mode est nettement moins coûteux côté application qu'une fédération OIDC — pas de client, pas de jetons, pas de cryptographie — mais il impose deux obligations strictes, l'une et l'autre implémentées par <code>ploopi\auth_proxy</code>.</p>
+
+      <h3>Obligation 1 — filtrer les adresses entrantes</h3>
+
+      <p>Sans ce filtrage, n'importe qui pouvant joindre le serveur applicatif peut forger les entêtes d'identité et se faire passer pour l'utilisateur de son choix. C'est l'« attaque par contournement SSO ».</p>
+
+      <p>Le contrôle porte sur <code>REMOTE_ADDR</code>, c'est-à-dire sur le <strong>pair direct</strong>, et jamais sur un entête de type <code>X-Forwarded-For</code>, qui est forgeable par le client et ne prouve rien.</p>
+
+      <p>Ce contrôle applicatif ne dispense pas du filtrage au niveau du serveur web, qui reste la première barrière :</p>
+
+      <h4>Apache</h4>
+      <pre><code>&lt;VirtualHost *:80&gt;          <span class="c"># le chiffrement est porté par le VS SSO</span>
+    ServerName ploopi.interne.example.org
+    &lt;Location /&gt;
+        Require ip 10.20.129.0/24  <span class="c"># adresses fournies par les administrateurs SSO</span>
+        Require ip 127.0.0.1
+    &lt;/Location&gt;
+&lt;/VirtualHost&gt;</code></pre>
+
+      <h4>Nginx</h4>
+      <pre><code>server {
+    listen 80;                  <span class="c"># le chiffrement est porté par le VS SSO</span>
+    server_name ploopi.interne.example.org;
+
+    location / {
+        allow 10.20.129.0/24;
+        allow 127.0.0.1;
+        deny all;
+    }
+}</code></pre>
+
+      <h3>Obligation 2 — relire les entêtes à chaque requête</h3>
+
+      <div class="note warn">
+        <span class="lbl">La faille classique des montages par Reverse Proxy</span>
+        <p>L'utilisateur A s'authentifie et obtient un cookie SSO, puis un cookie applicatif. Il se déconnecte du SSO : le cookie SSO disparaît, <strong>pas le cookie applicatif</strong>. Sur le même poste, l'utilisateur B s'authentifie et accède à l'application — qui le voit comme A, puisqu'elle ne lit plus les entêtes.</p>
+        <p><strong>La correction est toujours la même : c'est le cookie applicatif qu'il faut détruire, jamais le cookie SSO.</strong></p>
+      </div>
+
+      <p><code>ploopi\auth</code> relit donc les entêtes à chaque requête et compare l'identité transmise à celle de la session :</p>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th>Situation</th><th>Traitement</th></tr></thead>
+          <tbody>
+            <tr><td>Requête hors des Reverse Proxies déclarés</td><td>Refus immédiat, trace en <code>LOG_ALERT</code></td></tr>
+            <tr><td>Entêtes absents, aucune session</td><td>L'utilisateur n'est pas authentifié : écran d'accès</td></tr>
+            <tr><td>Entêtes absents, session ouverte</td><td>Fermeture de la session applicative</td></tr>
+            <tr><td>Identité identique à celle de la session</td><td>Rien à faire, la requête suit son cours</td></tr>
+            <tr><td><strong>Identité différente de celle de la session</strong></td><td><strong>Réinitialisation de la session</strong> puis ouverture d'une session pour le nouvel utilisateur</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Entêtes à demander aux administrateurs SSO</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Entête</th><th>Donnée de session</th><th>Rôle</th></tr></thead>
+          <tbody>
+            <tr><td class="key">SSO-UID</td><td>matricule de l'utilisateur</td><td>Appariement au compte Ploopi</td></tr>
+            <tr><td class="key">SSO-RATTACHEMENT</td><td>selon la plateforme</td><td>Choix de l'URL de retour au portail</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Les noms d'entêtes sont normalisés selon la convention CGI : <code>SSO-UID</code> est lu dans <code>$_SERVER['HTTP_SSO_UID']</code>.</p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s6">
+      <h2 class="sec"><b>06</b>Comptes utilisateurs</h2>
+
+      <h3>Schéma</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Colonne</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+            <tr><td class="key">sso_uid</td><td><code>varchar(255)</code></td><td>Matricule, ou adresse électronique selon le fournisseur. Clé d'appariement avec l'identité transmise par le SSO.</td></tr>
+            <tr><td class="key">sso_rattachement</td><td><code>varchar(64)</code></td><td>Dernier rattachement connu, réécrit à chaque connexion. Détermine l'URL de retour proposée.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <span class="lbl">Pourquoi l'index sur sso_uid n'est pas unique</span>
+        <p>La convention du schéma Ploopi est <code>NOT NULL DEFAULT ''</code>. Or MySQL refuse plusieurs chaînes vides dans un index unique : un tel index interdirait de créer plus d'un compte sans identifiant SSO — comptes techniques, installation mixte, reprise progressive. L'unicité est donc <strong>contrôlée applicativement</strong>, exactement comme elle l'est déjà pour le champ <code>login</code>, à la saisie du formulaire comme à l'import CSV.</p>
+      </div>
+
+      <h3>Administration</h3>
+      <ul>
+        <li>Le formulaire de compte porte un champ <strong>Identifiant SSO (matricule)</strong>, et affiche le dernier rattachement connu lorsqu'il existe.</li>
+        <li>La liste des comptes comporte une colonne <strong>Identifiant SSO</strong>, triable.</li>
+        <li>L'import CSV accepte une colonne <code>sso_uid</code>. Une ligne dont l'identifiant SSO est déjà attribué est ignorée, au même titre qu'un login en doublon.</li>
+        <li>En mode SSO, les champs de mot de passe disparaissent des écrans d'administration et du profil utilisateur. L'utilisateur y voit son identifiant SSO, en lecture seule.</li>
+      </ul>
+
+      <p>Un utilisateur authentifié sur le SSO mais dont aucun compte Ploopi ne porte l'identifiant — ou dont le champ n'est pas renseigné — se voit refuser l'accès et présenter un message paramétrable l'invitant à se rapprocher de l'administrateur du site.</p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s7">
+      <h2 class="sec"><b>07</b>Paramètres système</h2>
+
+      <p>Ces trois paramètres s'administrent depuis <strong>Administration système → Paramètres</strong>, module <em>system</em>, par un profil administrateur système. Aucun développement n'est nécessaire pour les modifier.</p>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th>Paramètre</th><th>Rôle</th><th>Défaut</th></tr></thead>
+          <tbody>
+            <tr><td class="key">system_sso_message_noaccess</td><td>Message affiché à un utilisateur authentifié sur le SSO mais sans droits sur l'application.</td><td>Message générique invitant à contacter l'administrateur</td></tr>
+            <tr><td class="key">system_sso_logout_mode</td><td><code>return</code> : ferme la seule session applicative.<br /><code>logout</code> : ferme également la session SSO.</td><td><code>return</code></td></tr>
+            <tr><td class="key">system_sso_return_urls</td><td>URL de retour au portail, une par rattachement.</td><td>vide</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Format des URL de retour</h3>
+      <p>Une ligne par entrée, au format <code>rattachement = URL</code>. La clé <code>*</code> sert de valeur par défaut. Seuls les schémas <code>http</code> et <code>https</code> sont acceptés : ces valeurs alimentent une redirection sortante.</p>
+
+      <pre><code>intranet   = https://portail1.sso.example.org/
+extranet   = https://portail2.sso.example.org/
+federation = https://sso.example.org/
+*          = https://sso.example.org/</code></pre>
+
+      <p>Le rattachement retenu est celui de la revendication <code>SSO_RATTACHEMENT</code> (ou de l'entête équivalent en mode Reverse Proxy). À défaut, c'est l'identifiant du fournisseur ayant authentifié l'utilisateur.</p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s8">
+      <h2 class="sec"><b>08</b>Déconnexion et retour SSO</h2>
+
+      <p>Fermer sa session applicative ne ferme pas la session SSO : c'est un point que l'utilisateur doit comprendre, faute de quoi il se croira déconnecté alors qu'un simple retour à l'application le reconnecterait aussitôt.</p>
+
+      <p>En mode SSO, l'icône de déconnexion du backoffice change donc de comportement :</p>
+
+      <ol class="steps">
+        <li>
+          <h4>L'infobulle devient « Revenir au portail d'authentification »</h4>
+          <p>Le libellé <em>Retour SSO</em> remplace <em>Déconnexion</em>.</p>
+        </li>
+        <li>
+          <h4>Le clic ouvre une fenêtre modale d'avertissement</h4>
+          <p>Elle affiche : « Attention : votre session SSO reste active tant que vous ne vous déconnecterez pas du SSO. »</p>
+        </li>
+        <li>
+          <h4>Un bouton « Retour SSO » ramène l'utilisateur à son portail</h4>
+          <p>La session applicative est fermée, puis l'utilisateur est redirigé vers l'URL correspondant à son rattachement. Si aucune URL n'est configurée, il reste sur un écran confirmant la fermeture de sa session.</p>
+        </li>
+      </ol>
+
+      <p>Lorsque <code>system_sso_logout_mode</code> vaut <code>logout</code>, Ploopi appelle en plus le point d'accès de déconnexion publié par le fournisseur (<code>end_session_endpoint</code>, avec <code>confirm=1</code> que LemonLDAP::NG attend pour ne pas redemander confirmation). La session SSO est alors réellement fermée.</p>
+
+      <div class="note">
+        <span class="lbl">Quel mode choisir ?</span>
+        <p><code>logout</code> est plus sûr sur poste partagé — c'est précisément le scénario de substitution d'utilisateur décrit plus haut. <code>return</code> correspond à la demande initiale et préserve la commodité du SSO pour un utilisateur qui enchaîne plusieurs applications. Le choix relève de la MOA et du responsable SSI.</p>
+      </div>
+
+      <div class="note warn">
+        <span class="lbl">Frontoffice</span>
+        <p>Le lien de déconnexion du frontoffice (<code>index.php?ploopi_logout</code>) passe par la même façade et bénéficie donc du même traitement côté serveur. En revanche l'infobulle et la fenêtre modale n'ont été intégrées qu'au template backoffice <code>ploopi2</code> : les templates frontoffice étant propres à chaque site, l'adaptation graphique y reste à faire au cas par cas.</p>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s9">
+      <h2 class="sec"><b>09</b>Installation et migration</h2>
+
+      <h3>Site neuf</h3>
+      <p>L'assistant d'installation comporte un groupe <strong>Authentification</strong> permettant de choisir le mode. Lorsqu'un mode SSO est retenu, l'<strong>identifiant SSO du compte administrateur</strong> devient obligatoire : sans lui, ce compte ne pourrait pas se connecter et le site serait inutilisable.</p>
+      <p>Les paramètres du fournisseur (URL de découverte, <code>client_id</code>, secret) se renseignent ensuite dans <code>config/config.php</code>, l'assistant ne les demandant pas.</p>
+
+      <h3>Site existant</h3>
+      <ol class="steps">
+        <li>
+          <h4>Mettre à jour le code</h4>
+          <p>Déployer les fichiers du socle et du module <code>system</code>.</p>
+        </li>
+        <li>
+          <h4>Appliquer la mise à jour de schéma</h4>
+          <p>Via <strong>Administration système → Mise à jour</strong>, qui ajoute les colonnes <code>sso_uid</code> et <code>sso_rattachement</code> (rejouable) puis applique <code>install/system/update_ploopi_2.3.0.sql</code>. Manuellement, les colonnes d'abord, le fichier ensuite :</p>
+          <pre><code>mysql -u &lt;user&gt; -p &lt;base&gt; -e "ALTER TABLE ploopi_user ADD sso_uid VARCHAR(255) NOT NULL DEFAULT '', ADD sso_rattachement VARCHAR(64) NOT NULL DEFAULT '', ADD INDEX sso_uid (sso_uid)"
+mysql -u &lt;user&gt; -p &lt;base&gt; &lt; install/system/update_ploopi_2.3.0.sql</code></pre>
+        </li>
+        <li>
+          <h4>Renseigner les identifiants SSO des comptes</h4>
+          <p>Par le formulaire de compte, ou par import CSV avec une colonne <code>sso_uid</code>. <strong>À faire avant de basculer le mode</strong> : un compte sans identifiant SSO ne pourra plus se connecter.</p>
+        </li>
+        <li>
+          <h4>Renseigner les paramètres système</h4>
+          <p>URL de retour par rattachement, message d'absence de droits, mode de déconnexion.</p>
+        </li>
+        <li>
+          <h4>Basculer le mode</h4>
+          <p>Modifier <code>_PLOOPI_AUTH_MODE</code> dans <code>config/config.php</code> et renseigner la configuration du fournisseur.</p>
+        </li>
+        <li>
+          <h4>Vérifier la configuration du serveur</h4>
+          <p>En mode <code>oidc</code>, exposer le site en HTTPS et passer <code>session.cookie_secure</code> à <code>On</code> dans <code>.htaccess</code>. En mode <code>proxy</code>, restreindre l'accès aux seuls Reverse Proxies SSO.</p>
+        </li>
+      </ol>
+
+      <div class="note warn">
+        <span class="lbl">Prévoir une porte de sortie</span>
+        <p>Tant que le raccordement n'est pas qualifié, garder un moyen de revenir au mode <code>local</code> : la bascule ne tient qu'à une constante de <code>config/config.php</code>, mais encore faut-il pouvoir éditer ce fichier. S'assurer d'un accès au serveur indépendant de l'application.</p>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s10">
+      <h2 class="sec"><b>10</b>Référence des classes</h2>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th>Classe</th><th>Fichier</th><th>Rôle</th></tr></thead>
+          <tbody>
+            <tr><td class="key">ploopi\auth</td><td><code>include/classes/auth.php</code></td><td>Façade : choix du mode, orchestration, refus d'accès, déconnexion, paramètres</td></tr>
+            <tr><td class="key">ploopi\auth_provider</td><td><code>include/classes/auth_provider.php</code></td><td>Un fournisseur OIDC : configuration, découverte, JWKS, mise en cache</td></tr>
+            <tr><td class="key">ploopi\auth_proxy</td><td><code>include/classes/auth_proxy.php</code></td><td>Mode Reverse Proxy : lecture des entêtes, filtrage des adresses</td></tr>
+            <tr><td class="key">ploopi\oidc</td><td><code>include/classes/oidc.php</code></td><td>Protocole OIDC : autorisation, échange de jetons, userinfo, déconnexion, introspection</td></tr>
+            <tr><td class="key">ploopi\jwt</td><td><code>include/classes/jwt.php</code></td><td>Jetons JWT : décodage, vérification RS*, signature, reconstruction JWK → PEM</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Méthodes utiles</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Appel</th><th>Renvoie</th></tr></thead>
+          <tbody>
+            <tr><td class="key">auth::mode()</td><td><code>'local'</code>, <code>'oidc'</code> ou <code>'proxy'</code></td></tr>
+            <tr><td class="key">auth::issso()</td><td>true si l'authentification est déléguée</td></tr>
+            <tr><td class="key">auth::ispasswordallowed()</td><td>true si l'authentification par mot de passe est acceptée. <strong>C'est le test à utiliser</strong> pour fermer tout nouveau chemin d'authentification.</td></tr>
+            <tr><td class="key">auth::getreturnurl($ratt)</td><td>URL de retour au portail pour un rattachement</td></tr>
+            <tr><td class="key">auth::getnoaccessmessage()</td><td>Message paramétrable d'absence de droits</td></tr>
+            <tr><td class="key">oidc::introspect($p, $token)</td><td>true / false / null — état d'un jeton d'accès</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Points d'intégration dans le socle</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Emplacement</th><th>Intervention</th></tr></thead>
+          <tbody>
+            <tr><td class="key">loader::boot()</td><td><code>ploopi_logout</code> est dérouté vers <code>auth::logout()</code> en mode SSO</td></tr>
+            <tr><td class="key">loader::dispatch()</td><td><code>webservice.php</code> n'accepte <code>ploopi_login</code> qu'en mode local</td></tr>
+            <tr><td class="key">loader::start()</td><td><code>auth::authenticate()</code> précède le bloc identifiant / mot de passe ; les deux chemins convergent vers une séquence d'ouverture de session commune</td></tr>
+            <tr><td class="key">backoffice.php</td><td>Écrans SSO à la place du formulaire, configuration JavaScript de la fenêtre modale</td></tr>
+            <tr><td class="key">op.php</td><td>Le mot de passe oublié est refusé en mode SSO</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s11">
+      <h2 class="sec"><b>11</b>Exploitation</h2>
+
+      <h3>Journalisation</h3>
+      <p>Les connexions et les refus continuent d'alimenter <code>ploopi_user_action_log</code> (<code>_SYSTEM_ACTION_LOGIN_OK</code> / <code>_SYSTEM_ACTION_LOGIN_ERR</code>), consultables et filtrables (utilisateur, action, adresse IP, période) depuis le menu <strong>Outils</strong>, avec l'adresse IP (IPv6 comprise). Chaque refus SSO y figure avec son motif : <code>SSO : identifiant … inconnu</code>, <code>SSO : revendication … absente</code>, <code>SSO : niveau d'authentification insuffisant …</code>, <code>SSO : Paramètre « state » invalide …</code>. Les détails techniques — jeton rejeté, revendication absente, identifiant inconnu, contournement du Reverse Proxy — partent dans le journal système via <code>error::syslog()</code> et ne sont <strong>jamais</strong> affichés à l'utilisateur.</p>
+
+      <div class="note warn">
+        <span class="lbl">Conservation des traces</span>
+        <p>En fédération d'identités, les flux ne traversent pas les Reverse Proxies SSO : la traçabilité et la conservation des accès incombent à l'application. Le guide de raccordement du fournisseur mentionne une durée légale de <strong>3 ans</strong>. Le paramètre système <code>system_actionlog_retention</code> fixe la conservation en mois (0, par défaut : aucune purge) ; le cron du module system purge les entrées plus anciennes. Fixer la durée, et un éventuel archivage, avec le responsable SSI.</p>
+      </div>
+
+      <h3>Diagnostic des erreurs courantes</h3>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Symptôme</th><th>Cause probable</th><th>Vérifier</th></tr></thead>
+          <tbody>
+            <tr><td>Boucle entre l'application et le portail</td><td>Ne devrait pas se produire : un refus pose un indicateur en session qui empêche toute relance automatique</td><td>Que la session n'est pas détruite à chaque requête (cookies, <code>_PLOOPI_FINGERPRINT</code>)</td></tr>
+            <tr><td>« Paramètre state invalide »</td><td>Session perdue entre le départ vers le portail et le retour</td><td>Cookie de session, domaine du callback identique à celui du départ</td></tr>
+            <tr><td>« Demande d'authentification expirée »</td><td>Plus de 10 minutes entre le départ et le retour</td><td>Rien à corriger : l'utilisateur doit réessayer</td></tr>
+            <tr><td>« Jeton d'identité rejeté »</td><td>Signature, émetteur, audience ou nonce non conformes</td><td>Le journal système donne le motif exact ; vérifier <code>client_id</code> et l'URL de découverte</td></tr>
+            <tr><td>« Aucun compte ne correspond à votre identité »</td><td><code>sso_uid</code> absent ou différent</td><td>Le journal indique l'identifiant reçu ; le comparer au compte</td></tr>
+            <tr><td>Réponse HTTP 4xx au point d'accès des jetons</td><td>Secret client, <code>redirect_uri</code> ou méthode d'authentification</td><td>Que <code>_PLOOPI_AUTH_CALLBACK_URL</code> est <em>strictement</em> celle déclarée au SSO</td></tr>
+            <tr><td>Erreur de certificat à l'appel du portail</td><td>Autorité de certification interne inconnue du système</td><td>Renseigner <code>_PLOOPI_AUTH_CA_BUNDLE</code> — ne jamais désactiver la vérification</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Tests</h3>
+      <p>Les briques cryptographiques et le filtrage d'adresses sont couverts par un jeu de tests autonome, exécutable sans base de données ni portail :</p>
+      <pre><code>php tools/test_auth.php</code></pre>
+      <p>Il couvre la reconstruction des clés publiques depuis un JWKS (y compris en 4096 bits), la signature et la vérification RS256/RS512, le rejet des jetons altérés, des algorithmes symétriques et de <code>alg: none</code>, les contrôles de revendications, et les seize cas de correspondance d'adresses IP. Le script renvoie un code non nul en cas d'échec.</p>
+    </section>
+
+    <!-- ============================================================ -->
+    <section id="s12">
+      <h2 class="sec"><b>12</b>Sécurité</h2>
+
+      <h3>Chemins d'authentification fermés côté serveur</h3>
+
+      <p>Masquer un formulaire ne ferme rien : tous ces chemins sont refusés <strong>côté serveur</strong> lorsque <code>auth::ispasswordallowed()</code> est faux, indépendamment de ce que l'interface affiche.</p>
+
+      <div class="tw">
+        <table>
+          <thead><tr><th>Chemin</th><th>Emplacement</th></tr></thead>
+          <tbody>
+            <tr><td><code>ploopi_login</code> + <code>ploopi_password</code> sur <code>admin.php</code> / <code>index.php</code></td><td><code>loader::start()</code></td></tr>
+            <tr><td>Le même couple sur <code>webservice.php</code></td><td><code>loader::dispatch()</code></td></tr>
+            <tr><td>Mot de passe oublié</td><td><code>include/op.php</code></td></tr>
+            <tr><td>Changement de mot de passe depuis le profil</td><td><code>modules/system/op.php</code>, <code>public.php</code></td></tr>
+            <tr><td>Définition d'un mot de passe par un administrateur</td><td><code>modules/system/admin_index_users.php</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note good">
+        <span class="lbl">Règle à retenir</span>
+        <p>Tout nouveau chemin d'authentification ajouté au socle ou à un module doit être gardé par <code>ploopi\auth::ispasswordallowed()</code>. Un seul chemin oublié annule le bénéfice SSI de l'opération.</p>
+      </div>
+
+      <h3>Ce qui reste à la charge de l'infrastructure</h3>
+      <ul>
+        <li><strong>HTTPS avec certificat serveur</strong> en mode <code>oidc</code>, exigé par la politique du fournisseur d'identité. Un <code>redirect_uri</code> en HTTP sera refusé au raccordement.</li>
+        <li><strong><code>session.cookie_secure On</code></strong> dans <code>.htaccess</code> dès lors que le site est en HTTPS. Le modèle livré le laisse à <code>Off</code> avec un commentaire le rappelant.</li>
+        <li><strong>Filtrage réseau</strong> en mode <code>proxy</code> : le contrôle applicatif est une seconde barrière, pas la première.</li>
+        <li><strong>Protection de la clé privée</strong> si le Request Object signé est activé : hors racine web, lisible par le seul utilisateur du serveur web.</li>
+        <li><strong>Protection du secret client</strong> : <code>config/config.php</code> est créé en <code>0640</code> et n'est pas versionné.</li>
+      </ul>
+
+      <h3>Durée de session</h3>
+      <p>Les sessions SSO valent 5 heures, le jeton d'accès 1 heure ; <code>_PLOOPI_SESSIONTIME</code> vaut 3600 s par défaut. Une session Ploopi expirée est silencieusement rétablie par le SSO si son cookie est encore valide — comportement transparent et acceptable.</p>
+      <p>Le cas inverse mérite attention : une session Ploopi encore vivante alors que la session SSO est fermée. Pour l'aligner, <code>oidc::introspect()</code> permet de vérifier périodiquement que le jeton d'accès est toujours actif. Ce contrôle n'est pas activé par défaut — son coût est un appel réseau par vérification — et relève d'un arbitrage avec le responsable SSI.</p>
+    </section>
+
+    <footer class="colophon">
+      <p>Documentation du socle Ploopi 2.3.0. Voir également <a href="keycloak.html">la mise en place d'un Keycloak de développement</a>.</p>
+    </footer>
+
+  </article>
+</div>
+</div>
+</body>
+</html>

@@ -866,7 +866,6 @@ if ($_SESSION['ploopi']['connected'])
                 header('Cache-Control: private');
                 header('Pragma: private');
                 header('Content-Length: '.ob_get_length());
-                header("Content-Encoding: None");
 
                 ploopi\system::kill();
             break;

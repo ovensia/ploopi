@@ -47,3 +47,15 @@ Planches du jeu d'icônes unifié (Tabler Icons), générées par
 matricielles de l'administration (les 24 SVG de la GED n'y figurent pas) ;
 `ploopi3/icones_modules_planche.png`, les 278 images des modules et des types de
 fichiers du socle.
+
+## `ploopi4/`, `ploopi4.2/`, `ploopi4.3/` : gabarit ploopi4 et ses déclinaisons
+
+Toutes les captures de ces dossiers ont été refaites les 11 et 12 novembre 2026, avec le
+logo en grille de pixels : Playwright
+(Chromium), 1440 × 900 (1440 × 1150 pour les fenêtres de saisie), 1024 × 768 pour la
+tablette, 390 × 844 pour le téléphone ; thème clair ou sombre du système simulé. Instance
+préparée par `tests/navigateur/preparer.php` (site de démonstration « Nova Conseil » et
+tous les modules de `install/`), complétée de données fictives : utilisateurs et groupes
+de l'espace, dossiers et fichiers de la GED, un formulaire et ses saisies, des messages.
+`ploopi4.2/telephone.png` et `ploopi4.3/telephone.png` assemblent trois vues
+(connexion, GED, menu ouvert).

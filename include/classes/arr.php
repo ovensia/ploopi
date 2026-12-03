@@ -1080,7 +1080,6 @@ abstract class arr
             header('Cache-control: private');
             header('Pragma: private');
             header('Content-length: '.filesize($strFile));
-            header('Content-Encoding: None');
             readfile($strFile);
         }
 

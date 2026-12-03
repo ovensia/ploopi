@@ -2,9 +2,9 @@
 <ploopi>
    <moduletype>
       <label>forms</label>
-      <version>3.9.7</version>
+      <version>3.9.8</version>
       <author>Ovensia / HeXad</author>
-      <date>20261021000000</date>
+      <date>20261107120000</date>
       <description>Gestion de Formulaires</description>
       <paramtype>
          <name>forms_export_csvextension</name>

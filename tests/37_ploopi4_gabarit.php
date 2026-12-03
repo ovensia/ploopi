@@ -552,26 +552,19 @@ $arrSel = array_filter(array_map('trim', explode(',', $arrRegle[1] ?? '')), func
 T::vrai('règle du texte sombre des événements colorés trouvée', count($arrSel) === 2, $arrRegle[1] ?? 'introuvable');
 T::vrai('le fond blanc par défaut en est exclu', count(array_filter($arrSel, function($s) { return stripos($s, ':not([style*="background-color:#ffffff" i])') === false; })) === 0, implode(' | ', $arrSel));
 
-T::section('déclinaison ploopi4.1 : autres couleurs, même gabarit');
+T::section('déclinaisons de ploopi4 : même gabarit, autre feuille');
 /**
- * ploopi4.1 ne contient que son skin.ini (extends = ploopi4) et sa palette : le socle sert
- * les fichiers de ploopi4 (gabarits, scripts, icônes, polices) et ajoute la feuille de la
- * palette après les autres. Les écrans refondus, les comportements et les correctifs de
- * ploopi4 s'appliquent donc tels quels.
+ * Une déclinaison ne contient que son skin.ini (extends = ploopi4) et sa feuille
+ * css/palette.css : le socle sert les fichiers de ploopi4 (gabarits, scripts, icônes,
+ * polices) et ajoute la feuille après les autres. Les écrans refondus, les comportements
+ * et les correctifs de ploopi4 s'appliquent donc tels quels. ploopi4.1 n'en change que
+ * les couleurs ; ploopi4.2 (Horizon) et ploopi4.3 (Contraste) aussi la mise en page du
+ * shell. Contraste, qui annonce le niveau AAA, est tenu à 7:1 pour le texte.
  */
-$strDecl = PLOOPI_ROOT.'/templates/backoffice/ploopi4.1';
-$arrIni = is_file("{$strDecl}/skin.ini") ? parse_ini_file("{$strDecl}/skin.ini") : array();
-T::eq('skin.ini : déclinaison de ploopi4', 'ploopi4', $arrIni['extends'] ?? null);
-T::vrai('aucun gabarit dupliqué (index.tpl, light.tpl, scripts, icônes)', !file_exists("{$strDecl}/index.tpl") && !file_exists("{$strDecl}/light.tpl") && !is_dir("{$strDecl}/js") && !is_dir("{$strDecl}/img"));
-
-$arrRes = ploopi\skin::resolve('ploopi4.1');
-T::eq('résolution : fichiers servis par ploopi4', './templates/backoffice/ploopi4', $arrRes['path'] ?? null);
-T::eq('résolution : feuille de la palette', './templates/backoffice/ploopi4.1/css/palette.css', $arrRes['palette'] ?? null);
 $arrRes = ploopi\skin::resolve('ploopi4');
 T::vrai('résolution : ploopi4 inchangé, sans palette', ($arrRes['path'] ?? '') === './templates/backoffice/ploopi4' && ($arrRes['palette'] ?? null) === '');
 T::eq('résolution : gabarit inconnu refusé', null, ploopi\skin::resolve('inconnu'));
 T::eq('résolution : nom hors du dossier des gabarits refusé', null, ploopi\skin::resolve('../ploopi4'));
-T::vrai('proposé dans la liste des gabarits des espaces', in_array('ploopi4.1', ploopi\system::getavailabletemplates('backoffice')));
 
 foreach (array('index.tpl', 'light.tpl') as $strTpl)
 {
@@ -581,14 +574,14 @@ foreach (array('index.tpl', 'light.tpl') as $strTpl)
     T::vrai("{$strTpl} : palette chargée après la feuille du gabarit", $intPack !== false && $intPalette !== false && $intPalette > $intPack);
 }
 
-$strPalette = (string) @file_get_contents("{$strDecl}/css/palette.css");
 /**
- * Lecture des jetons d'un bloc de la palette
+ * Lecture des jetons d'un bloc d'une palette
  *
+ * @param string $strPalette feuille de la déclinaison
  * @param string $strSelecteur début du bloc (« :root, », « :root[data-theme="dark"] »…)
  * @return array jeton => valeur
  */
-$fnJetons = function($strSelecteur) use ($strPalette) {
+$fnJetons = function($strPalette, $strSelecteur) {
     $intDebut = strpos($strPalette, $strSelecteur);
     if ($intDebut === false) return array();
     $strBloc = substr($strPalette, $intDebut, strpos($strPalette, '}', $intDebut) - $intDebut);
@@ -613,30 +606,61 @@ $fnContraste = function($strA, $strB) {
     rsort($arrL);
     return ($arrL[0] + 0.05) / ($arrL[1] + 0.05);
 };
-$arrClair = $fnJetons(':root,');
-$arrSombre = $fnJetons(':root[data-theme="dark"]');
-$arrAuto = $fnJetons(':root[data-theme="auto"]');
-T::vrai('palette : jetons clairs, sombres et automatiques', count($arrClair) > 20 && count($arrSombre) > 15 && $arrSombre == $arrAuto, count($arrClair).' / '.count($arrSombre).' / '.count($arrAuto));
-T::vrai('palette : couleur principale distincte de ploopi4', ($arrClair['--brand-600'] ?? '') !== '' && stripos(file_get_contents("{$strGabarit}/css/base_0_jetons.css"), '--brand-600: '.$arrClair['--brand-600']) === false);
 $arrCouples = array(
-    // texte (4,5:1) puis contours de saisie (3:1)
+    // texte (4,5:1, ou l'exigence de la déclinaison) puis contours de saisie (3:1)
     array('--text', '--bg', 4.5), array('--text', '--surface', 4.5), array('--text-2', '--surface', 4.5), array('--text-3', '--surface', 4.5),
     array('--text-3', '--surface-2', 4.5), array('--primary-text', '--surface', 4.5), array('--primary-text', '--primary-soft', 4.5),
     array('--on-primary', '--primary', 4.5), array('--border-field', '--surface', 3),
 );
-foreach (array('clair' => $arrClair, 'sombre' => $arrSombre) as $strTheme => $arrJ)
+$strJetonsP4 = file_get_contents("{$strGabarit}/css/base_0_jetons.css");
+
+// déclinaison => contraste exigé pour le texte
+foreach (array('ploopi4.1' => 4.5, 'ploopi4.2' => 4.5, 'ploopi4.3' => 7) as $strNom => $fltTexte)
 {
-    $arrFaibles = array();
-    foreach ($arrCouples as $arrC)
+    $strDecl = PLOOPI_ROOT."/templates/backoffice/{$strNom}";
+    $arrIni = is_file("{$strDecl}/skin.ini") ? parse_ini_file("{$strDecl}/skin.ini") : array();
+    T::eq("{$strNom} : skin.ini, déclinaison de ploopi4", 'ploopi4', $arrIni['extends'] ?? null);
+    T::vrai("{$strNom} : aucun gabarit dupliqué (index.tpl, light.tpl, scripts, icônes)", !file_exists("{$strDecl}/index.tpl") && !file_exists("{$strDecl}/light.tpl") && !is_dir("{$strDecl}/js") && !is_dir("{$strDecl}/img"));
+
+    $arrRes = ploopi\skin::resolve($strNom);
+    T::eq("{$strNom} : fichiers servis par ploopi4", './templates/backoffice/ploopi4', $arrRes['path'] ?? null);
+    T::eq("{$strNom} : feuille de la déclinaison", "./templates/backoffice/{$strNom}/css/palette.css", $arrRes['palette'] ?? null);
+    T::vrai("{$strNom} : proposé dans la liste des gabarits des espaces", in_array($strNom, ploopi\system::getavailabletemplates('backoffice')));
+
+    $strPalette = (string) @file_get_contents("{$strDecl}/css/palette.css");
+    $arrClair = $fnJetons($strPalette, ':root,');
+    $arrSombre = $fnJetons($strPalette, ':root[data-theme="dark"]');
+    $arrAuto = $fnJetons($strPalette, ':root[data-theme="auto"]');
+    T::vrai("{$strNom} : jetons clairs, sombres et automatiques", count($arrClair) > 20 && count($arrSombre) > 15 && $arrSombre == $arrAuto, count($arrClair).' / '.count($arrSombre).' / '.count($arrAuto));
+    T::vrai("{$strNom} : couleur principale distincte de ploopi4", ($arrClair['--brand-600'] ?? '') !== '' && stripos($strJetonsP4, '--brand-600: '.$arrClair['--brand-600']) === false);
+    foreach (array('clair' => $arrClair, 'sombre' => $arrSombre) as $strTheme => $arrJ)
     {
-        $strA = $arrJ[$arrC[0]] ?? null;
-        $strB = $arrJ[$arrC[1]] ?? null;
-        if (!$strA || !$strB || !preg_match('/^#[0-9a-f]{6}$/i', $strA) || !preg_match('/^#[0-9a-f]{6}$/i', $strB)) { $arrFaibles[] = "{$arrC[0]}/{$arrC[1]} absent"; continue; }
-        $fltR = $fnContraste($strA, $strB);
-        if ($fltR < $arrC[2]) $arrFaibles[] = sprintf('%s/%s %.2f', $arrC[0], $arrC[1], $fltR);
+        $arrFaibles = array();
+        foreach ($arrCouples as $arrC)
+        {
+            $strA = $arrJ[$arrC[0]] ?? null;
+            $strB = $arrJ[$arrC[1]] ?? null;
+            if (!$strA || !$strB || !preg_match('/^#[0-9a-f]{6}$/i', $strA) || !preg_match('/^#[0-9a-f]{6}$/i', $strB)) { $arrFaibles[] = "{$arrC[0]}/{$arrC[1]} absent"; continue; }
+            $fltR = $fnContraste($strA, $strB);
+            if ($fltR < ($arrC[2] == 4.5 ? $fltTexte : $arrC[2])) $arrFaibles[] = sprintf('%s/%s %.2f', $arrC[0], $arrC[1], $fltR);
+        }
+        T::vrai("{$strNom} ({$strTheme}) : contrastes WCAG ".($fltTexte >= 7 ? 'AAA' : 'AA'), empty($arrFaibles), implode(', ', $arrFaibles));
     }
-    T::vrai("palette ({$strTheme}) : contrastes WCAG AA", empty($arrFaibles), implode(', ', $arrFaibles));
+    T::vrai("{$strNom} : texte blanc lisible sur la barre supérieure (--brand-800)", isset($arrClair['--brand-800']) && $fnContraste('#ffffff', $arrClair['--brand-800']) >= 4.5);
 }
-T::vrai('palette : texte blanc lisible sur la barre supérieure (--brand-800)', isset($arrClair['--brand-800']) && $fnContraste('#ffffff', $arrClair['--brand-800']) >= 4.5);
+
+/**
+ * ploopi4.3 : menu latéral sombre dans les deux thèmes, texte du menu tenu à 7:1 sur
+ * son fond, son survol et l'entrée courante.
+ */
+$arrMenu = $fnJetons((string) @file_get_contents(PLOOPI_ROOT.'/templates/backoffice/ploopi4.3/css/palette.css'), "--radius-sm: 2px;");
+$arrFaibles = array();
+foreach (array('--side-text', '--side-text-2') as $strTexte) foreach (array('--side-bg', '--side-hover', '--side-sel') as $strFond)
+{
+    if (!isset($arrMenu[$strTexte], $arrMenu[$strFond])) { $arrFaibles[] = "{$strTexte}/{$strFond} absent"; continue; }
+    $fltR = $fnContraste($arrMenu[$strTexte], $arrMenu[$strFond]);
+    if ($fltR < 7) $arrFaibles[] = sprintf('%s/%s %.2f', $strTexte, $strFond, $fltR);
+}
+T::vrai('ploopi4.3 : menu sombre à 7:1', empty($arrFaibles), implode(', ', $arrFaibles));
 
 exit(T::bilan('37_ploopi4_gabarit'));

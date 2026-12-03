@@ -126,10 +126,18 @@ switch($http_host)
         define ('_PLOOPI_SESSION_MAXLIFETIME', 43200);
 
         /**
+         * Délai, en secondes, au bout duquel les droits et les espaces d'une session connectée
+         * sont relus (0 : à la connexion seulement). Le compte, lui, est relu à chaque requête.
+         */
+
+        define ('_PLOOPI_SESSION_REVALIDATE', 60);
+
+        /**
          * Choix du gestionnaire de session
-         * php : gestionnaire natif de php, indispensable pour l'usage de la fonctionnalité d'upload_progress intégrée à php 5.4
-         * db : gestionnaire propre à Ploopi qui stocke les sessions en base de données. Incompatible avec upload_progress.
-         * file : gestionnaire propre à Ploopi qui stock les sessions dans le dossier "data". Incompatible avec upload_progress.
+         * php : gestionnaire natif de php
+         * db : gestionnaire propre à Ploopi qui stocke les sessions en base de données.
+         * file : gestionnaire propre à Ploopi qui stocke les sessions dans le dossier "data".
+         * db et file exigent session.upload_progress.enabled à Off (défaut de PHP) : sinon erreur fatale au démarrage.
          */
 
         define ('_PLOOPI_SESSION_HANDLER', 'php'); // php, db, memcached, file
@@ -344,6 +352,165 @@ switch($http_host)
          */
 
         define ('_PLOOPI_CSP', 'strict');
+
+        /**
+         * =====================================================================
+         * AUTHENTIFICATION
+         * =====================================================================
+         *
+         * Mode d'authentification du site. Trois valeurs sont acceptées :
+         *
+         * 'local' : identifiant et mot de passe gérés par Ploopi. C'est le
+         *           comportement historique et la valeur par défaut.
+         *
+         * 'oidc'  : fédération d'identités OpenID Connect. Ploopi joue le rôle
+         *           de "Relaying Party" auprès d'un ou plusieurs portails SSO.
+         *           L'application est jointe directement par les utilisateurs
+         *           et doit donc être exposée en HTTPS avec un certificat
+         *           serveur.
+         *
+         * 'proxy' : raccordement derrière un Reverse Proxy SSO, qui authentifie
+         *           l'utilisateur et transmet son identité dans des entêtes
+         *           HTTP. L'application ne doit alors accepter que les
+         *           connexions provenant des Reverse Proxies (voir
+         *           _PLOOPI_AUTH_PROXY ci-dessous).
+         *
+         * Dans les modes 'oidc' et 'proxy', Ploopi n'authentifie plus mais
+         * conserve l'intégralité de la gestion des comptes, des espaces, des
+         * rôles et des droits. L'appariement se fait sur le champ
+         * ploopi_user.sso_uid (matricule).
+         */
+
+        define ('_PLOOPI_AUTH_MODE', '<AUTH_MODE>');
+
+        /**
+         * Fournisseurs d'identités OpenID Connect (mode 'oidc' uniquement).
+         *
+         * Chaque entrée décrit un raccordement. Déclarer plusieurs fournisseurs
+         * permet de viser un portail précis via ?ploopi_sso_provider=<clé>.
+         *
+         * Clés attendues :
+         *
+         *   label          Libellé affiché à l'utilisateur
+         *   discovery      URL de découverte (.../.well-known/openid-configuration)
+         *   issuer         Émetteur attendu ; laisser vide pour retenir celui
+         *                  annoncé par le document de découverte
+         *   client_id      Identifiant client fourni par les administrateurs SSO
+         *   client_secret  Secret client fourni par les administrateurs SSO (50 caractères minimum)
+         *   scopes         Portées demandées ; 'openid' est ajouté d'office
+         *   claim_uid      Revendication portant le matricule (ou l'adresse
+         *                  électronique). Un chemin pointé lit dans un objet :
+         *                  'custom.matricule' pour la portée custom de ProConnect
+         *   claim_provider Revendication portant le rattachement de l'utilisateur
+         *                  ('idp_id' chez ProConnect : le fournisseur d'identité)
+         *   rattachement_map Traduction de cette valeur en rattachement, la clé '*'
+         *                  servant à défaut, par exemple
+         *                  array('<idp_id de PASSAGE 2>' => 'passage2', '*' => 'proconnect')
+         *   acr_values     Niveau d'authentification exigé ; par exemple 'loa-5'
+         *                  pour imposer l'authentification forte par carte agent
+         *   acr_required   Double authentification : niveaux (revendication acr du
+         *                  jeton d'identité) acceptés. Demandés au fournisseur comme
+         *                  revendication essentielle, puis vérifiés au retour : un
+         *                  autre niveau est refusé et journalisé. Vide : pas
+         *                  d'exigence. ProConnect, par exemple :
+         *                  array('eidas2', 'eidas3',
+         *                        'https://proconnect.gouv.fr/assurance/consistency-checked-2fa')
+         *   amr_required   Méthodes (revendication amr) dont l'une au moins doit
+         *                  figurer, par exemple array('mfa', 'totp', 'pop'). Vide :
+         *                  pas d'exigence
+         *   request_object Requête d'autorisation signée (RFC 9101), à activer
+         *                  seulement si le fournisseur l'exige :
+         *                    enabled      true pour signer la requête d'autorisation
+         *                    private_key  chemin vers la clé privée PEM, hors racine web
+         *                    alg          RS256, RS384 ou RS512
+         *                    kid          identifiant de clé publié dans le JWKS de l'application
+         *
+         * ProConnect (portées et revendications : partenaires.proconnect.gouv.fr ;
+         * algorithme de signature RS256 à choisir à l'enregistrement) :
+         *
+         *     'proconnect' => array(
+         *         'label'            => 'ProConnect',
+         *         'discovery'        => '...',   // URL de découverte communiquée à l'inscription
+         *         'client_id'        => '...',
+         *         'client_secret'    => '...',
+         *         'scopes'           => array('openid', 'email', 'given_name', 'usual_name', 'uid', 'idp_id', 'custom'),
+         *         'claim_uid'        => 'custom.matricule',
+         *         'claim_provider'   => 'idp_id',
+         *         'rattachement_map' => array('<idp_id de PASSAGE 2>' => 'passage2', '*' => 'proconnect'),
+         *         'acr_required'     => array('eidas2', 'eidas3', 'https://proconnect.gouv.fr/assurance/consistency-checked-2fa')
+         *     )
+         *
+         * Exemple :
+         *
+         * define ('_PLOOPI_AUTH_PROVIDERS', array(
+         *     'federation' => array(
+         *         'label'          => 'Portail fédérateur',
+         *         'discovery'      => 'https://auth.preprod.sso.example.org/.well-known/openid-configuration',
+         *         'client_id'      => 'APP-PLOOPI',
+         *         'client_secret'  => '...',
+         *         'scopes'         => array('openid'),
+         *         'claim_uid'      => 'SSO_UID',
+         *         'claim_provider' => 'SSO_RATTACHEMENT',
+         *         'acr_values'     => '',
+         *         'acr_required'   => array(),
+         *         'amr_required'   => array(),
+         *         'request_object' => array(
+         *             'enabled'     => false,
+         *             'private_key' => '/etc/ploopi/ploopi-oidc-private.pem',
+         *             'alg'         => 'RS256',
+         *             'kid'         => 'ploopi-2026'
+         *         )
+         *     )
+         * ));
+         */
+
+        define ('_PLOOPI_AUTH_PROVIDERS', array());
+
+        /**
+         * Fournisseur utilisé par défaut lorsque plusieurs sont déclarés.
+         * À défaut, le premier fournisseur déclaré est retenu.
+         */
+
+        define ('_PLOOPI_AUTH_DEFAULT_PROVIDER', '');
+
+        /**
+         * URL de retour (redirect_uri) déclarée auprès des administrateurs SSO.
+         * Elle doit être strictement identique à celle enregistrée de leur côté.
+         * Laisser vide pour utiliser <url du site>/admin.php.
+         */
+
+        define ('_PLOOPI_AUTH_CALLBACK_URL', '');
+
+        /**
+         * Magasin de certificats utilisé pour valider le certificat du portail
+         * SSO. Laisser vide pour utiliser celui du système.
+         * Ne jamais désactiver la vérification du certificat, y compris en
+         * développement.
+         */
+
+        define ('_PLOOPI_AUTH_CA_BUNDLE', '');
+
+        /**
+         * Raccordement derrière un Reverse Proxy SSO (mode 'proxy' uniquement).
+         *
+         *   header_uid       Entête portant le matricule
+         *   header_provider  Entête portant le rattachement de l'utilisateur
+         *   trusted_proxies  Adresses des Reverse Proxies SSO autorisés à
+         *                    joindre l'application. Chaque entrée peut être une
+         *                    adresse exacte, une notation CIDR (10.0.0.0/24) ou
+         *                    un préfixe avec joker (10.0.0.*).
+         *                    Une liste vide refuse toutes les requêtes (le mode
+         *                    proxy exige d'être configuré) ; '0.0.0.0/0' ouvre
+         *                    volontairement, pour le développement seulement.
+         *   logout_url       URL de déconnexion du Reverse Proxy, facultative
+         */
+
+        define ('_PLOOPI_AUTH_PROXY', array(
+            'header_uid'      => 'SSO-UID',
+            'header_provider' => 'SSO-RATTACHEMENT',
+            'trusted_proxies' => array(),
+            'logout_url'      => ''
+        ));
 
         /**
          * Active ou non l'accès frontoffice.

@@ -1,3 +1,11 @@
+== Module DBREPORT - version 2.1.12 ===================================================
+
+2026-11-07  Ovensia <stephane@ovensia.fr>
+
+* Exports et webservice : en-tête « Content-Encoding: none » retiré. « none » n'est
+  pas un codage HTTP (RFC 9110 § 8.4) et un client strict pouvait refuser la réponse ;
+  une réponse non compressée ne porte plus d'en-tête Content-Encoding.
+
 == Module DBREPORT - version 2.1.11 ===================================================
 
 2026-10-21  Ovensia <stephane@ovensia.fr>

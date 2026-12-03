@@ -42,6 +42,7 @@ $arrFields = array(
     'firstname'     =>  "Prénom (obligatoire)",
     'login'         =>  "Identifiant utilisateur (obligatoire)",
     'password'      =>  "Mot de passe (obligatoire)",
+    'sso_uid'       =>  "Identifiant SSO : matricule (obligatoire si le site est raccordé à un SSO)",
     'adminlevel'    =>  "Niveau du compte. S'il n'est pas renseigné, il sera affecté au niveau le plus bas",
     'email'         =>  "Adresse de courriel",
     'phone'         =>  "Numéro de Téléphone",

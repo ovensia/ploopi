@@ -70,6 +70,14 @@ for ($i=1;$i<$argc;$i++)
     }
 }
 
+/**
+ * op= et action= sont synonymes : les scripts cli.php des modules lisent $op, les
+ * contrôleurs lisent action (la documentation et les sous-processus de la GED
+ * n'indiquent que op=).
+ */
+if (empty($action) && !empty($op)) $action = $op;
+if (empty($op) && !empty($action)) $op = $action;
+
 if($booHelp)
 {
     echo<<<STDOUT
@@ -78,7 +86,7 @@ Effectuer une action automatique propre au module ploopi\r
 Réindexation, génération de vignettes,...\r\n
   module=MODULE     indique le module responsable de l'action à effectuer\r
                     (ex. doc)\r
-  action=ACTION     l'action à effectuer\r
+  action=ACTION     l'action à effectuer (op=ACTION est accepté)\r
                     (ex. reindex, thumbnails)\n
 STDOUT;
 }

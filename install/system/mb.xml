@@ -3110,6 +3110,22 @@
         <id_module_type>1</id_module_type>
     </row>
     <row>
+        <tablename>ploopi_user</tablename>
+        <name>sso_uid</name>
+        <label>sso_uid</label>
+        <type>varchar(255)</type>
+        <visible>1</visible>
+        <id_module_type>1</id_module_type>
+    </row>
+    <row>
+        <tablename>ploopi_user</tablename>
+        <name>sso_rattachement</name>
+        <label>sso_rattachement</label>
+        <type>varchar(64)</type>
+        <visible>1</visible>
+        <id_module_type>1</id_module_type>
+    </row>
+    <row>
         <tablename>ploopi_user_action_log</tablename>
         <name>id_user</name>
         <label>id_user</label>

@@ -322,6 +322,22 @@ if (isset($_GET['error']))
                         <label><?php echo _SYSTEM_LABEL_LOGIN; ?>:</label>
                         <strong><?php echo ploopi\str::htmlentities($user->fields['login']); ?></strong>
                     </p>
+                    <?php
+                    /* Identifiant SSO : information non modifiable par l'utilisateur */
+                    if (ploopi\auth::issso())
+                    {
+                        ?>
+                        <p>
+                            <label><?php echo _SYSTEM_LABEL_SSO_UID; ?>:</label>
+                            <strong><?php echo ploopi\str::htmlentities($user->fields['sso_uid']); ?></strong>
+                        </p>
+                        <?php
+                    }
+
+                    /* Champs sans objet lorsque l'authentification est déléguée à un SSO */
+                    if (ploopi\auth::ispasswordallowed())
+                    {
+                    ?>
                     <p>
                         <label>Ancien mot de passe:</label>
                         <input type="password" class="text" name="useroldpass" id="useroldpass" value="" <?php echo $strDisabled; ?> tabindex="22" style="width:180px;" />
@@ -335,6 +351,10 @@ if (isset($_GET['error']))
                         <label><?php echo _SYSTEM_LABEL_PASSWORD_CONFIRM; ?>:</label>
                         <input type="password" class="text" name="usernewpass_confirm" id="usernewpass_confirm" value="" <?php echo $strDisabled; ?> tabindex="23" style="width:180px;" />
                     </p>
+                    <?php
+                    }
+                    ?>
+
                     <p>
                         <label><?php echo _SYSTEM_LABEL_EXPIRATION_DATE; ?>:</label>
                         <input type="text" style="width:100px;" class="text" readonly="readonly" disabled="disabled" value="<?php echo ploopi\str::htmlentities($user_date_expire['date']); ?>" tabindex="24" />

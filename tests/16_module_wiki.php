@@ -225,10 +225,10 @@ $funcReinitialiser = function() use ($intModule) {
 T::section('wiki_page_save sans le droit de modifier');
 $funcReinitialiser();
 /**
- * Marqueur sans accent, et comparaison au contenu d'origine plutôt que recherche du
- * marqueur : le contenu passe par iso8859_clean() puis htmlpurifier() à
- * l'enregistrement, un caractère accentué ne se retrouve donc pas tel quel en base et
- * un strpos() dessus conclurait à tort que rien n'a changé.
+ * Comparaison au contenu d'origine plutôt que recherche du marqueur : le contenu passe
+ * par iso8859_clean() puis htmlpurifier() à l'enregistrement, qui peuvent le retoucher
+ * (ponctuation typographique, balisage) ; un strpos() sur le marqueur conclurait à tort
+ * que rien n'a changé.
  */
 wiki_appel('wiki_page_save', '&wiki_page_id=accueil', 'fck_wiki_page_content='.urlencode('CONTENU INJECTE SANS DROIT'));
 $arrPage = wiki_page_lire('accueil');

@@ -42,7 +42,7 @@ class index_keyword extends data_object
      * @return index_keyword
      */
 
-    public function index_keyword()
+    public function __construct()
     {
         parent::__construct('ploopi_index_keyword', 'id');
         $this->setdb(search_index::getdb());

@@ -98,6 +98,10 @@ switch($op)
 
         $user->setvalues($arrProfileValues, 'user_');
 
+        // En mode SSO, le mot de passe Ploopi n'est plus utilisé : la
+        // modification est ignorée côté serveur, quel que soit le contenu du POST.
+        if (!ploopi\auth::ispasswordallowed()) unset($_POST['useroldpass'], $_POST['usernewpass'], $_POST['usernewpass_confirm']);
+
         // Affectation nouveau mot de passe
         $error = '';
 

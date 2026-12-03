@@ -11,6 +11,11 @@ Ploopi est une plateforme web libre écrite en PHP : portail, gestion de contenu
 GED, wiki, formulaires, planning, réservations, annuaire, requêtes sur la base…
 Tout le fonctionnel est apporté par des modules installables depuis le backoffice.
 
+La connexion se fait par identifiant et mot de passe, ou, au choix dès l'installation,
+auprès d'un fournisseur d'identité (SSO) : OpenID Connect (ProConnect, Keycloak,
+LemonLDAP::NG…, avec PKCE et double authentification exigible) ou reverse proxy SSO
+qui transmet l'identité dans des en-têtes.
+
 Site historique : http://www.ploopi.org/
 
 > **Version de développement.**
@@ -33,6 +38,7 @@ Guide pas à pas : [`docker/LISEZMOI.md`](docker/LISEZMOI.md).
 | [Déploiement](doc/deploiement.md) | installation manuelle (Apache + PHP 8.1–8.5 + MariaDB), configuration, mises à jour, sauvegardes |
 | [Développement](doc/developpement.md) | environnement DDEV, modules, tests, scripts de `tools/`, conventions |
 | [Événements RabbitMQ](doc/events.md) | outbox transactionnelle, workers, suivi système et extension aux modules métiers |
+| [Authentification SSO](doc/sso/index.html) (HTML, à ouvrir dans un navigateur) | modes OpenID Connect et reverse proxy, configuration, comptes, journalisation ; [Keycloak de développement](doc/sso/keycloak.html) |
 | [API REST](doc/api.md) | clés d’accès, ressources en lecture, tableau de bord système, OpenAPI et extension par module |
 | [Licence](doc/licence.md) | GPL-2.0-or-later, composants tiers, contributions |
 | [Référence technique](doc/reference.md) | architecture et API du socle et des modules |

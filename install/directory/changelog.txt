@@ -1,3 +1,10 @@
+== Module DIRECTORY - version 2.5.14 =================================================
+
+2026-11-07  Ovensia <stephane@ovensia.fr>
+
+* Export de l'annuaire : en-tête « Content-Encoding: None » retiré. « None » n'est pas
+  un codage HTTP (RFC 9110 § 8.4) et un client strict pouvait refuser la réponse.
+
 == Module DIRECTORY - version 2.5.13 =================================================
 
 2026-10-21  Ovensia <stephane@ovensia.fr>

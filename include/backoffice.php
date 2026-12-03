@@ -44,8 +44,6 @@ include_once './lib/template/template.php';
 
 $template_filename = 'index.tpl';
 
-if (!empty($_GET['ploopi_tpl']) && file_exists("{$_SESSION['ploopi']['template_path']}/{$_GET['ploopi_tpl']}.tpl")) $template_filename = "{$_GET['ploopi_tpl']}.tpl";
-
 if (!file_exists("{$_SESSION['ploopi']['template_path']}/{$template_filename}") || ! is_readable("{$_SESSION['ploopi']['template_path']}/{$template_filename}")) {
 
     // Repli sur le gabarit par défaut de la configuration
@@ -341,6 +339,46 @@ if ($_SESSION['ploopi']['connected'])
         'USER_DECONNECT'        => ploopi\crypt::urlencode("admin.php?ploopi_logout")
     ));
 
+    /**
+     * Mode SSO : l'icône de déconnexion devient un « retour SSO ».
+     * L'utilisateur est averti que fermer sa session applicative ne ferme pas
+     * sa session SSO, et se voit proposer le retour vers son portail d'origine.
+     */
+    if (ploopi\auth::issso())
+    {
+        self::$template_body->assign_block_vars('switch_user_logged_in.switch_sso', array());
+
+        // Si un portail de retour est connu pour le rattachement de
+        // l'utilisateur, la déconnexion l'y ramène directement. L'URL porte
+        // l'environnement, donc le jeton qu'exige la déconnexion.
+        $strLogoutUrl = (ploopi\auth::getreturnurl() != '')
+            ? ploopi\crypt::urlencode('admin.php?ploopi_logout&ploopi_sso_return=1')
+            : ploopi\crypt::urlencode('admin.php?ploopi_logout');
+
+        self::$template_body->assign_vars(array(
+            // ploopi4 : fenêtre d'avertissement en HTML, sans script (CSP stricte)
+            'SSO_LOGOUT_URL'        => $strLogoutUrl,
+            'SSO_RETURN_LABEL'      => ploopi\str::htmlentities(_PLOOPI_SSO_RETURN),
+            'SSO_RETURN_TITLE'      => ploopi\str::htmlentities(_PLOOPI_SSO_RETURN_TITLE),
+            'SSO_SESSION_WARNING'   => ploopi\str::htmlentities(_PLOOPI_SSO_SESSION_WARNING),
+            // ploopi2 : configuration de la fenêtre construite en JavaScript
+            'SSO_JS_CONFIG' => json_encode(
+                array(
+                    'title'   => _PLOOPI_SSO_RETURN_TITLE,
+                    'label'   => _PLOOPI_SSO_RETURN,
+                    'cancel'  => _PLOOPI_CANCEL,
+                    'warning' => _PLOOPI_SSO_SESSION_WARNING,
+                    'url'     => $strLogoutUrl
+                ),
+                JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+            )
+        ));
+    }
+    else
+    {
+        self::$template_body->assign_block_vars('switch_user_logged_in.switch_logout', array());
+    }
+
     if ($newtickets) self::$template_body->assign_block_vars('switch_user_logged_in.switch_newtickets', array());
 
     if ($_SESSION['ploopi']['mainmenu'] == _PLOOPI_MENU_WORKSPACES)
@@ -355,6 +393,51 @@ else
     self::$template_body->assign_block_vars('switch_user_logged_out', array(
         'FORM_URL' => ploopi\crypt::urlencode('admin.php')
     ));
+
+    /**
+     * En mode SSO, le formulaire d'identifiant / mot de passe n'a plus lieu
+     * d'être : il est remplacé par l'écran de retour SSO.
+     *
+     * Ce masquage n'est qu'un confort d'affichage : la fermeture effective des
+     * chemins d'authentification par mot de passe est faite côté serveur, dans
+     * ploopi\auth et ploopi\loader.
+     */
+    if (ploopi\auth::issso())
+    {
+        self::$template_body->assign_block_vars('switch_user_logged_out.switch_sso', array());
+
+        $strSsoReturnUrl = ploopi\auth::getreturnurl();
+
+        if (ploopi\auth::isloggedout())
+        {
+            self::$template_body->assign_block_vars('switch_user_logged_out.switch_sso.switch_loggedout', array());
+        }
+        else
+        {
+            self::$template_body->assign_block_vars('switch_user_logged_out.switch_sso.switch_denied', array());
+        }
+
+        if ($strSsoReturnUrl != '')
+        {
+            self::$template_body->assign_block_vars('switch_user_logged_out.switch_sso.switch_return', array());
+        }
+
+        self::$template_body->assign_vars(array(
+            'SSO_TITLE'             => ploopi\str::htmlentities(_PLOOPI_SSO_TITLE),
+            'SSO_LOGGEDOUT_TITLE'   => ploopi\str::htmlentities(_PLOOPI_SSO_LOGGEDOUT_TITLE),
+            'SSO_LOGGEDOUT'         => ploopi\str::htmlentities(_PLOOPI_SSO_LOGGEDOUT),
+            'SSO_SESSION_WARNING'   => ploopi\str::htmlentities(_PLOOPI_SSO_SESSION_WARNING),
+            'SSO_NOACCESS'          => ploopi\str::htmlentities(ploopi\auth::getnoaccessmessage()),
+            'SSO_RETURN_LABEL'      => ploopi\str::htmlentities(_PLOOPI_SSO_RETURN),
+            'SSO_RETURN_URL'        => ploopi\str::htmlentities($strSsoReturnUrl),
+            'SSO_RETRY_LABEL'       => ploopi\str::htmlentities(_PLOOPI_SSO_RETRY),
+            'SSO_RETRY_URL'         => ploopi\str::htmlentities(ploopi\auth::getretryurl())
+        ));
+    }
+    else
+    {
+        self::$template_body->assign_block_vars('switch_user_logged_out.switch_loginform', array());
+    }
 
     if (!empty($_SESSION['ploopi']['errorcode']))
     {
@@ -444,7 +527,7 @@ self::$template_body->assign_vars(array(
 ));
 
 /**
- * CSP stricte (§ 3.32) sous ploopi4 : page de connexion, écrans du module system
+ * CSP stricte sous ploopi4 : page de connexion, écrans du module system
  * (construits sans script en ligne : ploopi\system\ui, p4.js) et écrans des modules qui
  * se déclarent prêts par la constante _<MODULE>_CSP de leur include/global.php (aucun
  * gestionnaire en ligne, ni dans leurs pages ni dans les fragments qu'elles chargent).

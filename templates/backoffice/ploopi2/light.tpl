@@ -14,6 +14,9 @@
     <link rel="icon" href="{TEMPLATE_PATH}/img/favicon.png" type="image/png" />
 
     <link type="text/css" rel="stylesheet" href="{TEMPLATE_PATH}/css/styles.pack.css" media="screen" />
+    <!-- BEGIN template_palette -->
+    <link type="text/css" rel="stylesheet" href="{template_palette.PATH}" media="screen" />
+    <!-- END template_palette -->
 
     <!-- BEGIN module_css -->
     <link type="text/css" rel="stylesheet" href="{module_css.PATH}" media="screen" />

@@ -161,7 +161,6 @@ class formsGraphic extends ploopi\data_object
         header('Content-Disposition: attachment; Filename="erreur.png"');
         header('Cache-Control: private');
         header('Pragma: private');
-        header('Content-Encoding: None');
 
         imagepng($resImg);
         ploopi\system::kill();
@@ -686,7 +685,6 @@ class formsGraphic extends ploopi\data_object
             header('Content-Disposition: '.$strDisposition.'; Filename="graphique.png"');
             header('Cache-Control: private');
             header('Pragma: private');
-            header('Content-Encoding: None');
             header('Content-Length: '.strlen($strPng));
 
             echo $strPng;

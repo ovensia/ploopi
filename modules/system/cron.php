@@ -42,3 +42,9 @@ ploopi\db::get()->query("DELETE FROM `ploopi_log` WHERE ts < {$strTsDelete}");
 // (table absente tant que la base n'est pas passée en 2.1.0)
 $arrSystemVersion = ploopi\db::get()->fetchrow(ploopi\db::get()->query('SELECT version FROM ploopi_module_type WHERE id = 1'));
 if ($arrSystemVersion && version_compare($arrSystemVersion['version'], '2.1.0', '>=')) ploopi\db::get()->query('DELETE FROM `ploopi_api_request` WHERE created_at < '.(time() - 30 * 86400));
+
+// journal des actions (connexions, refus d'accès…) : durée de conservation en mois,
+// 0 ou paramètre absent (base antérieure à la 2.3.0) : aucune purge
+$arrRetention = ploopi\db::get()->fetchrow(ploopi\db::get()->query("SELECT value FROM ploopi_param_default WHERE id_module = 1 AND name = 'system_actionlog_retention'"));
+$intRetention = $arrRetention ? (int) $arrRetention['value'] : 0;
+if ($intRetention > 0) ploopi\db::get()->query('DELETE FROM `ploopi_user_action_log` WHERE timestp < '.(int) ploopi\date::timestamp_add(ploopi\date::createtimestamp(), 0, 0, 0, -$intRetention));
