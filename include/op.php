@@ -181,6 +181,11 @@ if (isset($_REQUEST['ploopi_op']))
         case 'ploopi_lostpassword':
         case 'ploopi_lostpassword_confirm':
 
+            // Sans objet lorsque l'authentification est déléguée à un SSO :
+            // le mot de passe Ploopi n'est plus utilisé, et cette opération ne
+            // doit pas rester un moyen d'en produire un nouveau.
+            if (!ploopi\auth::ispasswordallowed()) ploopi\system::kill();
+
             if (!isset($_REQUEST['ploopi_lostpassword_login']) && !isset($_REQUEST['ploopi_lostpassword_email'])) ploopi\system::kill();
 
             // Adresse et nom du site pour les courriels : jamais l'entête Host (system::publicurl)

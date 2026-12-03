@@ -30,6 +30,7 @@
  *   suites.jsonl           une suite par ligne : code retour, durée, interruption (tests/run.sh)
  *   sorties/<suite>.txt    sortie de chaque suite, sans couleurs (tests/run.sh)
  *   navigateur/            parcours navigateur : resultats.json et captures (tests/navigateur/)
+ *   sso/                   recette SSO : resultats.json et captures (tests/sso/)
  *   journaux/              journaux de l'instance, conservés au démontage (tests/instance.sh)
  *
  * rapport.html est autonome (styles en ligne, aucune ressource extérieure) ; les
@@ -70,6 +71,7 @@ $arrControles = lire_jsonl("{$strDossier}/controles.jsonl");
 $arrSuitesInfo = array();
 foreach (lire_jsonl("{$strDossier}/suites.jsonl") as $arrSuite) $arrSuitesInfo[$arrSuite['suite']] = $arrSuite;
 $arrNavigateur = is_file("{$strDossier}/navigateur/resultats.json") ? json_decode(file_get_contents("{$strDossier}/navigateur/resultats.json"), true) : null;
+$arrSso = is_file("{$strDossier}/sso/resultats.json") ? json_decode(file_get_contents("{$strDossier}/sso/resultats.json"), true) : null;
 $arrJournaux = is_dir("{$strDossier}/journaux") ? glob("{$strDossier}/journaux/*") : array();
 $strMeta = is_file("{$strDossier}/passage.json") ? file_get_contents("{$strDossier}/passage.json") : '';
 $arrMeta = $strMeta ? json_decode($strMeta, true) : array();
@@ -97,7 +99,9 @@ if ($arrNavigateur) foreach ($arrNavigateur['passes'] as $arrPasse) foreach ($ar
 $intNavKo = count(array_filter($arrEcransNav, function($e) { return !empty($e['problemes']); }));
 
 $strVersion = $arrMeta['php'] ?? basename($strDossier);
-$booVert = $arrTotal['ko'] === 0 && $arrTotal['interrompues'] === 0 && $intNavKo === 0;
+$arrControlesSso = $arrSso ? $arrSso['controles'] : array();
+$intSsoKo = count(array_filter($arrControlesSso, function($c) { return !$c['ok']; }));
+$booVert = $arrTotal['ko'] === 0 && $arrTotal['interrompues'] === 0 && $intNavKo === 0 && $intSsoKo === 0;
 
 /* ------------------------------------------------------------------ */
 /* JUnit                                                              */
@@ -133,6 +137,17 @@ if ($arrNavigateur)
     {
         $xml .= sprintf('    <testcase classname="navigateur.%s" name="%s"', x($arrE['passe']), x($arrE['libelle']));
         if ($arrE['problemes']) $xml .= sprintf(">\n      <failure message=\"%s\">%s</failure>\n    </testcase>\n", x($arrE['problemes'][0]), x(implode("\n", $arrE['problemes'])));
+        else $xml .= "/>\n";
+    }
+    $xml .= "  </testsuite>\n";
+}
+if ($arrSso)
+{
+    $xml .= sprintf('  <testsuite name="sso" tests="%d" failures="%d" errors="0" skipped="0">'."\n", count($arrControlesSso), $intSsoKo);
+    foreach ($arrControlesSso as $arrC)
+    {
+        $xml .= sprintf('    <testcase classname="sso.%s" name="%s"', x($arrC['scenario']), x($arrC['libelle']));
+        if (!$arrC['ok']) $xml .= sprintf(">\n      <failure message=\"%s\">%s</failure>\n    </testcase>\n", x($arrC['libelle']), x($arrC['detail']));
         else $xml .= "/>\n";
     }
     $xml .= "  </testsuite>\n";
@@ -193,6 +208,7 @@ body.seulement-problemes .galerie figure:not(.probleme) { display:none; }
     <div><span class="doux">Échecs</span><strong class="<?php echo $arrTotal['ko'] ? 'ko' : ''; ?>"><?php echo $arrTotal['ko']; ?></strong></div>
     <div><span class="doux">Suites interrompues</span><strong class="<?php echo $arrTotal['interrompues'] ? 'ko' : ''; ?>"><?php echo $arrTotal['interrompues']; ?></strong></div>
     <div><span class="doux">Non évalués</span><strong class="<?php echo $arrTotal['skip'] ? 'skip' : ''; ?>"><?php echo $arrTotal['skip']; ?></strong></div>
+    <?php if ($arrSso) { ?><div><span class="doux">Recette SSO</span><strong><?php echo count($arrControlesSso); ?></strong><span class="<?php echo $intSsoKo ? 'ko' : 'ok'; ?>"><?php echo $intSsoKo; ?> en échec</span></div><?php } ?>
     <?php if ($arrNavigateur) { ?><div><span class="doux">Écrans (navigateur)</span><strong><?php echo count($arrEcransNav); ?></strong><span class="<?php echo $intNavKo ? 'ko' : 'ok'; ?>"><?php echo $intNavKo; ?> avec problème</span></div><?php } ?>
 </div>
 
@@ -262,6 +278,18 @@ if ($booAucun) echo '<p class="ok">Aucun échec.</p>';
 <script>
 document.getElementById('filtre').addEventListener('change', function () { document.body.classList.toggle('seulement-problemes', this.checked); });
 </script>
+<?php } ?>
+
+<?php if ($arrSso) { ?>
+<h2>Recette SSO</h2>
+<div class="carte"><p class="doux">Keycloak <?php echo h($arrSso['keycloak']); ?> · instance <?php echo h($arrSso['url']); ?></p><ul>
+<?php foreach ($arrControlesSso as $c) echo '<li class="'.($c['ok'] ? 'ok' : 'ko').'">'.h($c['scenario']).' › '.h($c['libelle']).($c['detail'] !== '' ? ' <span class="doux">('.h($c['detail']).')</span>' : '').'</li>'; ?>
+</ul></div>
+<div class="galerie">
+<?php foreach (glob("{$strDossier}/sso/*.png") as $strImg) { $strRel = 'sso/'.basename($strImg); ?>
+<figure><a href="<?php echo h($strRel); ?>"><img loading="lazy" src="<?php echo h($strRel); ?>" alt="<?php echo h(basename($strImg, '.png')); ?>"></a><figcaption><?php echo h(basename($strImg, '.png')); ?></figcaption></figure>
+<?php } ?>
+</div>
 <?php } ?>
 
 <?php if ($arrJournaux) { ?>

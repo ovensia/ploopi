@@ -92,6 +92,17 @@ function field_control($field, $value) {
             if (trim($value) != '') return 'ok';
         break;
 
+        case 'AUTH_MODE':
+            if (in_array($value, array('local', 'oidc', 'proxy'))) return 'ok';
+        break;
+
+        case 'ADMIN_SSO_UID':
+            // Obligatoire uniquement si le site est raccordé à un SSO : sans
+            // identifiant SSO, le compte administrateur ne pourrait pas se
+            // connecter et le site serait inutilisable.
+            if (empty($_REQUEST['AUTH_MODE']) || $_REQUEST['AUTH_MODE'] == 'local' || trim($value) != '') return 'ok';
+        break;
+
     }
 
     return 'err';
@@ -145,6 +156,8 @@ $sql = './install/system/ploopi.sql';
 if (!empty($_POST)) {
 
     $S['saved'] = $_POST;
+    // Installation scriptée antérieure au SSO : mode classique, sans identifiant SSO
+    $S['saved'] += array('AUTH_MODE' => 'local', 'ADMIN_SSO_UID' => '');
 
     // Paramètres valides ? on installe ?
     $arrControl = array();
@@ -159,6 +172,8 @@ if (!empty($_POST)) {
     $arrControl[] = field_control('DB_DATABASE', $S['saved']['DB_DATABASE']);
     $arrControl[] = field_control('ADMIN_PASSWORD', $S['saved']['ADMIN_PASSWORD']);
     $arrControl[] = field_control('ADMIN_LOGIN', $S['saved']['ADMIN_LOGIN']);
+    $arrControl[] = field_control('AUTH_MODE', $S['saved']['AUTH_MODE']);
+    $arrControl[] = ($S['saved']['AUTH_MODE'] == 'local' || trim($S['saved']['ADMIN_SSO_UID']) != '') ? 'ok' : 'err';
     $arrControl[] = field_control('SECRETKEY', $S['saved']['SECRETKEY']);
     $arrControl[] = $writable ? 'ok' : 'err';
     $arrControl[] = file_exists($model) ? 'ok' : 'err';
@@ -249,12 +264,14 @@ if (!empty($_POST)) {
         $strAdminLogin = $mysqli->real_escape_string($S['saved']['ADMIN_LOGIN']);
         $strAdminHash  = $mysqli->real_escape_string($hash);
         $strAdminMail  = $mysqli->real_escape_string($S['saved']['ADMIN_MAIL']);
+        $strAdminSsoUid = $mysqli->real_escape_string(trim($S['saved']['ADMIN_SSO_UID']));
 
         $res = $mysqli->real_query($sql = "
             UPDATE  `ploopi_user`
             SET     `login` = '{$strAdminLogin}',
                     `password` = '{$strAdminHash}',
                     `email` = '{$strAdminMail}',
+                    `sso_uid` = '{$strAdminSsoUid}',
                     `date_creation` = '".date('YmdHis')."'
             WHERE   `login` = 'admin'
         ");
@@ -283,6 +300,23 @@ $arrVariables = [
             'Mot de passe',
             'Proposé au hasard : notez-le, il ne sera plus affiché',
             $S['password']
+        ],
+        'ADMIN_SSO_UID' => [
+            'Identifiant SSO du compte administrateur (matricule)',
+            "Obligatoire si le mode d'authentification n'est pas &laquo; Ploopi classique &raquo;.\nSans lui, le compte administrateur ne pourrait pas se connecter.",
+            ''
+        ],
+    ],
+    'auth' => [
+        'AUTH_MODE' => [
+            "Mode d'authentification",
+            "Ploopi classique : identifiant et mot de passe gérés par Ploopi.\nSSO (OpenID Connect) : fédération d'identités, l'application est jointe directement et doit être exposée en HTTPS.\nSSO (Reverse Proxy) : l'application est protégée par un Reverse Proxy SSO qui transmet l'identité dans des entêtes HTTP.\n\nLes paramètres du SSO se renseignent ensuite dans config/config.php.",
+            'local',
+            [
+                'local' => 'Ploopi classique (identifiant / mot de passe)',
+                'oidc'  => 'SSO - OpenID Connect (fédération d\'identités)',
+                'proxy' => 'SSO - Reverse Proxy (entêtes HTTP)'
+            ]
         ],
     ],
     'database' => [
@@ -364,6 +398,7 @@ foreach(array('AES-256-CBC', 'AES-192-CBC', 'AES-128-CBC') as $method) {
 // Init groupes : libellé et icône du sprite de ploopi4
 $arrGroupes = [
     'admin' => ['Administrateur', 'user-shield'],
+    'auth' => ['Authentification', 'key'],
     'database' => ['Base de données', 'database'],
     'misc' => ['Système', 'server'],
     'security' => ['Sécurité', 'shield-lock']

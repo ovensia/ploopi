@@ -90,8 +90,43 @@ switch($op)
             }
         }
 
+        /**
+         * Unicité de l'identifiant SSO (matricule).
+         *
+         * L'index posé sur sso_uid n'est volontairement pas unique (voir
+         * install/system/update_ploopi_2.3.0.sql) : le contrôle est donc
+         * applicatif, sur le modèle de celui déjà pratiqué pour le login.
+         * Sans lui, deux comptes pourraient porter le même identifiant et
+         * l'appariement à la connexion deviendrait ambigu.
+         */
+        if (!empty($_POST['user_sso_uid']))
+        {
+            $strSsoUid = trim($_POST['user_sso_uid']);
+
+            $strQuery = "
+                SELECT  id
+                FROM    ploopi_user
+                WHERE   sso_uid = '".ploopi\db::get()->addslashes($strSsoUid)."'
+                AND     sso_uid <> ''
+            ";
+
+            // En modification, le compte courant n'est évidemment pas un doublon de lui-même
+            if (!$user->new) $strQuery .= ' AND id <> '.intval($user->fields['id']);
+
+            ploopi\db::get()->query($strQuery);
+
+            if (ploopi\db::get()->numrows())
+            {
+                $_SESSION['system']['save_user'] = $_POST;
+                $_SESSION['system']['save_user_ssoerror'] = $strSsoUid;
+
+                ploopi\output::redirect($user->new ? 'admin.php?op=manage_account' : 'admin.php?op=manage_account&user_id='.intval($user->fields['id']));
+            }
+        }
+
         // on efface la sauvegarde des données utilisateur si elles existent
         if (isset($_SESSION['system']['save_user'])) unset($_SESSION['system']['save_user']);
+        if (isset($_SESSION['system']['save_user_ssoerror'])) unset($_SESSION['system']['save_user_ssoerror']);
 
         if (!isset($_POST['user_ticketsbyemail'])) $user->fields['ticketsbyemail'] = 0;
         if (!isset($_POST['user_password_force_update'])) $user->fields['password_force_update'] = 0;
@@ -103,6 +138,20 @@ switch($op)
 
         // Ni la clé ni l'empreinte du mot de passe ne viennent du formulaire
         $user->setvalues(array_diff_key($_POST, array_flip(array('user_id', 'user_password', 'user_password_last_update', 'user_date_creation', 'user_last_connection'))), 'user_');
+
+        /**
+         * En mode SSO, le mot de passe Ploopi n'est plus utilisé : toute
+         * tentative d'en définir un est ignorée côté serveur, indépendamment
+         * du masquage des champs dans le formulaire.
+         */
+        if (!ploopi\auth::ispasswordallowed())
+        {
+            unset($_POST['usernewpass'], $_POST['usernewpass_confirm'], $_POST['useroldpass']);
+            $user->fields['password_force_update'] = 0;
+            $user->fields['password_validity'] = 0;
+            // Compte créé en mode SSO : aucun mot de passe, plutôt qu'une empreinte inexploitable
+            if ($user->isnew()) $user->fields['password'] = '';
+        }
 
         // affectation nouveau password
         $passwordok = true;
@@ -720,13 +769,21 @@ switch($_SESSION['system']['usrTabItem'])
                         }
 
                         // On vérifie que le login n'existe pas déjà
+                        // ainsi que, le cas échéant, l'identifiant SSO : un numéro de
+                        // matricule ne peut désigner qu'un seul compte.
+                        $strImportWhere = "login = '".ploopi\db::get()->addslashes($objUser->fields['login'])."'";
+
+                        if (!empty($objUser->fields['sso_uid'])) {
+                            $strImportWhere .= " OR sso_uid = '".ploopi\db::get()->addslashes($objUser->fields['sso_uid'])."'";
+                        }
+
                         ploopi\db::get()->query("
                             SELECT  login
                             FROM    ploopi_user
-                            WHERE   login = '".ploopi\db::get()->addslashes($objUser->fields['login'])."'
+                            WHERE   {$strImportWhere}
                         ");
 
-                        if (!ploopi\db::get()->numrows()) // ok pas de login identique dans la BDD
+                        if (!ploopi\db::get()->numrows()) // ok pas de login ni d'identifiant SSO identique dans la BDD
                         {
                             $objUser->setpassword($objUser->fields['password']);
 

@@ -47,10 +47,17 @@ if ($_SESSION['ploopi']['connected'])
             $user = new ploopi\user();
             $user->open($_SESSION['ploopi']['userid']);
 
-            unset($_POST['user_password']);
-            unset($_POST['user_login']);
+            // Champs de profil seulement, comme dans « Mon espace » (modules/system/public.php) :
+            // ni identifiant, ni état du compte, ni identité SSO, que seul un administrateur modifie
+            $arrProfileFields = array('lastname', 'firstname', 'civility', 'entity', 'service', 'service2', 'function', 'rank', 'number', 'phone', 'mobile', 'fax', 'email', 'building', 'floor', 'office', 'address', 'postalcode', 'city', 'country', 'ticketsbyemail', 'servertimezone', 'timezone', 'color', 'comments');
+            $arrProfileValues = array();
+            foreach($arrProfileFields as $strField) if (isset($_POST["user_{$strField}"])) $arrProfileValues["user_{$strField}"] = $_POST["user_{$strField}"];
 
-            $user->setvalues($_POST,'user_');
+            $user->setvalues($arrProfileValues, 'user_');
+
+            // En mode SSO, le mot de passe Ploopi n'est plus utilisé : la
+            // modification est ignorée côté serveur, quel que soit le contenu du POST.
+            if (!ploopi\auth::ispasswordallowed()) unset($_POST['useroldpass'], $_POST['usernewpass'], $_POST['usernewpass_confirm']);
 
             // Affectation nouveau mot de passe
             $error = '';

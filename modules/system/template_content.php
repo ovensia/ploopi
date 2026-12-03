@@ -243,9 +243,15 @@ switch($op)
 
         if ($op == 'saveprofile')
         {
-            $user->setvalues($_POST,'user_');
+            // Champs de profil seulement, comme dans « Mon espace » (modules/system/public.php) :
+            // ni identifiant, ni état du compte, ni identité SSO, que seul un administrateur modifie
+            $arrProfileFields = array('lastname', 'firstname', 'civility', 'entity', 'service', 'service2', 'function', 'rank', 'number', 'phone', 'mobile', 'fax', 'email', 'building', 'floor', 'office', 'address', 'postalcode', 'city', 'country', 'ticketsbyemail', 'servertimezone', 'timezone', 'color', 'comments');
+            $arrProfileValues = array();
+            foreach($arrProfileFields as $strField) if (isset($_POST["user_{$strField}"])) $arrProfileValues["user_{$strField}"] = $_POST["user_{$strField}"];
+            $user->setvalues($arrProfileValues, 'user_');
             $passwordok = true;
-            $userx_password = isset($_POST['userx_password']) ? trim($_POST['userx_password']) : '';
+            // En mode SSO, le mot de passe Ploopi n'est plus utilisé : la modification est ignorée
+            $userx_password = (isset($_POST['userx_password']) && ploopi\auth::ispasswordallowed()) ? trim($_POST['userx_password']) : '';
             $userx_passwordconfirm = isset($_POST['userx_passwordconfirm']) ? trim($_POST['userx_passwordconfirm']) : '';
             if ($userx_password != '')
             {

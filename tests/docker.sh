@@ -5,11 +5,14 @@
 # machine, ni PHP, ni MySQL, ni Node.
 #
 # Usage :
-#   tests/docker.sh 8.1|8.2|8.3|8.4|8.5 [--navigateur] [--events] [--publier]
-#   tests/docker.sh tout [--navigateur] [--events] [--publier]   les cinq versions, comme la matrice de la CI
+#   tests/docker.sh 8.1|8.2|8.3|8.4|8.5 [--navigateur] [--events] [--sso] [--publier]
+#   tests/docker.sh tout [--navigateur] [--events] [--sso] [--publier]   les cinq versions, comme la matrice de la CI
 #
 #   --navigateur    ajoute le parcours navigateur (Playwright et Chromium dans l'image)
 #   --events        ajoute les tests réels RabbitMQ 4.4
+#   --sso           ajoute la recette SSO (tests/sso/recette.js) contre un Keycloak 26.0.7
+#                   jetable, realm doc/sso/keycloak-realm-ploopi.json (image -navigateur :
+#                   la recette pilote Chromium)
 #   --publier       publie le résultat de chaque version comme statut du commit testé sur
 #                   GitHub (contexte tests-docker/php<version>), sans minute de CI. Exige un
 #                   commit poussé, aucune modification suivie, et gh connecté ou GITHUB_TOKEN
@@ -28,6 +31,8 @@
 #   PLOOPI_TEST_CA_BUNDLE   autorité de certification supplémentaire à approuver pendant la
 #                           construction (réseau qui intercepte le HTTPS)
 #   PLOOPI_NAV_PASSES       passes du parcours navigateur (défaut clair,sombre,telephone)
+#   PLOOPI_TEST_KEYCLOAK_IMAGE  avec --sso : image Keycloak (défaut quay.io/keycloak/keycloak:26.0.7,
+#                           la version de tools/keycloak_dev.sh)
 #   PLOOPI_BADGE_GIST       avec --publier : identifiant du gist du badge du README, mis à
 #                           jour quand le commit testé est le dernier de origin/master ;
 #                           défaut : celui de faf2019/ploopi, vide pour ne pas publier
@@ -51,16 +56,18 @@ BASE_MARIADB="mariadb:10.11"
 rouge() { printf '\033[31m%s\033[0m\n' "$*" >&2; }
 vert()  { printf '\033[32m%s\033[0m\n' "$*"; }
 info()  { printf '%s\n' "$*"; }
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,/^# Copyright/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2; }
 
 CIBLE=""
 NAVIGATEUR=0
 EVENTS=0
+SSO=0
 PUBLIER=0
 for a in "$@"; do
     case "$a" in
         --navigateur) NAVIGATEUR=1 ;;
         --events) EVENTS=1 ;;
+        --sso) SSO=1 ;;
         --publier) PUBLIER=1 ;;
         tout|8.1|8.2|8.3|8.4|8.5) CIBLE="$a" ;;
         *) usage ;;
@@ -188,6 +195,7 @@ publier()
         e="$(sed -n 's/.*<testsuites[^>]* errors="\([0-9]*\)".*/\1/p' "$junit" | head -1)"
         description="${n:-?} contrôles, ${f:-?} échec(s), ${e:-?} suite(s) interrompue(s)"
         [ $NAVIGATEUR -eq 1 ] && description="${description}, navigateur compris"
+        [ $SSO -eq 1 ] && description="${description}, SSO compris"
         if [ "$code" -eq 0 ]; then etat="success"; else etat="failure"; fi
     else
         etat="error"
@@ -263,7 +271,7 @@ fi
 image()
 {
     local version="$1" etage="base" image="ploopi-tests:php$1"
-    [ $NAVIGATEUR -eq 1 ] && { etage="navigateur"; image="${image}-navigateur"; }
+    { [ $NAVIGATEUR -eq 1 ] || [ $SSO -eq 1 ]; } && { etage="navigateur"; image="${image}-navigateur"; }
     info "Image ${image}…" >&2
     DOCKER_BUILDKIT=1 docker build -q "${ARGS_CONSTRUCTION[@]}" --target "$etage" \
         --build-arg "PHP_VERSION=${version}" -t "$image" "${RACINE}/tests/docker" >/dev/null \
@@ -277,7 +285,7 @@ NOM=""
 nettoyer()
 {
     [ -n "$NOM" ] || return 0
-    docker rm -f -v "${NOM}-php" "${NOM}-db" "${NOM}-rabbit" >/dev/null 2>&1
+    docker rm -f -v "${NOM}-php" "${NOM}-db" "${NOM}-rabbit" "${NOM}-keycloak" >/dev/null 2>&1
     docker network rm "$NOM" >/dev/null 2>&1
     NOM=""
 }
@@ -318,8 +326,30 @@ passage()
         rabbit_options=(-e PLOOPI_TEST_RABBITMQ_HOST=rabbitmq -e PLOOPI_RABBITMQ_HOST=rabbitmq -e PLOOPI_RABBITMQ_USER=ploopi_test -e PLOOPI_RABBITMQ_PASSWORD=ploopi_test)
     fi
 
+    # Keycloak joint sous le nom « keycloak » par l'application ET par Chromium, tous deux
+    # dans le conteneur PHP : l'émetteur (iss) des jetons est le même des deux côtés
+    local -a sso_options=()
+    if [ $SSO -eq 1 ]; then
+        local kc_image="${PLOOPI_TEST_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.0.7}"
+        info "Keycloak (${kc_image##*:})…"
+        docker run -d --name "${nom}-keycloak" --network "$nom" --network-alias keycloak --memory 1g \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+            -v "${RACINE}/doc/sso/keycloak-realm-ploopi.json:/opt/keycloak/data/import/ploopi-realm.json:ro" \
+            "$kc_image" start-dev --import-realm >/dev/null || return 2
+        # L'image n'a ni curl ni wget : le démarrage se lit dans le journal (import du realm compris)
+        for i in $(seq 1 180); do
+            docker logs "${nom}-keycloak" 2>&1 | grep -q 'started in' && break
+            if [ "$i" -eq 180 ] || [ "$(docker inspect -f '{{.State.Running}}' "${nom}-keycloak" 2>/dev/null)" != true ]; then
+                docker logs --tail 30 "${nom}-keycloak" >&2; rouge "Keycloak n'a pas démarré."; return 2
+            fi
+            sleep 1
+        done
+        sso_options=(-e PLOOPI_TEST_KEYCLOAK=http://keycloak:8080)
+    fi
+
     local -a options=()
     [ $NAVIGATEUR -eq 1 ] && options+=(--navigateur)
+    [ $SSO -eq 1 ] && options+=(--sso)
     mkdir -p "${RACINE}/data"
     # Résultats d'un passage précédent retirés : seul un rapport de ce passage est annoncé
     rm -rf "${RACINE}/tests/resultats/${version}"
@@ -330,7 +360,7 @@ passage()
         -v ploopi-tests-composer:/composer-cache -v ploopi-tests-vendor:/ploopi/vendor \
         -e PLOOPI_TEST_DB_HOST=db -e PLOOPI_TEST_DB_ADMIN=root -e PLOOPI_TEST_DB_ADMINPWD=root \
         -e "PLOOPI_TEST_DB_USER_HOSTS=%" -e "PLOOPI_TESTS_BASE=MariaDB 10.11" \
-        "${rabbit_options[@]}" \
+        "${rabbit_options[@]}" ${sso_options[@]+"${sso_options[@]}"} \
         -e "HOTE_UID=$(id -u)" -e "HOTE_GID=$(id -g)" \
         ${PLOOPI_NAV_PASSES:+-e "PLOOPI_NAV_PASSES=${PLOOPI_NAV_PASSES}"} \
         "$image" bash tests/docker/entree.sh ${options[@]+"${options[@]}"}

@@ -214,6 +214,10 @@ abstract class system
         $_SESSION['ploopi']['errorcode'] = $intErrorCode;
         $_SESSION['ploopi'] = array_merge($_SESSION['ploopi'], $arrSession);
 
+        // SSO : un refus (aucun espace, compte désactivé…) ne doit pas relancer
+        // l'authentification, qui rouvrirait la session puis la refermerait sans fin
+        if ($intErrorCode && auth::issso()) $_SESSION['ploopi']['sso'] = array('denied' => 1, 'loggedout' => 0);
+
 
         if ($intSleep > 0) sleep($intSleep);
 

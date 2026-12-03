@@ -18,6 +18,11 @@
 #                              installe d'abord tous les modules (tests/navigateur/)
 #   tests/instance.sh test --navigateur
 #                              test, puis le parcours navigateur avant de démonter
+#   tests/instance.sh sso      recette du SSO (OpenID Connect) sur l'instance montée,
+#                              contre un Keycloak déjà démarré (tools/keycloak_dev.sh) :
+#                              mode 'oidc' le temps de tests/sso/recette.js
+#   tests/instance.sh test --sso
+#                              test, puis la recette SSO avant de démonter
 #
 # Résultats dans tests/resultats/<version de PHP>/ (non versionné) : junit.xml et
 # rapport.html (tests/rapport.php), captures du parcours navigateur (navigateur/), et
@@ -39,6 +44,7 @@
 #                           région, dépôt (créé s'il manque), identifiants (défauts :
 #                           us-east-1, ploopi-tests, ploopi, ploopi-secret)
 #   PLOOPI_NAV_PASSES       passes du parcours navigateur (défaut clair,sombre,telephone)
+#   PLOOPI_TEST_KEYCLOAK    Keycloak de la recette SSO (défaut http://localhost:8080)
 #
 # Prérequis : php (CLI), le client mysql, curl, et un serveur MySQL/MariaDB joignable
 # sur lequel le compte admin peut créer une base.
@@ -358,13 +364,18 @@ status()
 
 # Parcours navigateur : prépare l'instance une fois (tous les modules installés et
 # instanciés, ce qui la rend non vierge : à lancer après la suite), puis tests/navigateur/parcours.js
-navigateur()
+exiger_playwright()
 {
-    [ -f "$ETAT" ] || { rouge "Aucune instance montée : lancer d'abord tests/instance.sh up."; return 2; }
     command -v node >/dev/null || { rouge "node introuvable : le parcours navigateur exige Node.js et Playwright."; return 2; }
     export NODE_PATH="${NODE_PATH:-$(npm root -g 2>/dev/null)}"
     node -e "require(process.env.PLAYWRIGHT_MODULE || 'playwright')" 2>/dev/null \
         || { rouge "Module Node « playwright » introuvable (npm install -g playwright && npx playwright install chromium)."; return 2; }
+}
+
+navigateur()
+{
+    [ -f "$ETAT" ] || { rouge "Aucune instance montée : lancer d'abord tests/instance.sh up."; return 2; }
+    exiger_playwright || return 2
 
     if [ ! -f "$PREPARATION" ]; then
         info "Préparation : installation et instanciation de tous les modules…"
@@ -390,6 +401,55 @@ navigateur()
     return $code
 }
 
+# Recette SSO : l'instance passe en mode 'oidc', raccordée au realm de
+# doc/sso/keycloak-realm-ploopi.json, le temps de tests/sso/recette.js, puis revient
+# au mode 'local'. Le compte admin est rattaché à jdupont ; la recette crée pmartin.
+sso()
+{
+    [ -f "$ETAT" ] || { rouge "Aucune instance montée : lancer d'abord tests/instance.sh up."; return 2; }
+    exiger_playwright || return 2
+    local kc="${PLOOPI_TEST_KEYCLOAK:-http://localhost:8080}"
+    curl -sf -o /dev/null "${kc}/realms/ploopi/.well-known/openid-configuration" \
+        || { rouge "Keycloak injoignable sur ${kc} (realm ploopi) : lancer tools/keycloak_dev.sh dans un autre terminal, ou régler PLOOPI_TEST_KEYCLOAK."; return 2; }
+    resoudre_admin || { rouge "Base de l'instance injoignable."; return 2; }
+
+    # Le realm déclare les URL de retour sur « localhost »
+    local url="http://localhost:${PORT}"
+    cp "$CONFIG" "${CONFIG}.sso"
+    php "${RACINE}/tests/sso/configurer.php" "$CONFIG" "$kc" "${url}/admin.php" || { mv "${CONFIG}.sso" "$CONFIG"; return 2; }
+
+    # OPcache peut servir l'ancienne configuration quelques secondes (revalidate_freq) :
+    # attendre que l'application renvoie bien vers le portail
+    local essai actif=0
+    for essai in $(seq 1 20); do
+        if curl -s -o /dev/null -w '%{redirect_url}' "${url}/admin.php" | grep -q "^${kc}"; then actif=1; break; fi
+        sleep 0.5
+    done
+    [ $actif -eq 1 ] || { rouge "L'instance ne renvoie pas vers ${kc} : mode SSO inactif."; mv "${CONFIG}.sso" "$CONFIG"; return 2; }
+
+    # Compte admin rattaché à jdupont, profil complet (pas de détour par « Mon profil ») ;
+    # pmartin d'un passage précédent retiré
+    mysql_admin "$DB" -e "
+        UPDATE ploopi_user SET sso_uid = '100001', firstname = 'Jean', email = 'admin@exemple.test', phone = '0100000000',
+               service = 'Administration', function = 'Administrateur', city = 'Paris' WHERE login = '${ADMIN_LOGIN}';
+        DELETE FROM ploopi_workspace_user WHERE id_user IN (SELECT id FROM ploopi_user WHERE login = 'pmartin');
+        DELETE FROM ploopi_group_user WHERE id_user IN (SELECT id FROM ploopi_user WHERE login = 'pmartin');
+        DELETE FROM ploopi_user WHERE login = 'pmartin';"
+
+    local args=()
+    [ -n "$ADMIN_SSL" ] && args+=("$ADMIN_SSL")
+    [ -n "$ADMIN_HOTE" ] && args+=(-h "$ADMIN_HOTE")
+    MYSQL_PWD="$ADMINPWD" PLOOPI_SSO_MYSQL="mysql --default-character-set=utf8mb4 ${args[*]} -u ${ADMIN} ${DB}" \
+    PLOOPI_SSO_URL="$url" PLOOPI_SSO_KEYCLOAK="$kc" PLOOPI_SSO_DOSSIER="${RESULTATS}/sso" \
+        node "${RACINE}/tests/sso/recette.js"
+    local code=$?
+
+    mv "${CONFIG}.sso" "$CONFIG"
+    mkdir -p "$RESULTATS"
+    php "${RACINE}/tests/rapport.php" "$RESULTATS"
+    return $code
+}
+
 case "${1:-test}" in
     up)     up ;;
     down)   down ;;
@@ -398,6 +458,7 @@ case "${1:-test}" in
         shift
         navigateur "$@"
         ;;
+    sso)    sso ;;
     run)
         [ -f "$ETAT" ] || { rouge "Aucune instance montée : lancer d'abord tests/instance.sh up."; exit 2; }
         shift || true
@@ -406,9 +467,14 @@ case "${1:-test}" in
     test)
         shift || true
         avec_navigateur=0
+        avec_sso=0
         args=()
         for a in "$@"; do
-            if [ "$a" = "--navigateur" ]; then avec_navigateur=1; else args+=("$a"); fi
+            case "$a" in
+                --navigateur) avec_navigateur=1 ;;
+                --sso) avec_sso=1 ;;
+                *) args+=("$a") ;;
+            esac
         done
         up || exit $?
         ./tests/run.sh ${args[@]+"${args[@]}"}
@@ -418,11 +484,16 @@ case "${1:-test}" in
             code_nav=$?
             [ $code -eq 0 ] && code=$code_nav
         fi
+        if [ $avec_sso -eq 1 ]; then
+            sso
+            code_sso=$?
+            [ $code -eq 0 ] && code=$code_sso
+        fi
         down
         exit $code
         ;;
     *)
-        sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,53p' "$0" | sed 's/^# \{0,1\}//'
         exit 2
         ;;
 esac

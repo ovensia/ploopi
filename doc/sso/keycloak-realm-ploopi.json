@@ -1,0 +1,209 @@
+{
+  "realm": "ploopi",
+  "displayName": "Ploopi (developpement)",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 3600,
+  "ssoSessionIdleTimeout": 18000,
+  "ssoSessionMaxLifespan": 18000,
+  "attributes": {
+    "userProfileEnabled": "true"
+  },
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"ssoMat\",\"displayName\":\"Matricule\",\"validations\":{\"length\":{\"max\":32}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"ssoRattachement\",\"displayName\":\"Rattachement SSO\",\"validations\":{\"length\":{\"max\":64}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}],\"unmanagedAttributePolicy\":\"ENABLED\"}"
+          ]
+        }
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "APP-PLOOPI",
+      "name": "Ploopi",
+      "description": "Application Ploopi raccordee en federation d'identites OpenID Connect",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "secret": "TMwJhVnzZ8kqPd3FxLbGe6RyUcA9sNXQm2WtHrKvBj5ZfDgY7p",
+      "redirectUris": [
+        "http://localhost/admin.php",
+        "http://localhost/index.php",
+        "http://localhost:8081/admin.php",
+        "http://localhost:8081/index.php",
+        "http://localhost:8099/admin.php",
+        "http://localhost:8099/index.php"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost/admin.php##http://localhost:8081/admin.php##http://localhost:8099/admin.php",
+        "client.secret.creation.time": "1757894400"
+      },
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "email"
+      ],
+      "protocolMappers": [
+        {
+          "name": "sso-uid",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "ssoMat",
+            "claim.name": "SSO_UID",
+            "jsonType.label": "String",
+            "id.token.claim": "false",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "sso-rattachement",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "ssoRattachement",
+            "claim.name": "SSO_RATTACHEMENT",
+            "jsonType.label": "String",
+            "id.token.claim": "false",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "proconnect-custom-matricule",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "ssoMat",
+            "claim.name": "custom.matricule",
+            "jsonType.label": "String",
+            "id.token.claim": "false",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "proconnect-idp-id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "idpId",
+            "claim.name": "idp_id",
+            "jsonType.label": "String",
+            "id.token.claim": "false",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "acr",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-acr-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "jdupont",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Jean",
+      "lastName": "Dupont",
+      "email": "jean.dupont@example.fr",
+      "attributes": {
+        "ssoMat": [
+          "100001"
+        ],
+        "ssoRattachement": [
+          "extranet"
+        ],
+        "idpId": [
+          "fi-passage2"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Ploopi2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "pmartin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Paul",
+      "lastName": "Martin",
+      "email": "paul.martin@example.fr",
+      "attributes": {
+        "ssoMat": [
+          "999999"
+        ],
+        "ssoRattachement": [
+          "intranet"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Ploopi2026!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "cdurand",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Claire",
+      "lastName": "Durand",
+      "email": "claire.durand@example.fr",
+      "attributes": {},
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Ploopi2026!",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

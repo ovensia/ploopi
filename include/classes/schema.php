@@ -63,6 +63,18 @@ abstract class schema
         return true;
     }
 
+    /** Ajoute une colonne absente ; sans effet à la reprise d'une mise à jour interrompue. */
+    public static function column($strTable, $strColumn, $strDefinition)
+    {
+        $objDb = db::get();
+        $resColumn = $objDb->query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '".$objDb->addslashes($strTable)."' AND COLUMN_NAME = '".$objDb->addslashes($strColumn)."'");
+        if (!$resColumn) throw new \RuntimeException('Impossible de lire les colonnes.');
+        if ($objDb->numrows($resColumn)) return false;
+        if (is_null($objDb->query('ALTER TABLE `'.str_replace('`', '``', $strTable).'` ADD `'.str_replace('`', '``', $strColumn).'` '.$strDefinition)))
+            throw new \RuntimeException("Colonne {$strColumn} impossible à créer sur {$strTable}. La version n'a pas été avancée ; corriger l'erreur puis reprendre la mise à jour.");
+        return true;
+    }
+
     /**
      * Table visée par une requête de migration (ALTER, UPDATE, INSERT, REPLACE, DELETE,
      * DROP, TRUNCATE, RENAME, CREATE INDEX … ON), ou null.
@@ -119,6 +131,15 @@ abstract class schema
             self::innodb();
             // Purge du journal par le cron : sans index, chaque passage parcourt toute la table.
             self::index('ploopi_log', 'ts', 'ts');
+        }
+        if ($strVersion === '2.3.0')
+        {
+            // Authentification déléguée à un SSO : ajouts rejouables, MySQL n'acceptant pas ADD COLUMN IF NOT EXISTS
+            self::column('ploopi_user', 'sso_uid', "VARCHAR(255) NOT NULL DEFAULT ''");
+            self::column('ploopi_user', 'sso_rattachement', "VARCHAR(64) NOT NULL DEFAULT ''");
+            self::index('ploopi_user', 'sso_uid', '`sso_uid`');
+            // Purge du journal des actions par le cron (system_actionlog_retention)
+            self::index('ploopi_user_action_log', 'timestp', '`timestp`');
         }
         $strSql = file_get_contents($strFile);
         $arrQueries = db::split_sql($strSql);

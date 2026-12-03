@@ -141,4 +141,21 @@ T::eq('libellé utilisateur tronqué à 100 caractères', 100, mb_strlen($arrEnt
 
 $_SESSION = $arrSessionAvant;
 
+T::section('Durée de conservation (cron du module system)');
+/**
+ * system_actionlog_retention (2.3.0) : nombre de mois de conservation, 0 sans purge.
+ * Les traces d'authentification doivent pouvoir être gardées et purgées (ANSSI AUTH.3).
+ */
+$objParam = db()->query("SELECT value FROM ploopi_param_default WHERE id_module = 1 AND name = 'system_actionlog_retention'");
+T::vrai('le paramètre existe, sans purge par défaut', $objParam && ($arrParam = $objParam->fetch_assoc()) && $arrParam['value'] === '0');
+db()->query("INSERT INTO ploopi_user_action_log (id_record, ip, timestp, user, workspace, action, module_type, module) VALUES ('journaltest_ancien', '', 20000101000000, '', '', '', '', '')");
+ploopi\user_action_log::record(_SYSTEM_ACTION_LOGIN_OK, 'journaltest_recent');
+include PLOOPI_ROOT.'/modules/system/cron.php';
+T::eq('paramètre à 0 : rien n\'est purgé', 1, sizeof(journal_entrees(0, 'journaltest_ancien')));
+db()->query("UPDATE ploopi_param_default SET value = '12' WHERE id_module = 1 AND name = 'system_actionlog_retention'");
+include PLOOPI_ROOT.'/modules/system/cron.php';
+db()->query("UPDATE ploopi_param_default SET value = '0' WHERE id_module = 1 AND name = 'system_actionlog_retention'");
+T::eq('12 mois : l\'entrée de 2000 est purgée', 0, sizeof(journal_entrees(0, 'journaltest_ancien')));
+T::eq('l\'entrée récente est conservée', 1, sizeof(journal_entrees(_SYSTEM_ACTION_LOGIN_OK, 'journaltest_recent')));
+
 exit(T::bilan('22_journal'));

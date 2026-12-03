@@ -30,8 +30,8 @@
  * @author Ovensia
  */
 
-define ('_PLOOPI_VERSION', '2.2.0');
-define ('_PLOOPI_REVISION', '261021');
+define ('_PLOOPI_VERSION', '2.3.0');
+define ('_PLOOPI_REVISION', '261123');
 
 define ('_SYSTEM_SYSTEMADMIN',  0);
 define ('_SYSTEM_WORKSPACES',   'work');
@@ -55,6 +55,10 @@ define ('_PLOOPI_ERROR_LOSTPASSWORD_MANYRESPONSES',  13);
 define ('_PLOOPI_ERROR_ACCOUNTJAILED',  14);
 define ('_PLOOPI_ERROR_LOSTPASSWORD_EXPIRED',  15);
 define ('_PLOOPI_ERROR_LOSTPASSWORD_UNAVAILABLE',  16);
+define ('_PLOOPI_ERROR_SSO_NOACCOUNT',  17);
+define ('_PLOOPI_ERROR_SSO_FAILED',     18);
+define ('_PLOOPI_ERROR_SSO_UNAVAILABLE', 19);
+define ('_PLOOPI_ERROR_SSO_MFA',         20);
 
 
 define ('_PLOOPI_MSG_MAILSENT',             1);

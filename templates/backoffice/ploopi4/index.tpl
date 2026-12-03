@@ -28,6 +28,10 @@
     - #tpl_ploopi_tickets_new : compteur de messages, tenu à jour par ploopi.tickets.refresh ;
     - formulaire de connexion : #login_form, #ploopi_login, #ploopi_password,
       #ploopi_password_new, #ploopi_password_new_confirm, #checkpass, #lostpassword_form ;
+    - authentification : switch_loginform (mode classique) et switch_sso (SSO), sur la
+      page de connexion comme dans le menu (switch_logout en mode classique) ; les messages
+      restent au niveau de switch_user_logged_out, hors de ces blocs, sans quoi ils
+      cessent de s'afficher ;
     - blocs et variables alimentés par include/backoffice.php.
     Aucun script ni gestionnaire d'évènement en ligne : le comportement est dans
     js/shell.js, qui lit les attributs data-p4-*. Le moteur ignore le reste d'une
@@ -95,7 +99,28 @@
         </div>
 
         <div id="login" class="p4-login-view">
+            <!-- BEGIN switch_sso -->
+            <div class="p4-login-form">
+                <!-- BEGIN switch_loggedout -->
+                <h1 id="p4-login-title">{SSO_LOGGEDOUT_TITLE}</h1>
+                <p class="p4-lead">{SSO_LOGGEDOUT}</p>
+                <div class="p4-login-message p4-warning" role="status">
+                    <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-alert-triangle"/></svg>
+                    <span>{SSO_SESSION_WARNING}</span>
+                </div>
+                <!-- END switch_loggedout -->
+                <!-- BEGIN switch_denied -->
+                <h1 id="p4-login-title">{SSO_TITLE}</h1>
+                <div class="p4-login-message p4-error" role="alert">
+                    <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-circle-x"/></svg>
+                    <span>{SSO_NOACCESS}</span>
+                </div>
+                <!-- END switch_denied -->
+            </div>
+            <!-- END switch_sso -->
+            <!-- Messages hors des blocs switch_loginform / switch_sso : le socle les alimente au niveau de switch_user_logged_out -->
             <form id="login_form" class="p4-login-form" action="{switch_user_logged_out.FORM_URL}" method="post">
+                <!-- BEGIN switch_loginform -->
                 <h1 id="p4-login-title">Connexion</h1>
                 <p class="p4-lead">Identifiez-vous pour accéder à votre espace de travail.</p>
 
@@ -121,6 +146,7 @@
                     </div>
                     <div class="p4-caps" data-p4-caps="ploopi_password"><svg class="p4-icon p4-icon-sm" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-alert-triangle"/></svg>Verrouillage des majuscules activé</div>
                 </div>
+                <!-- END switch_loginform -->
 
                 <!-- BEGIN switch_passwordreset -->
                 <div class="p4-login-message p4-warning" role="alert">
@@ -158,13 +184,30 @@
                 </div>
                 <!-- END switch_ploopierrormsg -->
 
+                <!-- BEGIN switch_loginform -->
                 <button type="submit" class="p4-btn p4-btn-primary p4-btn-block" tabindex="5">
                     <span>Se connecter</span>
                     <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-chevron-right"/></svg>
                 </button>
+                <!-- END switch_loginform -->
             </form>
+            <!-- BEGIN switch_sso -->
+            <div class="p4-login-form">
+                <!-- BEGIN switch_return -->
+                <a class="p4-btn p4-btn-primary p4-btn-block" href="{SSO_RETURN_URL}">
+                    <span>{SSO_RETURN_LABEL}</span>
+                    <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-chevron-right"/></svg>
+                </a>
+                <!-- END switch_return -->
+                <a class="p4-btn p4-btn-ghost p4-btn-block" href="{SSO_RETRY_URL}">
+                    <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-refresh"/></svg>
+                    <span>{SSO_RETRY_LABEL}</span>
+                </a>
+            </div>
+            <!-- END switch_sso -->
         </div>
 
+        <!-- BEGIN switch_loginform -->
         <form id="lostpassword_form" class="p4-login-form p4-login-view" action="{PASSWORDLOST_URL}" method="post" hidden>
             <h1>Mot de passe perdu</h1>
             <p class="p4-lead">Indiquez votre identifiant ou votre adresse de courriel : un lien vous sera envoyé pour en choisir un nouveau.</p>
@@ -192,6 +235,7 @@
                 <svg class="p4-icon p4-icon-sm" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-chevron-left"/></svg>Retour à la connexion
             </button>
         </form>
+        <!-- END switch_loginform -->
 
         <footer class="p4-login-foot">
             <span>Propulsé par <a href="https://www.ploopi.fr">Ploopi</a> · Une création <a href="https://www.ovensia.fr">Ovensia</a></span>
@@ -278,9 +322,16 @@
                     <button type="button" class="p4-menu-item" data-p4-open="p4-shortcuts">
                         <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-keyboard"/></svg>Raccourcis clavier
                     </button>
+                    <!-- BEGIN switch_logout -->
                     <a class="p4-menu-item p4-danger" href="{USER_DECONNECT}">
                         <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-logout"/></svg>{MAINMENU_DISCONNECTION}
                     </a>
+                    <!-- END switch_logout -->
+                    <!-- BEGIN switch_sso -->
+                    <button type="button" class="p4-menu-item p4-danger" data-p4-open="p4-sso-logout" title="{SSO_RETURN_TITLE}">
+                        <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-logout"/></svg>{SSO_RETURN_LABEL}
+                    </button>
+                    <!-- END switch_sso -->
                 </div>
             </div>
         </div>
@@ -389,6 +440,28 @@
             </ul>
         </div>
     </div>
+
+    <!-- BEGIN switch_sso -->
+    <div class="p4-modal p4-ui" id="p4-sso-logout" role="dialog" aria-modal="true" aria-labelledby="p4-sso-logout-title">
+        <div class="p4-drawer-header">
+            <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-logout"/></svg>
+            <h2 id="p4-sso-logout-title">{SSO_RETURN_TITLE}</h2>
+            <button type="button" class="p4-btn p4-btn-ghost p4-btn-icon" data-p4-close aria-label="Fermer">
+                <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-x"/></svg>
+            </button>
+        </div>
+        <div class="p4-drawer-body">
+            <div class="p4-login-message p4-warning" role="alert">
+                <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-alert-triangle"/></svg>
+                <span>{SSO_SESSION_WARNING}</span>
+            </div>
+        </div>
+        <div class="p4-drawer-footer">
+            <button type="button" class="p4-btn p4-btn-ghost" data-p4-close>Annuler</button>
+            <a class="p4-btn p4-btn-primary" href="{SSO_LOGOUT_URL}">{SSO_RETURN_LABEL}</a>
+        </div>
+    </div>
+    <!-- END switch_sso -->
 </div>
 
 </body>

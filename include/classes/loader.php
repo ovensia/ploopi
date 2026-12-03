@@ -346,9 +346,15 @@ abstract class loader
         if ($arrOptions['session']) {
             /**
              * Séquence de logout
+             * En mode SSO, la déconnexion est prise en charge par la façade
+             * d'authentification : selon la configuration, elle se limite à la
+             * session applicative ou ferme également la session du portail.
              */
             // Déconnexion d'une session connectée : jeton exigé
-            if (isset($_REQUEST['ploopi_logout']) && self::checktoken()) system::logout(0, 0, false);
+            if (isset($_REQUEST['ploopi_logout']) && self::checktoken()) {
+                if (auth::issso()) auth::logout();
+                else system::logout(0, 0, false);
+            }
 
             /**
              * Pas de session, ou host différent => init session
@@ -793,7 +799,11 @@ abstract class loader
             break;
 
             case 'webservice':
-                if (isset($_REQUEST['ploopi_login'])) self::start();
+                // L'authentification par identifiant et mot de passe n'est
+                // acceptée qu'en mode local : sans ce contrôle, le webservice
+                // resterait un second chemin d'authentification ouvert alors
+                // que le site est raccordé à un SSO.
+                if (isset($_REQUEST['ploopi_login']) && auth::ispasswordallowed()) self::start();
                 else self::startlight();
                 include_once './include/webservice.php';
             break;
@@ -929,9 +939,24 @@ abstract class loader
 
         /**
          * Gestion de la connexion d'un utilisateur
+         *
+         * Deux chemins mènent à l'ouverture d'une session :
+         * - le couple identifiant / mot de passe géré par Ploopi (mode 'local') ;
+         * - la délégation à un SSO, en fédération d'identités OpenID Connect
+         *   (mode 'oidc') ou derrière un Reverse Proxy SSO (mode 'proxy').
+         *
+         * Les deux chemins convergent vers la même séquence d'ouverture de
+         * session : $arrAuthUser porte alors la ligne ploopi_user de
+         * l'utilisateur authentifié.
          */
 
-        if ((!empty($_REQUEST['ploopi_login']) && !empty($_REQUEST['ploopi_password'])))
+        $arrAuthUser = false;
+
+        if (auth::issso())
+        {
+            $arrAuthUser = auth::authenticate(self::$script);
+        }
+        elseif ((!empty($_REQUEST['ploopi_login']) && !empty($_REQUEST['ploopi_password'])))
         {
             /**
              * Trop d'échecs depuis cette adresse, tous comptes confondus : refus sans
@@ -1080,41 +1105,77 @@ abstract class loader
                 }
 
 
-                $_SESSION['ploopi']['login'] = $fields['login'];
-                $_SESSION['ploopi']['userid'] = $fields['id'];
-                $_SESSION['ploopi']['user'] = $fields;
+                $arrAuthUser = $fields;
+            }
+            else
+            {
+                // Même coût qu'un compte existant : la durée ne révèle pas l'identifiant
+                user::password_verify($_REQUEST['ploopi_password'], $_REQUEST['ploopi_login'], user::DUMMY_HASH);
+                user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, $_REQUEST['ploopi_login'], _PLOOPI_MODULE_SYSTEM, _PLOOPI_MODULE_SYSTEM);
+                error::syslog(LOG_INFO, "Utilisateur inconnu ({$_REQUEST['ploopi_login']})");
+                system::logout(_PLOOPI_ERROR_LOGINERROR);
+            }
+        }
 
-                user_action_log::record(_SYSTEM_ACTION_LOGIN_OK, $_REQUEST['ploopi_login'],_PLOOPI_MODULE_SYSTEM,_PLOOPI_MODULE_SYSTEM);
+        /**
+         * Ouverture de session, commune au mode local et aux modes SSO
+         */
 
-                $objUser = new user();
-                $objUser->open($fields['id']);
-                $objUser->fields['last_connection'] = date::createtimestamp();
-                $objUser->save();
+        if (!empty($arrAuthUser))
+        {
+            $fields = $arrAuthUser;
 
-                // Reset de la session + nouvel ID
-                session::reset();
-                // Indique qu'il faut recharger la session
-                self::$initsession = true;
+            $_SESSION['ploopi']['login'] = $fields['login'];
+            $_SESSION['ploopi']['userid'] = $fields['id'];
+            $_SESSION['ploopi']['user'] = $fields;
 
-                $_SESSION['ploopi']['login'] = $fields['login'];
-                $_SESSION['ploopi']['userid'] = $fields['id'];
-                $_SESSION['ploopi']['user'] = $fields;
-                // Un mot de passe changé après cet instant ferme la session
-                $_SESSION['ploopi']['login_ts'] = date::createtimestamp();
+            user_action_log::record(_SYSTEM_ACTION_LOGIN_OK, $fields['login'],_PLOOPI_MODULE_SYSTEM,_PLOOPI_MODULE_SYSTEM);
 
-                // Vérification de la validité du profil
-                // Il faut récupérer la liste des champs à contrôler dans les paramètres du module system
-                $objParamDefault = new param_default();
-                if ($objParamDefault->open(1, 'system_user_required_fields') && !empty($objParamDefault->fields['value']))
+            $objUser = new user();
+            $objUser->open($fields['id']);
+            $objUser->fields['last_connection'] = date::createtimestamp();
+            $objUser->save();
+
+            // Contexte SSO à reporter dans la nouvelle session (vidée par le reset)
+            $arrSsoContext = isset($_SESSION['ploopi']['sso']) ? $_SESSION['ploopi']['sso'] : array();
+            $strSsoIdToken = isset($_SESSION['ploopi']['sso_idtoken']) ? $_SESSION['ploopi']['sso_idtoken'] : '';
+            $strSsoTarget = isset($_SESSION['ploopi']['sso_target']) ? $_SESSION['ploopi']['sso_target'] : '';
+
+            // Reset de la session + nouvel ID
+            session::reset();
+            // Indique qu'il faut recharger la session
+            self::$initsession = true;
+
+            $_SESSION['ploopi']['login'] = $fields['login'];
+            $_SESSION['ploopi']['userid'] = $fields['id'];
+            $_SESSION['ploopi']['user'] = $fields;
+            // Un mot de passe changé après cet instant ferme la session
+            $_SESSION['ploopi']['login_ts'] = date::createtimestamp();
+
+            if (!empty($arrSsoContext)) $_SESSION['ploopi']['sso'] = $arrSsoContext;
+            if ($strSsoIdToken !== '') $_SESSION['ploopi']['sso_idtoken'] = $strSsoIdToken;
+
+            // Vérification de la validité du profil
+            // Il faut récupérer la liste des champs à contrôler dans les paramètres du module system
+            $objParamDefault = new param_default();
+            if ($objParamDefault->open(1, 'system_user_required_fields') && !empty($objParamDefault->fields['value']))
+            {
+                foreach(explode(',', $objParamDefault->fields['value']) as $strField)
                 {
-                    foreach(explode(',', $objParamDefault->fields['value']) as $strField)
-                    {
-                        $strField = trim($strField);
-                        if (isset($fields[$strField]) && $fields[$strField] == '') { $_SESSION['ploopi']['updateprofile'] = true; break; }
-                    }
+                    $strField = trim($strField);
+                    if (isset($fields[$strField]) && $fields[$strField] == '') { $_SESSION['ploopi']['updateprofile'] = true; break; }
                 }
+            }
 
-                if (empty($_REQUEST['noredir'])) {
+            if (empty($_REQUEST['noredir'])) {
+                // En mode SSO, on ramène l'utilisateur là où il souhaitait aller
+                // avant d'être dérouté vers le portail d'authentification.
+                if (auth::issso()) {
+                    // $strSsoTarget est relatif à la racine du site, _PLOOPI_BASEPATH
+                    // portant déjà le chemin d'installation.
+                    $strLoginRedirect = _PLOOPI_BASEPATH.'/'.(($strSsoTarget !== '') ? $strSsoTarget : basename(!empty($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : 'admin.php'));
+                }
+                else {
                     // Gestion de la redirection après login (en fonction de l'url de provenance et du script d'authentification)
                     $arrReferer = isset($_SERVER['HTTP_REFERER']) ? parse_url($_SERVER['HTTP_REFERER']) : array(); // Provenance
                     $arrRequest = isset($_SERVER['REQUEST_URI']) ? parse_url($_SERVER['REQUEST_URI']) : array();  // Demande d'authentification
@@ -1134,15 +1195,6 @@ abstract class loader
                     // on force la redirection sur le domaine+script courant
                     else $strLoginRedirect = _PLOOPI_BASEPATH.'/'.$strRequestScript;
                 }
-
-            }
-            else
-            {
-                // Même coût qu'un compte existant : la durée ne révèle pas l'identifiant
-                user::password_verify($_REQUEST['ploopi_password'], $_REQUEST['ploopi_login'], user::DUMMY_HASH);
-                user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, $_REQUEST['ploopi_login'], _PLOOPI_MODULE_SYSTEM, _PLOOPI_MODULE_SYSTEM);
-                error::syslog(LOG_INFO, "Utilisateur inconnu ({$_REQUEST['ploopi_login']})");
-                system::logout(_PLOOPI_ERROR_LOGINERROR);
             }
         }
 
@@ -1185,6 +1237,10 @@ abstract class loader
                 else
                 {
                     $newmode = (_PLOOPI_FRONTOFFICE && is_dir('./modules/webedit/') && isset($_SESSION['ploopi']['hosts']['frontoffice'][0])) ? 'frontoffice' : 'backoffice';
+
+                    // SSO OIDC : sur un site doté d'un frontoffice, c'est ici seulement que l'on sait
+                    // si index.php sert le backoffice (auth::authenticate() ne redirige pas avant)
+                    if ($newmode == 'backoffice' && self::$script == 'index') auth::redirectbackoffice();
 
                     if ($_SESSION['ploopi']['mode'] != $newmode && $newmode == 'frontoffice')
                     {

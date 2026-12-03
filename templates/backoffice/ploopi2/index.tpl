@@ -153,6 +153,7 @@
             <div id="login">
                 <form id="login_form" action="{switch_user_logged_out.FORM_URL}" method="post">
                 <div class="login_form_box">
+                    <!-- BEGIN switch_loginform -->
                     <p>
                         <label for="ploopi_login">Identifiant:&nbsp;</label>
                         <input type="text" class="text" id="ploopi_login" name="ploopi_login" value="{USER_LOGIN}" title="Saisir votre identifiant" placeholder="Saisir votre identifiant" tabindex="1" />
@@ -161,6 +162,23 @@
                         <label for="ploopi_password">Mot de passe:&nbsp;</label>
                         <input type="password" class="text" id="ploopi_password" name="ploopi_password" value="{USER_PASSWORD}" title="Saisir votre mot de passe" placeholder="Saisir votre mot de passe" tabindex="2" />
                     </p>
+                    <!-- END switch_loginform -->
+                    <!-- BEGIN switch_sso -->
+                    <!-- BEGIN switch_loggedout -->
+                    <p style="font-size:14px;font-weight:bold;margin-bottom:8px;">{SSO_LOGGEDOUT_TITLE}</p>
+                    <p>{SSO_LOGGEDOUT}</p>
+                    <div style="color:#ffff00;margin-top:10px;overflow:auto;">
+                        <img style="display:block;float:left;" src="{TEMPLATE_PATH}/img/system/attention.png" /><span style="display:block;margin-left:24px;"><em>{SSO_SESSION_WARNING}</em></span>
+                    </div>
+                    <!-- END switch_loggedout -->
+                    <!-- BEGIN switch_denied -->
+                    <p style="font-size:14px;font-weight:bold;margin-bottom:8px;">{SSO_TITLE}</p>
+                    <div style="overflow:auto;">
+                        <img style="display:block;float:left;" src="{TEMPLATE_PATH}/img/system/attention.png" /><span style="display:block;margin-left:24px;">{SSO_NOACCESS}</span>
+                    </div>
+                    <!-- END switch_denied -->
+                    <!-- END switch_sso -->
+                    <!-- Messages hors de switch_loginform / switch_sso : le socle les alimente au niveau de switch_user_logged_out -->
                     <div style="min-height:30px;">
                         <!-- BEGIN switch_passwordreset -->
                             <style>
@@ -248,6 +266,7 @@
                     </div>
                 </div>
 
+                <!-- BEGIN switch_loginform -->
                 <div class="login_btn_right">
                     <button type="submit">
                         <span style="margin-right:4px;">Valider</span>
@@ -257,8 +276,20 @@
                 <div class="login_btn_left">
                     <a href="javascript:void(0);" onclick="javascript:ploopi.template.passwordlost();"><img src="{TEMPLATE_PATH}/img/template/lost.png" /><span style="margin-left:6px;">Mot de passe perdu</span></a>
                 </div>
+                <!-- END switch_loginform -->
+                <!-- BEGIN switch_sso -->
+                <!-- BEGIN switch_return -->
+                <div class="login_btn_right">
+                    <a href="{SSO_RETURN_URL}"><span style="margin-right:4px;">{SSO_RETURN_LABEL}</span><img src="{TEMPLATE_PATH}/img/template/enter.png" /></a>
+                </div>
+                <!-- END switch_return -->
+                <div class="login_btn_left">
+                    <a href="{SSO_RETRY_URL}"><img src="{TEMPLATE_PATH}/img/template/enter.png" /><span style="margin-left:6px;">{SSO_RETRY_LABEL}</span></a>
+                </div>
+                <!-- END switch_sso -->
                 </form>
             </div>
+            <!-- BEGIN switch_loginform -->
             <form style="display:none;" id="lostpassword_form" action="{PASSWORDLOST_URL}" method="post" onsubmit="javascript:return ploopi.template.passwordlost_submit(this);">
                 <div class="login_form_box">
                     <p>
@@ -283,6 +314,7 @@
                     <a href="javascript:void(0);" onclick="javascript:ploopi.template.passwordlost_cancel();"><img src="{TEMPLATE_PATH}/img/template/cancel.png" /><span style="margin-left:6px;">Annuler</span></a>
                 </div>
             </form>
+            <!-- END switch_loginform -->
         </div>
 
     </div>
@@ -326,7 +358,51 @@
 
 
             <a href="javascript:void(0);" title="{MAINMENU_PROFILE}" onclick="tpl_open_profile();"><img src="{TEMPLATE_PATH}/img/template/profile.png" /></a>
-            <a href="{USER_DECONNECT}" title="{MAINMENU_DISCONNECTION}" ><img src="{TEMPLATE_PATH}/img/template/door.png" /></a>
+            <a id="ploopi_logout_link" href="{USER_DECONNECT}" title="{MAINMENU_DISCONNECTION}" ><img src="{TEMPLATE_PATH}/img/template/door.png" /></a>
+            <!-- BEGIN switch_sso -->
+            <script type="text/javascript" nonce="{CSP_NONCE}">
+                /* Mode SSO : l'infobulle de deconnexion devient "retour SSO" et le
+                   clic ouvre une fenetre modale rappelant que la session SSO reste
+                   ouverte tant que l'utilisateur ne s'en deconnecte pas. */
+                jQuery(function() {
+                    ploopi.template.sso = {SSO_JS_CONFIG};
+
+                    var lnk = jQuery('#ploopi_logout_link');
+                    if (!lnk.length) return;
+
+                    lnk.attr('title', ploopi.template.sso.title);
+
+                    lnk.on('click', function(e) {
+                        e.preventDefault();
+                        ploopi.template.sso_confirm();
+                    });
+                });
+
+                ploopi.template.sso_confirm = function() {
+                    var cfg = ploopi.template.sso;
+                    var box = jQuery('<div class="ploopi_form" style="padding:14px;"></div>');
+
+                    jQuery('<p style="margin-bottom:14px;"></p>').text(cfg.warning).appendTo(box);
+
+                    var actions = jQuery('<div style="text-align:right;"></div>').appendTo(box);
+
+                    jQuery('<a class="button" style="margin-right:8px;"></a>')
+                        .attr('href', cfg.url).text(cfg.label).appendTo(actions);
+
+                    jQuery('<a class="button" href="javascript:void(0);"></a>')
+                        .text(cfg.cancel)
+                        .on('click', function() { ploopi.popup.hide('ploopi_sso_logout_popup'); })
+                        .appendTo(actions);
+
+                    ploopi.popup.show(box.prop('outerHTML'), 440, null, true, 'ploopi_sso_logout_popup');
+
+                    /* Le contenu est injecte en HTML : on rebranche l'annulation */
+                    jQuery('#ploopi_sso_logout_popup').find('a[href^="javascript"]').on('click', function() {
+                        ploopi.popup.hide('ploopi_sso_logout_popup');
+                    });
+                };
+            </script>
+            <!-- END switch_sso -->
         </div>
 
         <form id="searchbox" action="{MAINMENU_SHOWSEARCH_URL}" method="post">
