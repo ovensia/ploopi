@@ -65,6 +65,8 @@ abstract class buffer
             $content_type = 'text/html';
             $headers = headers_list();
             $booDownloadFile = false;
+            $booAttachment = false;
+            $strCharset = '';
 
             foreach($headers as $property)
             {
@@ -75,6 +77,10 @@ abstract class buffer
                     $content_type = (empty($matches[2])) ? $matches[1] : $matches[2];
                     $content_type = strtolower(trim($content_type));
                 }
+
+                // Sortie d'un module 1.9 (cf. plus bas) : fichier joint, jeu de caractères annoncé
+                if (preg_match('/^Content-Disposition:/i', $property)) $booAttachment = true;
+                if (preg_match('/^Content-type:.*charset\s*=\s*([a-z0-9_-]+)/i', $property, $matches)) $strCharset = strtolower($matches[1]);
 
                 if (preg_match('/X-Ploopi:(.*)/i', $property, $matches))
                 {
@@ -149,6 +155,18 @@ abstract class buffer
                 $log->save();
             }
 
+            /**
+             * Module écrit pour le socle 1.9 en ISO-8859-1, chargé par une couche de
+             * compatibilité qui définit legacy19_output() : ce qu'il produit est ramené en UTF-8 (octets
+             * Latin-1 isolés convertis, UTF-8 valide inchangé), sauf les fichiers téléchargés
+             * et le XML (qui déclare son propre encodage). Sans cette fonction, rien ne change.
+             */
+            if (function_exists('legacy19_output') && !$booDownloadFile && !$booAttachment
+                && preg_match('#^(text/(html|plain|css|javascript)|application/(json|javascript|x-javascript))$#', $content_type)) {
+                $buffer = legacy19_output($buffer);
+                if ($strCharset != '' && $strCharset != 'utf-8') header("Content-Type: {$content_type}; charset=UTF-8");
+            }
+
             // Politique stricte des pages déclarées prêtes, si leur HTML le permet
             if ($content_type == 'text/html' && !$booDownloadFile) csp::finalize($buffer);
 
@@ -179,16 +197,15 @@ abstract class buffer
                 $buffer = trim(str_replace($array_tags, $array_values, $buffer));
             }
 
+            /**
+             * Réponse non compressée : aucun en-tête Content-Encoding. « none » n'est pas un
+             * codage HTTP (RFC 9110 § 8.4) : il était posé sur toute réponse autre que HTML,
+             * téléchargements compris, et un client strict pouvait refuser la réponse.
+             */
             if (!$booDownloadFile && _PLOOPI_USE_OUTPUT_COMPRESSION && self::accepts_gzip() && ($content_type == 'text/plain' || $content_type == 'text/html' || $content_type == 'text/xml' || $content_type == 'text/x-json'))
             {
                 header("Content-Encoding: gzip");
                 $buffer = gzencode($buffer);
-            }
-            else
-            {
-                // Attention, Content-Encoding: none ET Content-Type: text/html ne font pas bon ménage !
-                // => Problème avec le validateur W3C : Line 1, Column 0: end of document in prolog
-                if ($content_type != 'text/html') header("Content-Encoding: none");
             }
 
             header('Content-Length: '.mb_strlen($buffer, '8bit'));

@@ -320,13 +320,14 @@ class Template {
         for ($i = 0; $i < $line_count; $i++)
         {
             $code_lines[$i] = chop($code_lines[$i]);
-            if (preg_match('#<!-- BEGIN (.*?) -->#', $code_lines[$i], $m))
+            // Nom de bloc : un identifiant simple, sinon la ligne reste du texte
+            if (preg_match('#<!-- BEGIN ([A-Za-z0-9_]+) -->#', $code_lines[$i], $m))
             {
                 $n[0] = $m[0];
                 $n[1] = $m[1];
 
                 // Added: dougk_ff7-Keeps templates from bombing if begin is on the same line as end.. I think. :)
-                if ( preg_match('#<!-- END (.*?) -->#', $code_lines[$i], $n) )
+                if ( preg_match('#<!-- END ([A-Za-z0-9_]+) -->#', $code_lines[$i], $n) )
                 {
                     $block_nesting_level++;
                     $block_names[$block_nesting_level] = $m[1];
@@ -391,7 +392,8 @@ class Template {
                     }
                 }
             }
-            else if (preg_match('#<!-- END (.*?) -->#', $code_lines[$i], $m))
+            // Seul le bloc ouvert se ferme : un END orphelin fermerait une accolade jamais ouverte
+            else if (preg_match('#<!-- END ([A-Za-z0-9_]+) -->#', $code_lines[$i], $m) && $block_nesting_level > 0 && $block_names[$block_nesting_level] === $m[1])
             {
                 // We have the end of a block.
                 unset($block_names[$block_nesting_level]);

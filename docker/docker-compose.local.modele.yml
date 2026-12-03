@@ -1,0 +1,47 @@
+# Ploopi — réglages propres à un serveur, ajoutés à docker-compose.prod.yml.
+# Guide : docker/LISEZMOI.md, section « Serveur en réseau local ».
+#
+#   cp docker/docker-compose.local.modele.yml docker-compose.local.yml
+#   → garder les blocs utiles, supprimer les autres
+#   → dans .env : COMPOSE_FILE=docker-compose.prod.yml:docker-compose.local.yml
+#   docker compose up --build -d
+#
+# docker-compose.local.yml n'est pas versionné. Docker fusionne les deux fichiers :
+# un service décrit ici complète celui de docker-compose.prod.yml.
+#
+# À n'ouvrir que sur le réseau local : ne jamais rediriger ces ports depuis la box.
+# Compose 2.24.4 ou plus récent (docker compose version), pour « !override ».
+
+services:
+
+  # Autre port que 80 / 443, déjà pris sur ce serveur (Apache, Nginx…).
+  # « !override » remplace les ports de docker-compose.prod.yml au lieu de s'y
+  # ajouter. Ploopi : http://<adresse du serveur>:8090/ (avec PLOOPI_DOMAIN=:80
+  # dans .env : HTTP simple, sans certificat).
+  caddy:
+    ports: !override
+      - "8090:80"
+
+  # phpMyAdmin, compte ploopi ou root (mots de passe de .env). Réservé au serveur
+  # lui-même : depuis un poste, tunnel SSH (ssh -L 8081:127.0.0.1:8081
+  # utilisateur@serveur) puis http://localhost:8081/. Docker publie ses ports sans
+  # passer par le pare-feu (ufw) : "8081:80" l'ouvrirait à tout le réseau local,
+  # invités en Wi-Fi compris. À l'arrêt quand il ne sert pas : docker compose stop phpmyadmin
+  phpmyadmin:
+    image: phpmyadmin:5.2
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      PMA_HOST: db
+      UPLOAD_LIMIT: 256M          # import de sauvegardes volumineuses
+    ports:
+      - "127.0.0.1:8081:80"
+
+  # Base joignable par un client SQL (DBeaver, HeidiSQL…), utilisateur ploopi.
+  # 3307 si un MySQL / MariaDB du serveur occupe déjà 3306. Réservée au serveur :
+  # tunnel SSH (ssh -L 3307:127.0.0.1:3307 utilisateur@serveur) ; "3307:3306"
+  # l'ouvrirait à tout le réseau local.
+  db:
+    ports:
+      - "127.0.0.1:3307:3306"

@@ -1,3 +1,11 @@
+== Module FORMS - version 3.9.8 ====================================================
+
+2026-11-07  Ovensia <stephane@ovensia.fr>
+
+* Export des réponses et graphiques PNG : en-tête « Content-Encoding: None » retiré.
+  « None » n'est pas un codage HTTP (RFC 9110 § 8.4) et un client strict pouvait
+  refuser la réponse.
+
 == Module FORMS - version 3.9.7 ====================================================
 
 2026-11-05  Ovensia <stephane@ovensia.fr>

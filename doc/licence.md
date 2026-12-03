@@ -130,7 +130,6 @@ Les composants tiers gardent leur propre licence. Liste à jour : `composer lice
 | Tabler Icons 3.49.0 (sous-ensemble) | `tools/icones/tabler/`, et les icônes qui en sont tirées : `templates/backoffice/ploopi3/img/`, `templates/backoffice/ploopi4/img/` (dont le sprite `icons.svg`), `install/<module>/files/img/`, `img/mimetypes/` | MIT | ✅ |
 | Police Open Sans 1.10 (Google) | `templates/backoffice/ploopi2/fonts/`, `templates/backoffice/ploopi3/fonts/` | Apache-2.0 | ✅ (compatible GPL v3) |
 | Police Inter 4 (variable, sous-ensembles latin et latin étendu, via Fontsource 5.2.8) | `templates/backoffice/ploopi4/fonts/` (licence dans `LICENSE-Inter.txt`) | SIL OFL 1.1 | ✅ (police distribuée à côté du logiciel, non incorporée au code) |
-| Police Nunito ExtraBold (sous-ensemble des seules lettres du logotype, via Google Fonts) | `templates/backoffice/ploopi4/fonts/Nunito-ploopi.woff2` (licence dans `LICENSE-Nunito.txt`) | SIL OFL 1.1 | ✅ (police distribuée à côté du logiciel, non incorporée au code) |
 
 ## 5. Points à régler pour rester entièrement libre
 

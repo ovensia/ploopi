@@ -1,0 +1,342 @@
+/*
+    Copyright (c) 2007-2026 Ovensia
+    Contributors hold Copyright (c) to their code submissions.
+
+    This file is part of Ploopi.
+
+    Ploopi is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+
+    Ploopi is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Ploopi; if not, write to the Free Software
+    Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
+
+/******************
+  PLOOPI4.2 « HORIZON » : NAVIGATION HORIZONTALE
+
+  Chargée après la feuille de ploopi4, dont elle reprend le balisage (index.tpl) :
+  - barre supérieure claire, puis les modules en onglets sur une barre horizontale,
+    puis le menu du module courant en seconde barre (pastilles) : plus de menu latéral
+    à partir de 900 px ; en deçà, le tiroir de ploopi4 ;
+  - contenu centré (1360 px au plus), titres de page à empattement ;
+  - palette prune et ocre sur fond papier, thèmes clair, sombre et automatique.
+
+  Contrat avec le socle inchangé : #pagecontent.hook reste le conteneur qui défile.
+  Contrastes (WCAG 2.1 AA) vérifiés par la suite 37 : texte 4,5:1, contours de saisie 3:1.
+*******************/
+
+:root,
+.p4-clair {
+    --brand-950: #1f0f19;
+    --brand-900: #2b1422;
+    --brand-800: #3b1a2e;
+    --brand-700: #56223f;
+    --brand-600: #7a2d5a;
+    --brand-500: #8f3f6e;
+    --brand-400: #ab6290;
+    --brand-300: #c992b2;
+    --brand-200: #e3c4d6;
+    --brand-100: #f2e2eb;
+    --brand-50:  #faf2f6;
+    --accent:    #d99a2b;
+    --accent-text: #2e1d00;
+
+    /* Surfaces et texte : fond papier, cartes blanches */
+    --bg:        #f5f2ec;
+    --bg-elev:   #ffffff;
+    --surface:   #ffffff;
+    --surface-2: #faf8f4;
+    --surface-3: #eee9e1;
+    --border:    #e3ddd3;
+    --border-strong: #c8bfb1;
+    --border-field: #8a7f72;
+    --text:      #241c1f;
+    --text-2:    #4d4347;
+    --text-3:    #6b6064;
+    --text-inv:  #ffffff;
+
+    --primary:   var(--brand-600);
+    --primary-hover: var(--brand-700);
+    --primary-soft: var(--brand-50);
+    --primary-soft-2: var(--brand-100);
+    --primary-text: #6a2550;
+    --on-primary: #ffffff;
+    --focus:     #9b3a72;
+
+    --success: #15803d;
+    --success-soft: #e7f6ec;
+    --warning: #8a5a00;
+    --warning-soft: #fff4e0;
+    --danger:  #b42333;
+    --danger-soft: #fdecee;
+    --info:    #1d5c86;
+    --info-soft: #e6f0f7;
+
+    --shadow-sm: 0 1px 2px rgba(43, 20, 34, .05);
+    --shadow-md: 0 4px 14px rgba(43, 20, 34, .07), 0 1px 3px rgba(43, 20, 34, .05);
+    --shadow-lg: 0 18px 50px rgba(43, 20, 34, .16), 0 4px 12px rgba(43, 20, 34, .07);
+    --backdrop: rgba(31, 15, 25, .45);
+}
+
+:root[data-theme="dark"] {
+    --bg:        #161113;
+    --bg-elev:   #1d1619;
+    --surface:   #201a1c;
+    --surface-2: #261f22;
+    --surface-3: #2f272a;
+    --border:    #3a3034;
+    --border-strong: #54474c;
+    --border-field: #7f6f75;
+    --text:      #f3ecee;
+    --text-2:    #cbbcc2;
+    --text-3:    #a3939a;
+    --primary:   #e294bb;
+    --primary-hover: #eeadcc;
+    --primary-soft: #3a2131;
+    --primary-soft-2: #4a2a3e;
+    --primary-text: #f2b6d3;
+    --on-primary: #2b0f1f;
+    --focus:     #f0a9cb;
+    --success: #4ade80;
+    --success-soft: #12301f;
+    --warning: #fbbf24;
+    --warning-soft: #33270e;
+    --danger:  #f87186;
+    --danger-soft: #3a1820;
+    --info:    #7cc4ef;
+    --info-soft: #13293a;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+    --shadow-md: 0 6px 18px rgba(0, 0, 0, .35);
+    --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
+    --backdrop: rgba(0, 0, 0, .55);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root[data-theme="auto"] {
+        --bg:        #161113;
+        --bg-elev:   #1d1619;
+        --surface:   #201a1c;
+        --surface-2: #261f22;
+        --surface-3: #2f272a;
+        --border:    #3a3034;
+        --border-strong: #54474c;
+        --border-field: #7f6f75;
+        --text:      #f3ecee;
+        --text-2:    #cbbcc2;
+        --text-3:    #a3939a;
+        --primary:   #e294bb;
+        --primary-hover: #eeadcc;
+        --primary-soft: #3a2131;
+        --primary-soft-2: #4a2a3e;
+        --primary-text: #f2b6d3;
+        --on-primary: #2b0f1f;
+        --focus:     #f0a9cb;
+        --success: #4ade80;
+        --success-soft: #12301f;
+        --warning: #fbbf24;
+        --warning-soft: #33270e;
+        --danger:  #f87186;
+        --danger-soft: #3a1820;
+        --info:    #7cc4ef;
+        --info-soft: #13293a;
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+        --shadow-md: 0 6px 18px rgba(0, 0, 0, .35);
+        --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
+        --backdrop: rgba(0, 0, 0, .55);
+    }
+}
+
+/* Géométrie et typographie : rayons plus ronds, barres plus hautes, titres à empattement
+   (polices du système, aucune à télécharger) */
+:root {
+    --radius-sm: 8px;
+    --radius:    12px;
+    --radius-lg: 18px;
+    --topbar-h:  60px;
+    --h-nav:     48px;
+    --h-subnav:  46px;
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", P052, Charter, "Bitstream Charter", Cambria, Georgia, serif;
+}
+
+.pagetitle,
+.p4-page-head h1,
+.p4-login-form h1,
+.p4-login-tagline strong {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0;
+}
+.pagetitle,
+.p4-page-head h1 { font-size: 26px; }
+
+/******************
+  Barre supérieure claire (toutes tailles)
+*******************/
+
+.p4-topbar {
+    background: var(--surface);
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+}
+.p4-topbar .p4-btn-ghost { color: var(--text-2); }
+.p4-topbar .p4-btn-ghost:hover { background: var(--surface-3); color: var(--text); }
+.p4-brand,
+.p4-brand:hover { color: var(--text); }
+.p4-brand-ws { color: var(--text-2); border-left-color: var(--border-strong); font-family: var(--font-display); font-size: 15px; }
+.p4-search .p4-input { background: var(--surface-2); border-color: var(--border); color: var(--text); border-radius: 99px; }
+.p4-search .p4-input::placeholder { color: var(--text-3); }
+.p4-search .p4-input:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.p4-search > .p4-icon { color: var(--text-3); }
+.p4-search .p4-kbd { background: var(--surface); border-color: var(--border); color: var(--text-3); }
+.p4-notif .p4-count { border-color: var(--surface); }
+.p4-user-btn { color: var(--text); }
+.p4-user-btn:hover { background: var(--surface-3); color: var(--text); }
+.p4-user-btn .p4-avatar { background: var(--brand-600); color: #fff; }
+
+/* Tiroir du téléphone : en-tête clair */
+.p4-sidebar-head { background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border); }
+
+/* Barre et en-tête clairs : le logotype suit le thème */
+.p4-topbar,
+.p4-sidebar-head { --logo: var(--logo-theme); }
+.p4-sidebar-head .p4-btn-ghost { color: var(--text-2); }
+
+/******************
+  Navigation horizontale (900 px et plus)
+
+  Le menu latéral de ploopi4 devient une barre : sélecteur d'espace, puis les modules en
+  onglets (soulignés), qui passent à la ligne plutôt que de se cacher, puis, sur une ligne
+  à part, le menu du module courant en pastilles. Le shell passe en grille (barre
+  supérieure, navigation de hauteur libre, zone principale) : #pagecontent reste le
+  conteneur qui défile. Les règles du rail et du menu réduit de ploopi4 (dont des
+  !important) sont neutralisées par le préfixe « :root .p4-body », plus spécifique.
+*******************/
+
+@media (min-width: 900px) {
+    #p4-sidebar-toggle { display: none; }
+
+    :root .p4-body .p4-app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
+    :root .p4-body .p4-app > .p4-topbar { grid-row: 1; position: relative; inset: auto; }
+    :root .p4-body .p4-app .p4-main { grid-row: 3; position: relative; inset: auto; }
+
+    :root .p4-body .p4-app .p4-sidebar {
+        grid-row: 2;
+        position: relative;
+        z-index: 40;
+        inset: auto;
+        width: auto;
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 0 12px;
+        padding: 0 max(16px, calc(50vw - 680px));
+        background: var(--surface);
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+        box-shadow: none;
+        transition: none;
+    }
+    :root .p4-body .p4-app .p4-sidebar-foot { display: none; }
+
+    /* Sélecteur d'espace : pastille */
+    :root .p4-body .p4-app .p4-sidebar > .p4-menu-wrap { flex: none; max-width: 260px; margin-top: 6px; }
+    :root .p4-body .p4-app .p4-ws-switch { justify-content: flex-start; width: auto; max-width: 100%; height: 36px; margin: 0; padding: 0 12px 0 3px; border-radius: 99px; }
+    :root .p4-body .p4-app .p4-ws-switch .p4-ws-mark { width: 28px; height: 28px; border-radius: 99px; }
+    :root .p4-body .p4-app .p4-ws-text { display: block !important; }
+    :root .p4-body .p4-app .p4-ws-text small { display: none; }
+    :root .p4-body .p4-app .p4-ws-switch > .p4-icon { display: inline-block !important; }
+    :root .p4-body .p4-app .p4-ws-menu { left: 0; right: auto; width: 300px; }
+
+    /* Modules en onglets, à la ligne si nécessaire */
+    :root .p4-body .p4-app .p4-nav { flex: 1; display: flex; flex-wrap: wrap; gap: 0 2px; min-width: 0; padding: 0; overflow: visible; }
+    :root .p4-body .p4-app .p4-nav > .p4-nav-title { display: none !important; }
+    :root .p4-body .p4-app .p4-nav-module { display: contents; }
+    :root .p4-body .p4-app .p4-nav-module > a {
+        justify-content: flex-start;
+        height: var(--h-nav);
+        padding: 0 12px;
+        border-radius: 0;
+        border-top: 3px solid transparent;
+        border-bottom: 3px solid transparent;
+        background: transparent;
+        color: var(--text-2);
+    }
+    :root .p4-body .p4-app .p4-nav a > span { display: inline !important; }
+    :root .p4-body .p4-app .p4-nav-module > a:hover { color: var(--text); border-bottom-color: var(--border-strong); }
+    :root .p4-body .p4-app .p4-nav-module > a.selected { color: var(--primary-text); border-bottom-color: var(--primary); font-weight: 700; }
+    :root .p4-body .p4-app .p4-nav-module > a:focus-visible { outline-offset: -4px; }
+
+    /* Menu du module courant : dernière ligne, fond étendu à toute la largeur */
+    :root .p4-body .p4-app .p4-nav-sub { display: none !important; }
+    :root .p4-body .p4-app .p4-nav-module.selected > .p4-nav-sub:has(a, div) {
+        display: flex !important;
+        order: 1;
+        flex: 0 0 100%;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        min-height: var(--h-subnav);
+        margin: 0;
+        padding: 6px 0;
+        border-left: 0;
+        background: var(--surface-2);
+        box-shadow: 0 0 0 100vmax var(--surface-2), 0 -1px 0 100vmax var(--border);
+        clip-path: inset(-1px -100vmax 0);
+    }
+    :root .p4-body .p4-app .p4-nav-sub > .p4-nav-title {
+        display: flex !important;
+        align-items: center;
+        flex: none;
+        height: 24px;
+        margin-left: 10px;
+        padding: 0 4px 0 14px;
+        border-left: 1px solid var(--border-strong);
+    }
+    :root .p4-body .p4-app .p4-nav-sub > .p4-nav-title:first-child { margin-left: 0; padding-left: 4px; border-left: 0; }
+    :root .p4-body .p4-app .p4-nav-sub a { flex: none; height: 32px; padding: 0 12px; border-radius: 99px; }
+    :root .p4-body .p4-app .p4-nav-sub a:hover { background: var(--surface-3); }
+    :root .p4-body .p4-app .p4-nav-sub a.selected { background: var(--primary-soft-2); color: var(--primary-text); }
+    :root .p4-body .p4-app .p4-nav-sub a.selected::before { display: none; }
+
+    /* Contenu centré */
+    #pagecontent { padding: 20px max(12px, calc((100% - 1384px) / 2)) var(--p4-page-pb); }
+    /* shortcut: barres supposées sur trois lignes d'onglets au plus ; au-delà, le bas de l'arborescence des espaces se coupe */
+    .p4-tree-card { max-height: calc(100vh - var(--topbar-h) - 3 * var(--h-nav) - var(--h-subnav) - 32px); }
+}
+
+/******************
+  Connexion : carte centrée sous un horizon (600 px et plus) ;
+  en deçà, bandeau et feuille de ploopi4
+*******************/
+
+.p4-login-visual {
+    background:
+        radial-gradient(120% 60% at 50% 100%, rgba(217, 154, 43, .55), transparent 60%),
+        linear-gradient(170deg, var(--brand-900), var(--brand-700) 70%, var(--brand-500));
+}
+.p4-login-visual::before { opacity: .5; }
+
+@media (min-width: 600px) {
+    .p4-login { grid-template-columns: 1fr; place-items: center; padding: 48px 24px; background: var(--bg); }
+    .p4-login-visual { position: fixed; inset: 0 0 auto 0; height: 46vh; }
+    .p4-login-visual::after { display: none; }
+    .p4-login-tagline { display: none; }
+    .p4-login-panel {
+        width: min(460px, 100%);
+        padding: 40px 40px 30px;
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        box-shadow: var(--shadow-lg);
+    }
+    .p4-login-brand { margin-bottom: 28px; }
+    .p4-login-foot { position: static; margin-top: 30px; }
+}

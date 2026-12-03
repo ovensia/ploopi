@@ -2,9 +2,9 @@
 <ploopi>
     <moduletype>
         <label>dbreport</label>
-        <version>2.1.11</version>
+        <version>2.1.12</version>
         <author>Ovensia</author>
-        <date>20261021120000</date>
+        <date>20261107120000</date>
         <description>Requêteur Base de Données</description>
         <paramtype>
             <name>dbreport_webservice_jodconverter</name>

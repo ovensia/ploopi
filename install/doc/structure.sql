@@ -150,7 +150,7 @@ INSERT INTO `ploopi_mod_doc_parser` (`id`, `label`, `path`, `extension`) VALUES
 (9, 'Rich Text Format RTF', 'unrtf --text --nopict %f', 'rtf'),
 (10, 'HTML', 'html2text %f', 'html'),
 (11, 'HTM', 'html2text %f', 'htm'),
-(12, 'XML', 'bin/xml2txt %f', 'xml'),
+(12, 'XML', 'bin/xml2txt.sh %f', 'xml'),
 (13, 'OpenOffice 2.0 Draw', 'bin/oo2txt.sh %f', 'odg'),
 (14, 'OpenOffice 2.0 Calc', 'bin/oo2txt.sh %f', 'ods'),
 (15, 'OpenOffice 2.0 Impress', 'bin/oo2txt.sh %f', 'odp'),

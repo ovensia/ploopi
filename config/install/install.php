@@ -481,8 +481,8 @@ $strVersion = ploopi\str::htmlentities(_PLOOPI_VERSION.' ('._PLOOPI_REVISION.')'
 <div id="background" class="p4-install p4-ui">
     <aside class="p4-login-visual p4-install-visual">
         <div class="p4-install-brand">
-            <img class="p4-brand-mark" src="<?php echo $strGabarit; ?>/img/logo.svg" alt="" />
-            <span><strong>ploopi</strong><small>Assistant d'installation</small></span>
+            <span class="p4-logo" role="img" aria-label="Ploopi"></span>
+            <small>Assistant d'installation</small>
         </div>
 
         <div class="p4-install-tagline">

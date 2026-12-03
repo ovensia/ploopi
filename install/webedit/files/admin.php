@@ -39,6 +39,11 @@
  */
 ploopi\module::init('webedit');
 
+/**
+ * Comme le menu « Gestion du contenu » : au moins une action sur l'instance
+ */
+if (!ploopi\acl::isactionallowed(-1)) ploopi\output::redirect('admin.php?ploopi_action=public');
+
 global $article_status;
 global $heading_sortmodes;
 

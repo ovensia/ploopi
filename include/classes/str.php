@@ -305,12 +305,44 @@ abstract class str {
     /**
      * Décode les caractères iso non représentables
      *
+     * Une chaîne UTF-8 valide (le cas normal depuis Ploopi 2) n'est pas traitée octet par
+     * octet : le remplacement des octets 0x80 à 0x9F de Windows-1252 la corromprait, car ces
+     * octets apparaissent à l'intérieur de caractères UTF-8 (É = C3 89, È = C3 88, œ = C5 93,
+     * ’ = E2 80 99, € = E2 82 AC…). Seule la ponctuation typographique est alors
+     * translittérée (avec $booTranslit), comme elle l'était en Windows-1252 ; les lettres
+     * restent intactes.
+     *
      * @param string chaîne iso à décoder $str
      * @param boolean true si les caractères doivent être adaptés
      * @return chaîne décodée
      */
     public static function iso8859_clean($str, $booTranslit = true)
     {
+        if (is_string($str) && preg_match('/[\x80-\xff]/', $str) && mb_check_encoding($str, 'UTF-8'))
+        {
+            if (!$booTranslit) return $str;
+            return strtr($str, array(
+                "\u{201A}" => ',',    /* SINGLE LOW-9 QUOTATION MARK */
+                "\u{201E}" => ',,',   /* DOUBLE LOW-9 QUOTATION MARK */
+                "\u{2026}" => '...',  /* HORIZONTAL ELLIPSIS */
+                "\u{2020}" => '+',    /* DAGGER */
+                "\u{2021}" => '++',   /* DOUBLE DAGGER */
+                "\u{02C6}" => '^',    /* MODIFIER LETTER CIRCUMFLEX ACCENT */
+                "\u{2030}" => '0/00', /* PER MILLE SIGN */
+                "\u{2039}" => '<',    /* SINGLE LEFT-POINTING ANGLE QUOTATION */
+                "\u{203A}" => '>',    /* SINGLE RIGHT-POINTING ANGLE QUOTATION */
+                "\u{2018}" => "'",    /* LEFT SINGLE QUOTATION MARK */
+                "\u{2019}" => "'",    /* RIGHT SINGLE QUOTATION MARK */
+                "\u{201C}" => '"',    /* LEFT DOUBLE QUOTATION MARK */
+                "\u{201D}" => '"',    /* RIGHT DOUBLE QUOTATION MARK */
+                "\u{2022}" => '*',    /* BULLET */
+                "\u{2013}" => '-',    /* EN DASH */
+                "\u{2014}" => '--',   /* EM DASH */
+                "\u{02DC}" => '~',    /* SMALL TILDE */
+                "\u{2122}" => '(TM)', /* TRADE MARK SIGN */
+            ));
+        }
+
         $str = strtr($str, array(
            "\x80" => "&#8364;", /* EURO SIGN */
            "\x82" => "&#8218;", /* SINGLE LOW-9 QUOTATION MARK */

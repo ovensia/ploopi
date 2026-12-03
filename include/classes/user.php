@@ -97,6 +97,8 @@ class user extends data_object
         // Modification de mot de passe ?
         if ($this->_strPreviousPassword != $this->fields['password']) {
             $this->fields['password_last_update'] = date::createtimestamp();
+            // Changé dans sa propre session : celle-ci reste ouverte, les autres se ferment
+            if (!$this->isnew() && isset($_SESSION['ploopi']['userid']) && $this->fields['id'] == $_SESSION['ploopi']['userid']) $_SESSION['ploopi']['login_ts'] = $this->fields['password_last_update'];
         }
 
         return parent::save();

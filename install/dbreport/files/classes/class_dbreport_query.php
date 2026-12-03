@@ -1348,7 +1348,6 @@ class dbreport_query extends ploopi\data_object
         header('Cache-Control: private');
         header('Pragma: private');
         header('Content-Length: '.$intSize);
-        header('Content-Encoding: none');
         ploopi\system::kill();
     }
 
@@ -1488,7 +1487,6 @@ class dbreport_query extends ploopi\data_object
             header('Cache-Control: private');
             header('Pragma: private');
             header('Content-Length: '.ob_get_length());
-            header("Content-Encoding: None");
             header("X-Ploopi: Download"); // Permet d'indiquer au gestionnaire de buffer qu'il s'agit d'un téléchargement de fichier @see ploopi\buffer::callback
         }
     }

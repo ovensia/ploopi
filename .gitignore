@@ -19,6 +19,7 @@ data/sessions_tests/
 data/instance_tests.log
 
 /.env
+/docker-compose.local.yml
 
 tests/.instance_navigateur.json
 tests/navigateur/captures/

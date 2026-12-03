@@ -90,8 +90,8 @@
 
     <section class="p4-login-panel" aria-labelledby="p4-login-title">
         <div class="p4-login-brand">
-            <img class="p4-brand-mark" src="{TEMPLATE_PATH}/img/logo.svg" alt="" />
-            <span><strong>ploopi</strong><small>{WORKSPACE_LABEL}</small></span>
+            <span class="p4-logo" role="img" aria-label="Ploopi"></span>
+            <small>{WORKSPACE_LABEL}</small>
         </div>
 
         <div id="login" class="p4-login-view">
@@ -220,8 +220,7 @@
         </button>
 
         <a class="p4-brand" href="{USER_WORKSPACE_URL}" title="Ploopi {PLOOPI_VERSION}">
-            <img class="p4-brand-mark" src="{TEMPLATE_PATH}/img/logo.svg" alt="" />
-            <span class="p4-brand-name">ploopi</span>
+            <span class="p4-logo" role="img" aria-label="Ploopi"></span>
             <span class="p4-brand-ws">{WORKSPACE_TITLE}</span>
         </a>
 
@@ -289,8 +288,8 @@
 
     <aside class="p4-sidebar p4-ui" id="p4-sidebar" aria-label="Navigation principale">
         <div class="p4-sidebar-head">
-            <img class="p4-brand-mark" src="{TEMPLATE_PATH}/img/logo.svg" alt="" />
-            <span class="p4-brand-name">ploopi</span>
+            <img class="p4-brand-mark" src="{TEMPLATE_PATH}/img/logo.svg" alt="Ploopi" />
+            <span class="p4-logo" role="img" aria-label="Ploopi"></span>
             <button type="button" class="p4-btn p4-btn-ghost p4-btn-icon" id="p4-sidebar-close" aria-label="Fermer le menu">
                 <svg class="p4-icon" aria-hidden="true"><use href="{TEMPLATE_PATH}/img/icons.svg#i-x"/></svg>
             </button>

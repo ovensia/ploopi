@@ -59,7 +59,9 @@ abstract class fs
         'asa', 'asax', 'ascx', 'ashx', 'asmx', 'asp', 'aspx', 'cer',
         'cfc', 'cfm', 'cfml', 'jsp', 'jspf', 'jspx', 'jsv', 'jsw', 'war',
         // Configuration Apache
-        'htaccess', 'htpasswd'
+        'htaccess', 'htpasswd',
+        // Gabarits de lib/template
+        'tpl'
     );
 
     /**
@@ -344,8 +346,9 @@ abstract class fs
             // Interdit au navigateur de deviner un type plus permissif que celui annoncé
             header('X-Content-Type-Options: nosniff');
 
+            // Fichier déjà compressé (svgz) : codage gzip annoncé ; sinon aucun Content-Encoding
+            // (« identity » n'est pas à employer dans cet en-tête, RFC 9110 § 8.4.1)
             if (self::file_getextension($destfilename) == 'svgz') header('Content-Encoding: gzip');
-            else header('Content-Encoding: identity');
 
             header('Content-disposition: '.($attachment ? 'attachment' : 'inline').'; '.self::getdispositionfilename($destfilename));
 

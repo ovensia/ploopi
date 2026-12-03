@@ -120,6 +120,30 @@ T::vrai('un saut de ligne ne fabrique pas de fausse ligne de journal', !preg_mat
 T::contientpas('un champ tableau ne produit pas d\'alerte PHP', 'Array to string', $strAjout);
 T::vrai('un champ démesuré est tronqué', strpos($strAjout, str_repeat('A', 1000)) === false);
 
+T::section('Débit du point de collecte');
+/**
+ * Au plus 100 rapports anonymes journalisés par minute, toutes adresses confondues. Le compteur est amené au plafond plutôt que d'envoyer
+ * cent requêtes ; la minute ne doit pas changer pendant la mesure.
+ */
+amorcer_socle();
+$strCompteur = defined('_PLOOPI_PATHCACHE') ? _PLOOPI_PATHCACHE.'/ploopi_csp_report.compteur' : '';
+if ($strCompteur === '' || !is_dir(dirname($strCompteur))) T::skip('débit du point de collecte', 'dossier de cache de l\'instance introuvable');
+else
+{
+    if ((int)date('s') > 50) sleep(61 - (int)date('s'));
+    file_put_contents($strCompteur, date('YmdHi').' 100');
+    $intTailleAvant = file_exists($strJournal) ? filesize($strJournal) : 0;
+    for ($i = 0; $i < 3; $i++) H::req('/index-quick.php?ploopi_op=ploopi_csp_report', $strRapport, array('Content-Type: application/csp-report'));
+    clearstatcache();
+    T::eq('au-delà de 100 rapports dans la minute, plus rien n\'est journalisé', $intTailleAvant, file_exists($strJournal) ? filesize($strJournal) : 0);
+    T::eq('le compteur continue de compter', date('YmdHi').' 103', trim((string)@file_get_contents($strCompteur)));
+    @unlink($strCompteur);
+    H::req('/index-quick.php?ploopi_op=ploopi_csp_report', $strRapport, array('Content-Type: application/csp-report'));
+    clearstatcache();
+    T::vrai('témoin : sous le plafond, le rapport est journalisé', (file_exists($strJournal) ? filesize($strJournal) : 0) > $intTailleAvant);
+    @unlink($strCompteur);
+}
+
 /**
  * § 3.32 : politique de base appliquée partout, politique stricte (nonce) sur les écrans
  * prêts (page de connexion et module system sous ploopi4), politique cible en
@@ -268,7 +292,7 @@ foreach(suivis(array_merge(glob(PLOOPI_ROOT.'/js/*.js'), glob(PLOOPI_ROOT.'/temp
 T::vrai('ni eval, ni new Function, ni setTimeout sur une chaîne (pas de unsafe-eval)', empty($arrEval), implode(', ', $arrEval));
 
 /**
- * Modules (§ 3.33) : composants du socle sans script en ligne, déclaration par module,
+ * Modules : composants du socle sans script en ligne, déclaration par module,
  * et contrôle permanent des modules déclarés prêts
  */
 T::section('Formulaire du socle (ploopi\form) sans script en ligne');

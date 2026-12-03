@@ -31,6 +31,18 @@
  */
 
 /**
+ * Fermeture de la session d'un utilisateur : sa ligne effacée, le chargeur
+ * ferme la session à sa requête suivante (loader::_checkaccount)
+ */
+$strCloseSid = isset($_GET['system_close_sid']) && is_string($_GET['system_close_sid']) ? $_GET['system_close_sid'] : '';
+if (preg_match('/^[A-Za-z0-9,-]{1,128}$/', $strCloseSid) && ploopi\acl::isadmin())
+{
+    ploopi\db::get()->query("DELETE FROM ploopi_connecteduser WHERE user_id > 0 AND sid = '".ploopi\db::get()->addslashes($strCloseSid)."'");
+    ploopi\error::syslog(LOG_INFO, 'Session fermée par l\'administrateur '.$_SESSION['ploopi']['userid']);
+    ploopi\output::redirect('admin.php?op=connectedusers');
+}
+
+/**
  * Ouverture du bloc
  */
 echo system_open_bloc(_SYSTEM_LABEL_CONNECTEDUSERS);
@@ -47,6 +59,7 @@ $columns['right']['module']     = array('label' => _SYSTEM_TOOLS_COL_MODULE, 'wi
 $columns['right']['workspace']  = array('label' => _SYSTEM_TOOLS_COL_WORKSPACE, 'width' => '150', 'options' => array('sort' => true));
 $columns['right']['name']       = array('label' => _SYSTEM_TOOLS_COL_NAME, 'width' => '150', 'options' => array('sort' => true));
 $columns['right']['login']      = array('label' => _SYSTEM_TOOLS_COL_LOGIN, 'width' => '100', 'options' => array('sort' => true));
+$columns['actions_right']['actions'] = array('label' => '&nbsp;', 'width' => '110');
 
 $c = 0;
 
@@ -79,6 +92,9 @@ while($row = ploopi\db::get()->fetchrow())
         $values[$c]['values']['login']  = array('label' => ploopi\str::htmlentities($row['login']));
         $values[$c]['values']['name']   = array('label' => ploopi\str::htmlentities("{$row['firstname']} {$row['lastname']}"));
     }
+    // Pas sa propre session ni celle d'un anonyme
+    $values[$c]['values']['actions'] = array('label' => is_null($row['login']) || $row['sid'] == session_id() ? '&nbsp;' :
+        '<a href="'.ploopi\str::htmlentities(ploopi\crypt::urlencode('admin.php?op=connectedusers&system_close_sid='.urlencode($row['sid']))).'" data-ploopi-confirm="'.ploopi\str::htmlentities(_SYSTEM_TOOLS_CLOSESESSION_CONFIRM).'">'.ploopi\str::htmlentities(_SYSTEM_TOOLS_CLOSESESSION).'</a>');
     $values[$c]['values']['workspace']  = array('label' => ploopi\str::htmlentities($row['workspacelabel']));
     $values[$c]['values']['module']     = array('label' => ploopi\str::htmlentities($row['modulelabel']));
     $values[$c]['values']['timestp']    = array('label' => ploopi\str::htmlentities("{$date_local['date']} {$date_local['time']}"), 'sort_label' => $row['timestp']);

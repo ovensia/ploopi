@@ -63,7 +63,53 @@ abstract class schema
         return true;
     }
 
-    /** Applique une étape de mise à jour, sans masquer une conversion ou une requête échouée. */
+    /**
+     * Table visée par une requête de migration (ALTER, UPDATE, INSERT, REPLACE, DELETE,
+     * DROP, TRUNCATE, RENAME, CREATE INDEX … ON), ou null.
+     */
+    public static function cible($strQuery)
+    {
+        $strQuery = preg_replace('@^(\s*(--[^\n]*|#[^\n]*|/\*.*?\*/))*\s*@s', '', $strQuery);
+        $arrMatches = array();
+        if (preg_match('@^(?:ALTER\s+(?:IGNORE\s+)?TABLE|UPDATE(?:\s+LOW_PRIORITY)?(?:\s+IGNORE)?|(?:INSERT|REPLACE)(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*(?:\s+INTO)?|DELETE(?:\s+(?:LOW_PRIORITY|QUICK|IGNORE))*\s+FROM|DROP\s+TABLE(?:\s+IF\s+EXISTS)?|TRUNCATE(?:\s+TABLE)?|RENAME\s+TABLE|CREATE\s+(?:UNIQUE\s+|FULLTEXT\s+)?INDEX\s+\S+\s+ON)\s+`?([A-Za-z0-9_]+)`?@i', $strQuery, $arrMatches))
+            return $arrMatches[1];
+        return null;
+    }
+
+    /**
+     * Requête sans objet : elle vise une table absente d'un module jamais installé sur
+     * cette base. Les scripts du socle 1.9.7.x retouchent les tables de tous les modules
+     * livrés (booking, forms, webedit…), qu'ils soient installés ou non.
+     */
+    public static function sansobjet($strQuery, $arrModules, $arrTables)
+    {
+        $strTable = self::cible($strQuery);
+        if (is_null($strTable) || in_array(strtolower($strTable), $arrTables, true)) return false;
+        $arrMatches = array();
+        if (!preg_match('@^ploopi_mod_([a-z0-9]+)_@i', $strTable, $arrMatches)) return false;
+        return !in_array(strtolower($arrMatches[1]), $arrModules, true);
+    }
+
+    /**
+     * Erreur « déjà appliqué » : colonne, index ou table déjà présents, ligne déjà
+     * insérée. Les branches 1.9.6.x et 1.9.7.x ont porté en parallèle une partie des
+     * mêmes changements ; une base 1.9.6 qui les enchaîne les rencontre deux fois.
+     */
+    public static function dejaapplique($intErrno, $strQuery)
+    {
+        if (in_array((int) $intErrno, array(1050, 1060, 1061), true)) return true;
+        return (int) $intErrno === 1062 && preg_match('@^\s*(INSERT|REPLACE)\b@i', $strQuery);
+    }
+
+    /**
+     * Applique une étape de mise à jour, sans masquer une conversion ou une requête échouée.
+     *
+     * Seules sont écartées, et décomptées dans le retour, les requêtes sans objet (table
+     * d'un module non installé, @see sansobjet()) et celles déjà appliquées
+     * (@see dejaapplique()) ; toute autre erreur interrompt la mise à jour.
+     *
+     * @return array ('sansobjet' => nombre, 'dejaapplique' => liste des requêtes)
+     */
     public static function upgrade($strFile, $strVersion)
     {
         if (!is_readable($strFile)) throw new \RuntimeException('Fichier de migration illisible.');
@@ -79,10 +125,36 @@ abstract class schema
         // Un découpage en échec (limite PCRE) rendrait un tableau vide : ne pas avancer la version sans rien avoir exécuté.
         if (preg_last_error() !== PREG_NO_ERROR || (!$arrQueries && trim($strSql) !== ''))
             throw new \RuntimeException('Découpage du fichier de migration impossible. La version n\'a pas été avancée.');
+
+        $objDb = db::get();
+        $resModules = $objDb->query('SELECT LOWER(label) AS label FROM ploopi_module_type');
+        $resTables = $objDb->query('SELECT LOWER(TABLE_NAME) AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()');
+        if (!$resModules || !$resTables) throw new \RuntimeException('Impossible de lire les modules installés ou les tables.');
+        $arrModules = array_column($objDb->getarray($resModules), 'label');
+        $arrTables = array_column($objDb->getarray($resTables), 'name');
+
+        $arrRapport = array('sansobjet' => 0, 'dejaapplique' => array());
         foreach ($arrQueries as $strQuery)
         {
-            if (trim($strQuery) !== '' && is_null(db::get()->query($strQuery)))
-                throw new \RuntimeException('Échec SQL pendant la migration. La mise à jour doit être reprise après correction.');
+            if (trim($strQuery) === '') continue;
+            if (self::sansobjet($strQuery, $arrModules, $arrTables)) { $arrRapport['sansobjet']++; continue; }
+
+            // L'avertissement de db::query() n'a pas lieu d'être pour une erreur tolérée ;
+            // il est restitué pour toute autre erreur.
+            $arrAvertissement = null;
+            set_error_handler(function ($intNo, $strMessage) use (&$arrAvertissement) { $arrAvertissement = array($intNo, $strMessage); return true; }, E_USER_WARNING);
+            try { $res = $objDb->query($strQuery); }
+            finally { restore_error_handler(); }
+
+            if (!is_null($res)) continue;
+            if (self::dejaapplique($objDb->get_last_errorno(), $strQuery))
+            {
+                $arrRapport['dejaapplique'][] = trim(preg_replace('@\s+@', ' ', $strQuery));
+                continue;
+            }
+            if ($arrAvertissement) trigger_error($arrAvertissement[1], E_USER_WARNING);
+            throw new \RuntimeException('Échec SQL pendant la migration. La mise à jour doit être reprise après correction.');
         }
+        return $arrRapport;
     }
 }

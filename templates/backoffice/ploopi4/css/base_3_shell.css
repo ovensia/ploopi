@@ -55,13 +55,12 @@
 
 .p4-brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; padding-right: 6px; min-width: 0; }
 .p4-brand:hover { text-decoration: none; color: #fff; }
-.p4-brand-mark {
-    display: block;
-    flex: none;
-    width: 28px;
-    height: 28px;
-}
-.p4-brand-name { font-family: 'Ploopi Logo', 'Nunito', var(--font); font-weight: 800; font-size: 21px; letter-spacing: -.015em; line-height: 1; }
+/* Logotype en grille de pixels (jeton --logo) ; la barre et l'en-tête du menu restent foncés
+   dans les deux thèmes. Icône « pi » (.p4-brand-mark) pour un menu replié (ploopi4.3) */
+.p4-logo { display: block; flex: none; width: 93px; height: 24px; background: var(--logo) no-repeat center / contain; }
+.p4-topbar,
+.p4-sidebar-head { --logo: var(--logo-sombre); }
+.p4-brand-mark { display: none; flex: none; width: 28px; height: 28px; }
 .p4-brand-ws {
     font-size: 13px;
     font-weight: 500;
@@ -147,7 +146,7 @@
     transition: width .22s var(--ease), transform .22s var(--ease);
 }
 .p4-sidebar-head { display: none; align-items: center; gap: 10px; height: var(--topbar-h); padding: 0 12px 0 16px; background: var(--brand-800); color: #fff; }
-.p4-sidebar-head .p4-brand-name { flex: 1; }
+.p4-sidebar-head .p4-logo { margin-right: auto; }
 .p4-sidebar-head .p4-btn-ghost { color: #fff; }
 
 .p4-ws-switch {

@@ -169,6 +169,17 @@ T::contient('le mot cherché est encadré', '<span class="ploopi_highlight">chat
 T::eq('contenu plus court que l\'extrait : résultat vide', '', str::highlight('Le petit chat boit', array('chat')));
 T::eq('mot absent du contenu : résultat vide', '', str::highlight($strTexte, array('hippopotame')));
 
+T::section('str::iso8859_clean');
+// Une chaîne UTF-8 ne doit pas être traitée octet par octet : les octets 0x80 à 0x9F de
+// Windows-1252 apparaissent dans des caractères UTF-8 (É = C3 89, œ = C5 93, ’ = E2 80 99).
+T::eq('UTF-8 : É, È, Ê intacts', 'État, Ève, Être', str::iso8859_clean('État, Ève, Être'));
+T::eq('UTF-8 : œ et € intacts', 'cœur, 10 €', str::iso8859_clean('cœur, 10 €'));
+T::eq('UTF-8 : ponctuation typographique translittérée', 'l\'application - "oui"...', str::iso8859_clean("l\u{2019}application \u{2013} \u{201C}oui\u{201D}\u{2026}"));
+T::eq('UTF-8 sans translittération : inchangé', "l\u{2019}app \u{2013} É", str::iso8859_clean("l\u{2019}app \u{2013} É", false));
+T::eq('ASCII : inchangé', 'abc - def', str::iso8859_clean('abc - def'));
+T::eq('Windows-1252 : comportement historique (translittération)', "l'app Euro caf\xe9", str::iso8859_clean("l\x92app \x80 caf\xe9"));
+T::eq('Windows-1252 sans translittération : entités', 'l&#8217;app', str::iso8859_clean("l\x92app", false));
+
 T::section('str::htmlpurifier');
 if (!file_exists(PLOOPI_ROOT.'/vendor/autoload.php')) T::skip('nettoyage HTML riche', 'vendor/ absent (composer install)');
 else

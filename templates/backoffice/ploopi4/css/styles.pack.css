@@ -54,19 +54,16 @@
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-/* Logotype : Nunito ExtraBold réduite aux seules lettres du nom (« ploopiP ») */
-@font-face {
-    font-family: 'Ploopi Logo';
-    font-style: normal;
-    font-weight: 800;
-    font-display: block;
-    src: url('../fonts/Nunito-ploopi.woff2') format('woff2');
-}
-
 /* Thème clair (défaut) ; .p4-clair le rétablit dans un sous-arbre */
 :root,
 .p4-clair {
     color-scheme: light;
+
+    /* Logotype (img/logo-*.svg) : --logo, version du fond courant, suit le thème ;
+       un fond foncé dans les deux thèmes (barre de ploopi4) prend --logo-sombre */
+    --logo-sombre: url('../img/logo-sombre.svg');
+    --logo-theme: url('../img/logo-clair.svg');
+    --logo: var(--logo-theme);
 
     /* Marque : sarcelle Ploopi, ambre pour les repères */
     --brand-950: #10272c;
@@ -225,6 +222,7 @@
     --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
     --backdrop: rgba(0, 0, 0, .55);
     --p3-primary-dark: var(--primary-text);   /* titres des écrans historiques */
+    --logo-theme: var(--logo-sombre);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -257,6 +255,7 @@
         --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
         --backdrop: rgba(0, 0, 0, .55);
         --p3-primary-dark: var(--primary-text);
+        --logo-theme: var(--logo-sombre);
     }
 }
 /*
@@ -978,13 +977,12 @@ h1, h2, h3, h4 {
 
 .p4-brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; padding-right: 6px; min-width: 0; }
 .p4-brand:hover { text-decoration: none; color: #fff; }
-.p4-brand-mark {
-    display: block;
-    flex: none;
-    width: 28px;
-    height: 28px;
-}
-.p4-brand-name { font-family: 'Ploopi Logo', 'Nunito', var(--font); font-weight: 800; font-size: 21px; letter-spacing: -.015em; line-height: 1; }
+/* Logotype en grille de pixels (jeton --logo) ; la barre et l'en-tête du menu restent foncés
+   dans les deux thèmes. Icône « pi » (.p4-brand-mark) pour un menu replié (ploopi4.3) */
+.p4-logo { display: block; flex: none; width: 93px; height: 24px; background: var(--logo) no-repeat center / contain; }
+.p4-topbar,
+.p4-sidebar-head { --logo: var(--logo-sombre); }
+.p4-brand-mark { display: none; flex: none; width: 28px; height: 28px; }
 .p4-brand-ws {
     font-size: 13px;
     font-weight: 500;
@@ -1070,7 +1068,7 @@ h1, h2, h3, h4 {
     transition: width .22s var(--ease), transform .22s var(--ease);
 }
 .p4-sidebar-head { display: none; align-items: center; gap: 10px; height: var(--topbar-h); padding: 0 12px 0 16px; background: var(--brand-800); color: #fff; }
-.p4-sidebar-head .p4-brand-name { flex: 1; }
+.p4-sidebar-head .p4-logo { margin-right: auto; }
 .p4-sidebar-head .p4-btn-ghost { color: #fff; }
 
 .p4-ws-switch {
@@ -1289,7 +1287,7 @@ h1, h2, h3, h4 {
     background-image: radial-gradient(rgba(255, 255, 255, .09) 1px, transparent 1px);
     background-size: 22px 22px;
 }
-/* Goutte du logo, en filets dégradés */
+/* Icône du logo (« pi » en grille de pixels), en tuiles translucides */
 .p4-login-visual::after {
     content: "";
     position: absolute;
@@ -1298,7 +1296,7 @@ h1, h2, h3, h4 {
     width: 38%;
     max-width: 400px;
     aspect-ratio: 1;
-    background: url('../img/login-goutte.svg') no-repeat center / contain;
+    background: url('../img/login-grille.svg') no-repeat center / contain;
     pointer-events: none;
 }
 .p4-login-tagline {
@@ -1321,10 +1319,9 @@ h1, h2, h3, h4 {
     box-shadow: -20px 0 60px rgba(16, 39, 44, .15);
 }
 
-.p4-login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
-.p4-login-brand .p4-brand-mark { width: 44px; height: 44px; border-radius: 10px; box-shadow: 0 6px 16px rgba(240, 180, 41, .35); }
-.p4-login-brand strong { display: block; font-family: 'Ploopi Logo', 'Nunito', var(--font); font-weight: 800; font-size: 25px; letter-spacing: -.015em; line-height: 1; color: var(--text); }
-.p4-login-brand small { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 1px; }
+.p4-login-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-bottom: 36px; }
+.p4-login-brand .p4-logo { width: 154px; height: 40px; }
+.p4-login-brand small { display: block; font-size: 12.5px; color: var(--text-3); }
 
 .p4-login-form { width: 100%; max-width: 380px; }
 .p4-login-form h1 { font-size: 26px; font-weight: 750; letter-spacing: -.02em; }
@@ -1414,7 +1411,8 @@ h1, h2, h3, h4 {
 
 /* Téléphone : bandeau puis feuille */
 @media (max-width: 599px) {
-    .p4-login { display: block; padding: 0; background: var(--surface); }
+    /* place-items de la tablette : en bloc, il réduirait le bandeau à une largeur nulle */
+    .p4-login { display: block; padding: 0; background: var(--surface); place-items: normal; }
     .p4-login-visual { position: relative; height: 26vh; min-height: 150px; }
     .p4-login-panel {
         width: 100%;

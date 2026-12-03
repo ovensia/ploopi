@@ -297,7 +297,8 @@ $arrNav = explode('-',$nav);
 
 // get template name
 $template_name = (!empty($arrHeadings['list'][$headingid]['template'])) ? $arrHeadings['list'][$headingid]['template'] : 'corporate';
-if (!file_exists(_WEBEDIT_TEMPLATES_PATH."/$template_name")) $template_name = 'corporate';
+// Un dossier de templates/frontoffice : le nom vient de la rubrique, jamais un chemin
+if (!preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/', (string) $template_name) || !is_dir(_WEBEDIT_TEMPLATES_PATH."/$template_name")) $template_name = 'corporate';
 
 $template_path = _WEBEDIT_TEMPLATES_PATH."/$template_name";
 

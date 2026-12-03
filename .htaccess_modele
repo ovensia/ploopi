@@ -47,6 +47,8 @@ AddDefaultCharset UTF-8
     # À mettre à "On" dès lors que le site est servi en HTTPS.
     # Le socle force déjà cette valeur lorsqu'il détecte une connexion chiffrée.
     php_flag session.cookie_secure Off
+    # Identifiant de session inconnu du serveur refusé (le socle le règle aussi)
+    php_flag session.use_strict_mode On
 
     php_value memory_limit 256M
     php_value post_max_size 32M
@@ -57,11 +59,8 @@ AddDefaultCharset UTF-8
 
     php_value date.timezone Europe/Paris
 
-    php_flag session.upload_progress.enabled On
-    php_flag session.upload_progress.cleanup On
-    php_value session.upload_progress.name PHP_SESSION_UPLOAD_PROGRESS
-    php_value session.upload_progress.freq 1%
-    php_value session.upload_progress.min_freq 1
+    # Pas de session.upload_progress : inutilisé par Ploopi, il interdit sous
+    # PHP 8.4.28 / 8.5.13 et suivants les réglages de session faits par le socle.
 </IfModule>
 
 <IfModule mod_expires.c>

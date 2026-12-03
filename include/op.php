@@ -83,7 +83,26 @@ if (isset($_REQUEST['ploopi_op']))
          */
         case 'ploopi_csp_report':
             $strRapport = file_get_contents('php://input');
-            if ($strRapport !== '' && strlen($strRapport) < 65536)
+
+            /**
+             * Point anonyme : au plus 100 rapports journalisés par minute, toutes adresses
+             * confondues. Le compteur ne dépend pas de _PLOOPI_USE_CACHE.
+             */
+            $booJournaliser = true;
+            $rscCompteur = @fopen(_PLOOPI_PATHCACHE._PLOOPI_SEP.'ploopi_csp_report.compteur', 'c+');
+            if ($rscCompteur && flock($rscCompteur, LOCK_EX))
+            {
+                $arrCompteur = explode(' ', trim((string)stream_get_contents($rscCompteur)));
+                $intRapports = $arrCompteur[0] === date('YmdHi') && isset($arrCompteur[1]) ? (int)$arrCompteur[1] + 1 : 1;
+                ftruncate($rscCompteur, 0);
+                rewind($rscCompteur);
+                fwrite($rscCompteur, date('YmdHi').' '.$intRapports);
+                flock($rscCompteur, LOCK_UN);
+                $booJournaliser = $intRapports <= 100;
+            }
+            if ($rscCompteur) fclose($rscCompteur);
+
+            if ($booJournaliser && $strRapport !== '' && strlen($strRapport) < 65536)
             {
                 // Le rapport du navigateur est un document JSON : en extraire
                 // l'essentiel pour un journal lisible, conserver le reste tel quel.
@@ -105,7 +124,7 @@ if (isset($_REQUEST['ploopi_op']))
                 $strDirective = $champ('violated-directive', '?');
                 $strBloc = $champ('source-file', '');
                 $intLigne = isset($arrRapport['line-number']) && is_scalar($arrRapport['line-number']) ? (int)$arrRapport['line-number'] : 0;
-                // disposition « enforce » : la politique appliquée a bloqué (§ 3.32), sinon simple mesure
+                // disposition « enforce » : la politique appliquée a bloqué, sinon simple mesure
                 $strPolitique = $champ('disposition', 'report') == 'enforce' ? 'CSP bloquante' : 'CSP Report-Only';
                 $strMessage = "{$strPolitique} : {$strDirective} sur {$strDocument}".($strBloc !== '' ? " ({$strBloc} ligne {$intLigne})" : '');
                 ploopi\error::syslog(LOG_INFO, $strMessage);

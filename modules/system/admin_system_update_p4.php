@@ -62,13 +62,16 @@ if ($op == 'system_update_execute')
     {
         if (is_readable("{$strInstallPath}{$strFile}"))
         {
-            try { ploopi\schema::upgrade("{$strInstallPath}{$strFile}", $strVersion); }
+            try { $arrUpgrade = ploopi\schema::upgrade("{$strInstallPath}{$strFile}", $strVersion); }
             catch (\Throwable $objError)
             {
                 echo ui::callout('danger', ui::e($objError->getMessage()));
                 return;
             }
-            $arrReport[] = array('operation' => $strFile, 'detail' => str_replace('<VERSION>', $strVersion, _SYSTEM_SYSUPD_APPLIED), 'res' => true);
+            $strDetail = str_replace('<VERSION>', $strVersion, _SYSTEM_SYSUPD_APPLIED);
+            if (!empty($arrUpgrade['sansobjet'])) $strDetail .= ' '.str_replace('<NB>', $arrUpgrade['sansobjet'], _SYSTEM_SYSUPD_SKIPPED);
+            if (!empty($arrUpgrade['dejaapplique'])) $strDetail .= ' '.str_replace('<NB>', count($arrUpgrade['dejaapplique']), _SYSTEM_SYSUPD_ALREADY).implode(' ; ', array_map(function ($q) { return mb_strimwidth($q, 0, 120, '…'); }, $arrUpgrade['dejaapplique']));
+            $arrReport[] = array('operation' => $strFile, 'detail' => $strDetail, 'res' => true);
         }
         else
         {

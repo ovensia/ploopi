@@ -77,13 +77,15 @@ switch($op)
                 ?>
                 <div style="padding:4px;">Import du fichier <b><?php echo ploopi\str::htmlentities($strSqlFile); ?></b></div>
                 <?php
-                try { ploopi\schema::upgrade("{$strSysInstallPath}{$strSqlFile}", $strVersion); }
+                try { $arrUpgrade = ploopi\schema::upgrade("{$strSysInstallPath}{$strSqlFile}", $strVersion); }
                 catch (\Throwable $objError)
                 {
                     echo '<p>'.ploopi\str::htmlentities($objError->getMessage()).'</p>';
                     echo ploopi\skin::get()->close_simplebloc();
                     return;
                 }
+                if (!empty($arrUpgrade['sansobjet'])) echo '<div style="padding:0 4px 4px 16px;">'.ploopi\str::htmlentities(str_replace('<NB>', $arrUpgrade['sansobjet'], _SYSTEM_SYSUPD_SKIPPED)).'</div>';
+                if (!empty($arrUpgrade['dejaapplique'])) echo '<div style="padding:0 4px 4px 16px;">'.ploopi\str::htmlentities(str_replace('<NB>', count($arrUpgrade['dejaapplique']), _SYSTEM_SYSUPD_ALREADY).implode(' ; ', $arrUpgrade['dejaapplique'])).'</div>';
             }
             else
             {

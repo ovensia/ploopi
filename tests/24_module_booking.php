@@ -61,8 +61,8 @@ function bk_nettoyer()
     $strUsers = "SELECT id FROM ploopi_user WHERE login = '".BK_LOGIN."'";
     $arrRequetes = array(
         "DELETE FROM ploopi_workspace_user_role WHERE id_user IN ({$strUsers})",
-        "DELETE FROM ploopi_role_action WHERE id_role IN (SELECT id FROM ploopi_role WHERE label = 'bk_role_ask')",
-        "DELETE FROM ploopi_role WHERE label = 'bk_role_ask'",
+        "DELETE FROM ploopi_role_action WHERE id_role IN (SELECT id FROM ploopi_role WHERE label IN ('bk_role_ask', 'bk_role_admin'))",
+        "DELETE FROM ploopi_role WHERE label IN ('bk_role_ask', 'bk_role_admin')",
         "DELETE FROM ploopi_workspace_user WHERE id_user IN ({$strUsers})",
         "DELETE FROM ploopi_user WHERE login = '".BK_LOGIN."'",
         "DROP TABLE IF EXISTS ploopi_mod_booking_event, ploopi_mod_booking_event_detail, ploopi_mod_booking_resource,
@@ -361,6 +361,47 @@ db()->query('DELETE FROM ploopi_mod_booking_resource WHERE id = 74020');
 db()->query('DELETE FROM ploopi_mod_booking_resourcetype WHERE id = 74010');
 db()->query('DELETE FROM ploopi_module_workspace WHERE id_module = '.(int)$intModuleEtranger);
 db()->query('DELETE FROM ploopi_module WHERE id = '.(int)$intModuleEtranger);
+
+T::section('Écran d\'administration : droits exigés');
+/**
+ * Types, ressources et sous-ressources : l'écran exige les actions d'administration.
+ */
+bk_reinitialiser();
+db()->query("DELETE FROM ploopi_workspace_user_role WHERE id_user = {$intSansDroit}");
+
+/**
+ * Écran d'administration demandé par une session, éventuellement sur un onglet.
+ *
+ * @param string $strEnv environnement de la session (bk_connecter)
+ * @param string $strOnglet onglet demandé, '' pour celui par défaut
+ * @return string page reçue
+ */
+$funcAdmin = function($strEnv, $strOnglet = '') {
+    $arrEnv = explode('/', $strEnv);
+    $arrEnv[3] = 'admin';
+    $arrRep = H::req('/admin.php?ploopi_env='.urlencode(implode('/', $arrEnv)));
+    if ($strOnglet !== '') $arrRep = H::req('/admin.php?booking_tab='.$strOnglet.'&ploopi_env='.urlencode(H::env()));
+    $arrSuite = $arrRep['code'] == 302 ? H::req('/admin.php') : $arrRep;
+    return $arrRep['body'].$arrSuite['body'];
+};
+
+$strPage = $funcAdmin(bk_session('admin'));
+T::vrai('témoin : l\'administrateur voit les trois onglets', strpos($strPage, 'Types de ressources') !== false && strpos($strPage, 'Sous-Ressources') !== false);
+T::contient('témoin : et les types de ressources', 'TYPETEMOIN', $strPage);
+
+$strPage = $funcAdmin(bk_session('sans'));
+T::contientpas('sans droit : pas d\'écran d\'administration', 'Types de ressources', $strPage);
+T::contientpas('sans droit : aucun type de ressource', 'TYPETEMOIN', $strPage);
+T::contientpas('sans droit : aucune ressource', 'RESSOURCETEMOIN', $strPage);
+
+db()->query("INSERT INTO ploopi_role (id_module, id_workspace, label, description) VALUES ({$intModule}, 2, 'bk_role_admin', '')");
+$intRoleAdmin = db()->insert_id;
+db()->query("INSERT INTO ploopi_role_action (id_role, id_action, id_module_type) VALUES ({$intRoleAdmin}, 11, {$intType})");
+db()->query("INSERT INTO ploopi_workspace_user_role (id_user, id_workspace, id_role) VALUES ({$intSansDroit}, 2, {$intRoleAdmin})");
+$strPage = $funcAdmin(bk_session('sans'), 'resourcetype');
+T::contient('droit sur les ressources : l\'onglet des ressources', 'RESSOURCETEMOIN', $strPage);
+T::contientpas('mais pas celui des types, même demandé', 'Types de ressources', $strPage);
+db()->query("DELETE FROM ploopi_workspace_user_role WHERE id_user = {$intSansDroit}");
 
 T::section('Taille du planning des réservations');
 /**

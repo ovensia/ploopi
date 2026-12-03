@@ -42,7 +42,7 @@ class index_stem_element extends data_object
      * @return index_stem_element
      */
 
-    public function index_stem_element()
+    public function __construct()
     {
         parent::__construct('ploopi_index_stem_element', 'id_stem', 'id_element');
         $this->setdb(search_index::getdb());

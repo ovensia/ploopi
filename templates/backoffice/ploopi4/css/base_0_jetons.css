@@ -54,19 +54,16 @@
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-/* Logotype : Nunito ExtraBold réduite aux seules lettres du nom (« ploopiP ») */
-@font-face {
-    font-family: 'Ploopi Logo';
-    font-style: normal;
-    font-weight: 800;
-    font-display: block;
-    src: url('../fonts/Nunito-ploopi.woff2') format('woff2');
-}
-
 /* Thème clair (défaut) ; .p4-clair le rétablit dans un sous-arbre */
 :root,
 .p4-clair {
     color-scheme: light;
+
+    /* Logotype (img/logo-*.svg) : --logo, version du fond courant, suit le thème ;
+       un fond foncé dans les deux thèmes (barre de ploopi4) prend --logo-sombre */
+    --logo-sombre: url('../img/logo-sombre.svg');
+    --logo-theme: url('../img/logo-clair.svg');
+    --logo: var(--logo-theme);
 
     /* Marque : sarcelle Ploopi, ambre pour les repères */
     --brand-950: #10272c;
@@ -225,6 +222,7 @@
     --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
     --backdrop: rgba(0, 0, 0, .55);
     --p3-primary-dark: var(--primary-text);   /* titres des écrans historiques */
+    --logo-theme: var(--logo-sombre);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -257,5 +255,6 @@
         --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
         --backdrop: rgba(0, 0, 0, .55);
         --p3-primary-dark: var(--primary-text);
+        --logo-theme: var(--logo-sombre);
     }
 }

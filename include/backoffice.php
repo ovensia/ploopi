@@ -44,8 +44,6 @@ include_once './lib/template/template.php';
 
 $template_filename = 'index.tpl';
 
-if (!empty($_GET['ploopi_tpl']) && file_exists("{$_SESSION['ploopi']['template_path']}/{$_GET['ploopi_tpl']}.tpl")) $template_filename = "{$_GET['ploopi_tpl']}.tpl";
-
 if (!file_exists("{$_SESSION['ploopi']['template_path']}/{$template_filename}") || ! is_readable("{$_SESSION['ploopi']['template_path']}/{$template_filename}")) {
 
     // Repli sur le gabarit par défaut de la configuration
@@ -444,7 +442,7 @@ self::$template_body->assign_vars(array(
 ));
 
 /**
- * CSP stricte (§ 3.32) sous ploopi4 : page de connexion, écrans du module system
+ * CSP stricte sous ploopi4 : page de connexion, écrans du module system
  * (construits sans script en ligne : ploopi\system\ui, p4.js) et écrans des modules qui
  * se déclarent prêts par la constante _<MODULE>_CSP de leur include/global.php (aucun
  * gestionnaire en ligne, ni dans leurs pages ni dans les fragments qu'elles chargent).
