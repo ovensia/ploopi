@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 540" width="780" height="540" role="img" aria-label="Diagramme de séquence du flux Authorization Code avec PKCE">
+  <style>
+    .lane rect   { fill: #F3F5F8; stroke: #D2D9E1; }
+    .lname text  { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 700; fill: #101A26; text-anchor: middle; }
+    .life line   { stroke: #D2D9E1; stroke-width: 1; stroke-dasharray: 3 4; }
+    .arrow line  { stroke: #7C8894; stroke-width: 1.3; fill: none; }
+    marker path  { fill: #7C8894; }
+    .msg text    { font-family: "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace; font-size: 11px; fill: #101A26; }
+    .note text   { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #7C8894; font-style: italic; }
+    .stepno text { font-family: "DejaVu Sans Mono", Consolas, "Liberation Mono", monospace; font-size: 10px; fill: #1D4E89; font-weight: 700; }
+    .selfbox     { fill: #E6EDF6; stroke: #1D4E89; stroke-width: 1; }
+  </style>
+  <rect width="780" height="540" fill="#FFFFFF"/>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z"></path>
+    </marker>
+  </defs>
+
+  <g class="lane">
+    <rect x="30" y="10" width="150" height="30"></rect>
+    <rect x="300" y="10" width="170" height="30"></rect>
+    <rect x="590" y="10" width="160" height="30"></rect>
+  </g>
+  <g class="lname">
+    <text x="105" y="30">Navigateur</text>
+    <text x="385" y="30">Ploopi &#183; RP</text>
+    <text x="670" y="30">Portail SSO &#183; OP</text>
+  </g>
+
+  <g class="life">
+    <line x1="105" y1="42" x2="105" y2="528"></line>
+    <line x1="385" y1="42" x2="385" y2="528"></line>
+    <line x1="670" y1="42" x2="670" y2="528"></line>
+  </g>
+
+  <g class="arrow">
+    <line x1="105" y1="80" x2="381" y2="80" marker-end="url(#ar)"></line>
+    <line x1="385" y1="148" x2="109" y2="148" marker-end="url(#ar)"></line>
+    <line x1="105" y1="188" x2="666" y2="188" marker-end="url(#ar)"></line>
+    <line x1="670" y1="246" x2="109" y2="246" marker-end="url(#ar)"></line>
+    <line x1="105" y1="286" x2="381" y2="286" marker-end="url(#ar)"></line>
+    <line x1="385" y1="338" x2="666" y2="338" marker-end="url(#ar)"></line>
+    <line x1="670" y1="366" x2="389" y2="366" marker-end="url(#ar)"></line>
+    <line x1="385" y1="418" x2="666" y2="418" marker-end="url(#ar)"></line>
+    <line x1="670" y1="446" x2="389" y2="446" marker-end="url(#ar)"></line>
+    <line x1="385" y1="522" x2="109" y2="522" marker-end="url(#ar)"></line>
+  </g>
+
+  <rect class="selfbox" x="326" y="454" width="296" height="40" rx="2"></rect>
+
+  <g class="stepno">
+    <text x="30" y="72">1</text><text x="30" y="140">2</text><text x="30" y="180">3</text>
+    <text x="30" y="238">4</text><text x="30" y="278">5</text><text x="300" y="330">6</text>
+    <text x="300" y="410">7</text><text x="300" y="474">8</text><text x="30" y="514">9</text>
+  </g>
+
+  <g class="msg">
+    <text x="112" y="72">GET /admin.php</text>
+    <text x="112" y="140">302 &#8594; /oauth2/authorize</text>
+    <text x="112" y="180">GET /authorize (client_id, code_challenge, state, nonce)</text>
+    <text x="112" y="238">302 &#8594; redirect_uri (code, state)</text>
+    <text x="112" y="278">GET callback ?code=&#8230;&amp;state=&#8230;</text>
+    <text x="392" y="330">POST /token &#8212; code + code_verifier</text>
+    <text x="392" y="358">&#8592; id_token, access_token</text>
+    <text x="392" y="410">GET /userinfo &#8212; Bearer access_token</text>
+    <text x="392" y="438">&#8592; SSO_UID, SSO_RATTACHEMENT</text>
+    <text x="338" y="470">appariement sso_uid &#183; session::reset()</text>
+    <text x="338" y="486">journalisation LOGIN_OK</text>
+    <text x="112" y="514">302 &#8594; page demand&#233;e</text>
+  </g>
+
+  <g class="note">
+    <text x="392" y="98">pas de session &#183; state + nonce + PKCE mis en session</text>
+    <text x="430" y="206">authentification carte agent (loa-5)</text>
+    <text x="430" y="220">ou identifiant + mot de passe (loa-2)</text>
+    <text x="392" y="304">v&#233;rification du state</text>
+    <text x="392" y="384">v&#233;rification signature JWKS &#183; iss &#183; aud &#183; exp &#183; nonce</text>
+  </g>
+
+</svg>
