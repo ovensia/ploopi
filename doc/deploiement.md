@@ -46,10 +46,19 @@ sudo systemctl restart apache2
 ## 3. Base de données
 
 ```sh
-sudo mariadb -e "CREATE DATABASE ploopi CHARACTER SET utf8mb4;
-                 CREATE USER 'ploopi'@'localhost' IDENTIFIED BY 'un-vrai-mot-de-passe';
+sudo mariadb -e "CREATE USER 'ploopi'@'localhost' IDENTIFIED BY 'un-vrai-mot-de-passe';
                  GRANT ALL PRIVILEGES ON ploopi.* TO 'ploopi'@'localhost';"
 ```
+
+L'assistant d'installation supprime puis recrée la base (`utf8mb3`, collation
+`utf8mb3_general_ci`) : inutile de la créer avant. Ploopi est en `utf8mb3` : tables
+déclarées `utf8`, connexion en `utf8`. Ne pas convertir en `utf8mb4` la base d'un site
+existant ou migré.
+
+Le mode SQL par défaut de MariaDB (strict) convient au socle et aux modules livrés :
+plus besoin de `sql-mode = NO_ENGINE_SUBSTITUTION`. Sur un site migré qui porte des
+modules spécifiques, le garder tant qu'ils n'ont pas été éprouvés en mode strict
+(une chaîne vide dans une colonne entière y fait échouer l'écriture).
 
 ## 4. Code et dépendances
 
