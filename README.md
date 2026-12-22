@@ -19,7 +19,7 @@ dans des en-têtes.
 
 Site historique : http://www.ploopi.org/
 
-> **Version de développement.**
+> **Version stable 2.3.**
 
 ## Essayer en cinq minutes (Docker)
 
