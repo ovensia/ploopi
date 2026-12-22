@@ -42,6 +42,7 @@ Guide pas à pas : [`docker/LISEZMOI.md`](docker/LISEZMOI.md).
 | [Événements RabbitMQ](doc/events.md) | outbox transactionnelle, workers, suivi système et extension aux modules métiers |
 | [Authentification SSO](doc/sso/README.md) | modes OpenID Connect et reverse proxy, configuration, comptes, journalisation ; [Keycloak de développement](doc/sso/keycloak.md) |
 | [API REST](doc/api.md) | clés d’accès, ressources en lecture, tableau de bord système, OpenAPI et extension par module |
+| [Sécurité](SECURITY.md) | signaler une faille en privé, versions corrigées |
 | [Licence](doc/licence.md) | GPL-2.0-or-later, composants tiers, contributions |
 | [Référence technique](doc/reference.md) | architecture et API du socle et des modules |
 
