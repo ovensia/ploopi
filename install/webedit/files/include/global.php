@@ -36,6 +36,13 @@
  */
 
 /**
+ * Le module n'écrit en session que par l'API du socle (ploopi\session::set() / del() /
+ * setvar()) : ses écrans et ses opérations s'exécutent sans tenir le verrou de session
+ * (ploopi\session::moduleready, cf. doc/developpement.md)
+ */
+define('_WEBEDIT_SESSION', true);
+
+/**
  * Action : Editer/Modifier un article
  */
 define ('_WEBEDIT_ACTION_ARTICLE_EDIT',         1);
@@ -454,9 +461,12 @@ function webedit_getarticles($moduleid = -1, $booBlocs = false)
 
     $today = ploopi\date::createtimestamp();
 
-    if (!isset($_SESSION['webedit'][$key])) $_SESSION['webedit'][$key] = array('list' => array());
+    // Liste en cache dans la session, reconstruite ici puis réécrite en un bloc (ploopi\session::set)
+    $arrCache = ploopi\session::get(array('webedit', $key));
+    if (!is_array($arrCache)) $arrCache = array('list' => array());
+    if (!isset($arrCache['list']) || !is_array($arrCache['list'])) $arrCache['list'] = array();
     // Reset tree
-    $_SESSION['webedit'][$key]['tree'] = array();
+    $arrCache['tree'] = array();
 
     $arrArticles = array();
 
@@ -491,7 +501,7 @@ function webedit_getarticles($moduleid = -1, $booBlocs = false)
 
     while ($fields = $db->fetchrow($result))
     {
-        if (!isset($_SESSION['webedit'][$key]['list'][$fields['id']]) || $fields['lastupdate_timestp'] != $_SESSION['webedit'][$key]['list'][$fields['id']]['lastupdate_timestp'])
+        if (!isset($arrCache['list'][$fields['id']]) || $fields['lastupdate_timestp'] != $arrCache['list'][$fields['id']]['lastupdate_timestp'])
         {
             // nouvel article ou article modifié
             if (is_null($fields['online_id'])) $fields['new_version'] = 2;
@@ -502,16 +512,18 @@ function webedit_getarticles($moduleid = -1, $booBlocs = false)
             unset($fields['content']);
             unset($fields['online_content']);
 
-            $_SESSION['webedit'][$key]['list'][$fields['id']] = $fields;
+            $arrCache['list'][$fields['id']] = $fields;
             $arrArticles[$fields['id']] = $fields;
         }
-        else $arrArticles[$fields['id']] = $_SESSION['webedit'][$key]['list'][$fields['id']];
+        else $arrArticles[$fields['id']] = $arrCache['list'][$fields['id']];
 
-        $_SESSION['webedit'][$key]['list'] = $arrArticles;
-        $_SESSION['webedit'][$key]['tree'][$fields['id_heading']][] = $fields['id'];
+        $arrCache['list'] = $arrArticles;
+        $arrCache['tree'][$fields['id_heading']][] = $fields['id'];
     }
 
-    return $_SESSION['webedit'][$key];
+    ploopi\session::set(array('webedit', $key), $arrCache);
+
+    return $arrCache;
 }
 
 /**
@@ -768,7 +780,10 @@ function webedit_template_assign_headings(&$arrHeadings, &$arrArticles, &$arrSha
                     ));
 
 
-                if (isset($arrArticles[$arrHeading['id']]))
+                // « Toujours visible » montre l'existence d'une rubrique privée, pas ses articles (même règle que sa page)
+                $booLisible = !$arrHeading['private'] || isset($arrShares[$arrHeading['herited_private']]) || isset($_SESSION['webedit']['allowedheading'][$_SESSION['ploopi']['moduleid']][$arrHeading['herited_private']]);
+
+                if ($booLisible && isset($arrArticles[$arrHeading['id']]))
                 {
                     foreach($arrArticles[$arrHeading['id']] as $row)
                     {
@@ -973,8 +988,8 @@ function webedit_record_isenabled($id_object, $id_record, $id_module)
 
 function webedit_replace_links($objArticle, $mode, &$arrHeadings)
 {
-    // Mise en cache
-    $objCache = new ploopi\cache('webedit/article/'._PLOOPI_FRONTOFFICE_REWRITERULE.'/'.$objArticle->fields['id'].'/'.$objArticle->fields['lastupdate_timestp'], 86400);
+    // Mise en cache, par mode : les liens du mode « render » ne sont pas ceux du site
+    $objCache = new ploopi\cache('webedit/article/'._PLOOPI_FRONTOFFICE_REWRITERULE.'/'.($mode == 'render' ? $mode : 'display').'/'.$objArticle->fields['id'].'/'.$objArticle->fields['lastupdate_timestp'], 86400);
 
     if (!$strReplaced = $objCache->get_var())
     {
@@ -1341,10 +1356,10 @@ function webedit_allowheading($heading = null, $id_module = null)
 
   if(is_array($heading))
   {
-    foreach ($heading as $id_heading) $_SESSION['webedit']['allowedheading'][$id_module][$id_heading] = true;
+    foreach ($heading as $id_heading) ploopi\session::set(array('webedit', 'allowedheading', $id_module, $id_heading), true);
   }
   elseif(is_numeric($heading))
-    $_SESSION['webedit']['allowedheading'][$id_module][$heading] = true;
+    ploopi\session::set(array('webedit', 'allowedheading', $id_module, $heading), true);
 }
 
 /**
@@ -1363,11 +1378,208 @@ function webedit_disallowheading($heading = null, $id_module = null)
   {
     foreach ($heading as $id_heading)
     {
-      if(isset($_SESSION['webedit']['allowedheading'][$id_module][$id_heading])) unset($_SESSION['webedit']['allowedheading'][$id_module][$id_heading]);
+      ploopi\session::del(array('webedit', 'allowedheading', $id_module, $id_heading));
     }
   }
   elseif(is_numeric($heading))
-      if(isset($_SESSION['webedit']['allowedheading'][$id_module][$heading])) unset($_SESSION['webedit']['allowedheading'][$id_module][$heading]);
+      ploopi\session::del(array('webedit', 'allowedheading', $id_module, $heading));
+}
+
+/**
+ * Ouvre une rubrique de l'instance courante.
+ *
+ * Un identifiant venu de la requête peut désigner la rubrique d'un autre site de la même
+ * installation : elle est alors traitée comme inconnue.
+ *
+ * @param mixed $mixHeading identifiant de la rubrique
+ * @return webedit_heading|boolean la rubrique, false si elle est inconnue de l'instance
+ */
+function webedit_openheading($mixHeading)
+{
+    include_once './modules/webedit/class_heading.php';
+
+    if (empty($mixHeading) || !is_numeric($mixHeading)) return false;
+
+    $objHeading = new webedit_heading();
+
+    return ($objHeading->open($mixHeading) && $objHeading->fields['id_module'] == $_SESSION['ploopi']['moduleid']) ? $objHeading : false;
+}
+
+/**
+ * Ouvre un article (ou un bloc) de l'instance courante.
+ *
+ * @param string $strType 'draft' pour le brouillon, '' pour l'article en ligne
+ * @param mixed $mixArticle identifiant de l'article
+ * @return webedit_article|boolean l'article, false s'il est inconnu de l'instance
+ */
+function webedit_openarticle($strType, $mixArticle)
+{
+    include_once './modules/webedit/class_article.php';
+
+    if (empty($mixArticle) || !is_numeric($mixArticle)) return false;
+
+    $objArticle = new webedit_article($strType);
+
+    return ($objArticle->open($mixArticle) && $objArticle->fields['id_module'] == $_SESSION['ploopi']['moduleid']) ? $objArticle : false;
+}
+
+/**
+ * Contrôle si l'utilisateur connecté peut écrire dans une rubrique de l'instance courante.
+ *
+ * Le droit porte toujours sur la rubrique réelle de l'article (ou sur sa destination),
+ * jamais sur celle que la requête ou la session désigne.
+ *
+ * @param mixed $mixHeading identifiant de la rubrique, 0 ou 'b' pour les blocs
+ * @param boolean $booValidator true si le rôle de validateur suffit
+ * @return boolean true/false
+ */
+function webedit_isarticleallowed($mixHeading, $booValidator = true)
+{
+    if ((string) $mixHeading === '0') $mixHeading = 'b';
+    if ((string) $mixHeading !== 'b' && !webedit_openheading($mixHeading)) return false;
+
+    return ploopi\acl::isactionallowed(_WEBEDIT_ACTION_ARTICLE_EDIT) || webedit_isEditor($mixHeading) || ($booValidator && webedit_isValidator($mixHeading));
+}
+
+/**
+ * Reprend dans un objet les seuls champs que son formulaire propose.
+ *
+ * @param ploopi\data_object $objData objet à mettre à jour
+ * @param string $strPrefix préfixe des champs du formulaire
+ * @param array $arrFields colonnes admises
+ */
+function webedit_setvalues($objData, $strPrefix, $arrFields)
+{
+    foreach ($arrFields as $strField)
+    {
+        if (isset($_POST[$strPrefix.$strField]) && is_scalar($_POST[$strPrefix.$strField])) $objData->fields[$strField] = $_POST[$strPrefix.$strField];
+    }
+}
+
+/**
+ * Enregistre les accréditations sélectionnées à l'écran d'une rubrique : validateurs et
+ * rédacteurs, chacun selon l'action qui en ouvre le bloc. Sans elle, les accréditations en
+ * place sont gardées (ploopi\validation::add remplace celles de la rubrique).
+ *
+ * @param mixed $mixHeading identifiant de la rubrique, 'b' pour les blocs
+ */
+function webedit_saveaccreditations($mixHeading)
+{
+    if (!ploopi\acl::isactionallowed(_WEBEDIT_ACTION_CATEGORY_EDIT)) return;
+
+    if (ploopi\acl::isactionallowed(_WEBEDIT_ACTION_WORKFLOW_MANAGE)) ploopi\validation::add(_WEBEDIT_OBJECT_HEADING, $mixHeading);
+    if (ploopi\acl::isactionallowed(_WEBEDIT_ACTION_HEADING_BACK_EDITOR_MANAGE)) ploopi\validation::add(_WEBEDIT_OBJECT_HEADING_BACK_EDITOR, $mixHeading);
+}
+
+/**
+ * Rubriques dont les abonnés sont prévenus d'une publication : la rubrique de l'article,
+ * ses parents et le site entier (0). Pour une rubrique privée, seulement celles que
+ * couvre la même restriction d'accès : le titre de l'article n'est pas envoyé au-delà.
+ *
+ * @param int $intHeadingId rubrique de l'article
+ * @return array identifiants (jamais vide)
+ */
+function webedit_subscription_headings($intHeadingId)
+{
+    $arrHeadings = webedit_getheadings();
+    if (!isset($arrHeadings['list'][$intHeadingId])) return array(-1);
+
+    $arrHeading = $arrHeadings['list'][$intHeadingId];
+    $arrList = array_map('intval', explode(';', "{$arrHeading['parents']};{$intHeadingId}"));
+
+    if (empty($arrHeading['private'])) return $arrList;
+
+    return array_values(array_filter($arrList, function($intId) use ($arrHeadings, $arrHeading) {
+        return !empty($arrHeadings['list'][$intId]['private']) && $arrHeadings['list'][$intId]['herited_private'] == $arrHeading['herited_private'];
+    }));
+}
+
+/**
+ * Contrôle si une rubrique est ouverte au visiteur ou à l'utilisateur courant : publique,
+ * partagée avec lui, ou ouverte à sa session par un autre module (webedit_allowheading).
+ *
+ * @param array $arrHeading rubrique, telle que la rend webedit_getheadings()
+ * @param array $arrShares partages, tels que les rend webedit_getshare()
+ * @param int $intModuleId instance (instance courante par défaut)
+ * @return boolean true/false
+ */
+function webedit_isheadingopen($arrHeading, $arrShares, $intModuleId = null)
+{
+    if (empty($arrHeading['private'])) return true;
+
+    if (is_null($intModuleId)) $intModuleId = $_SESSION['ploopi']['moduleid'];
+
+    return isset($arrShares[$arrHeading['herited_private']]) || isset($_SESSION['webedit']['allowedheading'][$intModuleId][$arrHeading['herited_private']]);
+}
+
+/**
+ * Limite les courriels envoyés à l'adresse saisie dans le formulaire d'abonnement, que
+ * n'importe quel visiteur peut remplir : une même demande toutes les cinq minutes, et cinq
+ * demandes différentes au plus dans ce délai. La demande admise est comptée.
+ *
+ * @param string $strEmail adresse saisie
+ * @param string $strDemande demande : 'c<rubrique>' (confirmation), 'u' (désabonnement)
+ * @return boolean true si la demande est à ignorer
+ */
+function webedit_subscription_throttled($strEmail, $strDemande)
+{
+    $db = ploopi\db::get();
+
+    $strAdresse = 'webedit_subscribe:'.(int) $_SESSION['ploopi']['moduleid'].':'.sha1(mb_strtolower($strEmail)).':';
+
+    // Les demandes échues, de toutes les adresses, sont oubliées : la table ne grossit pas
+    $db->query("DELETE FROM ploopi_confirmation_code WHERE action LIKE 'webedit\\_subscribe:%' AND timestp < ".ploopi\date::unixtimestamp2timestamp(time() - 300));
+
+    $db->query("SELECT action FROM ploopi_confirmation_code WHERE action LIKE '".$db->addslashes(addcslashes($strAdresse, '_%'))."%'");
+    $arrDemandes = $db->getarray(null, true);
+
+    if (sizeof($arrDemandes) >= 5 || in_array($strAdresse.$strDemande, $arrDemandes)) return true;
+
+    $objCode = new ploopi\confirmation_code();
+    $objCode->fields['action'] = $strAdresse.$strDemande;
+    $objCode->save();
+
+    return false;
+}
+
+/**
+ * Réduit l'arbre d'une instance à ce que le site montre à l'utilisateur courant : ni les
+ * rubriques privées qui ne lui sont pas ouvertes, ni les brouillons. Un article publié y
+ * figure sous le titre et dans la rubrique de sa version en ligne.
+ *
+ * @param array $arrHeadings rubriques, telles que les rend webedit_getheadings()
+ * @param array $arrArticles articles, tels que les rend webedit_getarticles()
+ * @param int $intModuleId instance
+ * @return array rubriques et articles réduits
+ */
+function webedit_publictree($arrHeadings, $arrArticles, $intModuleId)
+{
+    $arrShares = webedit_getshare(null, $intModuleId);
+
+    foreach ($arrHeadings['list'] as $intId => $arrHeading)
+    {
+        // Le libellé d'une rubrique privée « toujours visible » figure dans les menus du site
+        if (!webedit_isheadingopen($arrHeading, $arrShares, $intModuleId) && empty($arrHeading['private_visible'])) unset($arrHeadings['list'][$intId]);
+    }
+
+    $arrOnline = array();
+    $today = ploopi\date::createtimestamp();
+    $rs = ploopi\db::get()->query("
+        SELECT  id, title, metatitle, metadescription, id_heading
+        FROM    ploopi_mod_webedit_article
+        WHERE   id_module = ".(int) $intModuleId."
+        AND     (timestp_published <= {$today} OR timestp_published = 0)
+        AND     (timestp_unpublished >= {$today} OR timestp_unpublished = 0)
+    ");
+    while ($row = ploopi\db::get()->fetchrow($rs)) $arrOnline[$row['id']] = $row;
+
+    foreach ($arrArticles['list'] as $intId => $arrArticle)
+    {
+        if (!isset($arrOnline[$intId]) || !isset($arrHeadings['list'][$arrOnline[$intId]['id_heading']]) || !webedit_isheadingopen($arrHeadings['list'][$arrOnline[$intId]['id_heading']], $arrShares, $intModuleId)) unset($arrArticles['list'][$intId]);
+        else $arrArticles['list'][$intId] = array('status' => 'edit', 'new_version' => 0, 'date_ok' => true) + $arrOnline[$intId] + $arrArticle;
+    }
+
+    return array($arrHeadings, $arrArticles);
 }
 
 /**
@@ -1386,6 +1598,9 @@ function webedit_isEditor($heading, $user = null, $type = 'user', $id_module = n
 
     if (is_null($user)) $user = $_SESSION['ploopi']['userid'];
 
+    // Visiteur : aucun rôle (son identifiant est vide)
+    if (empty($user)) return false;
+
     $type = strtolower($type);
     $type = ($type == 'user' &&  $type == 'group') ? $type : 'user';
 
@@ -1397,7 +1612,7 @@ function webedit_isEditor($heading, $user = null, $type = 'user', $id_module = n
     if ($heading != 'b')
     {
         $objHeading = new webedit_heading();
-        if(!$objHeading->open($heading)) return false;
+        if(!$objHeading->open($heading) || $objHeading->fields['id_module'] != $id_module) return false;
         $arrHeading = explode(';',$objHeading->fields['parents']);
     }
     $arrHeading[] = $heading;
@@ -1436,6 +1651,9 @@ function webedit_isValidator($heading, $user = null, $type = 'user', $id_module 
 
     if (is_null($user)) $user = $_SESSION['ploopi']['userid'];
 
+    // Visiteur : aucun rôle (son identifiant est vide)
+    if (empty($user)) return false;
+
     $type = strtolower($type);
     $type = ($type == 'user' &&  $type == 'group') ? $type : 'user';
 
@@ -1445,7 +1663,7 @@ function webedit_isValidator($heading, $user = null, $type = 'user', $id_module 
     include_once './modules/webedit/class_heading.php';
 
     $objHeading = new webedit_heading();
-    if(!$objHeading->open($heading)) return false;
+    if(!$objHeading->open($heading) || $objHeading->fields['id_module'] != $id_module) return false;
     $arrHeading = explode(';',$objHeading->fields['parents']);
     $arrHeading[] = $heading;
 

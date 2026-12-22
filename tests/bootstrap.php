@@ -363,7 +363,7 @@ class H
     public static function env()
     {
         $arrReponse = self::req('/admin.php');
-        preg_match("/_PLOOPI_ENV *= *'([^']*)'/", $arrReponse['body'], $arrMatches);
+        preg_match('/_PLOOPI_ENV *= *"([^"]*)"/', $arrReponse['body'], $arrMatches);
 
         return isset($arrMatches[1]) ? $arrMatches[1] : '';
     }
@@ -551,7 +551,6 @@ function definir_config_tests()
         '_PLOOPI_HASH_ALGO_PREVIOUS'          => '',
         '_PLOOPI_SECRETKEY'                   => 'cle_secrete_de_test_ploopi',
         '_PLOOPI_TOKEN'                       => true,
-        '_PLOOPI_TOKENMAX'                    => 200,
         '_PLOOPI_FRONTOFFICE'                 => true,
         '_PLOOPI_FRONTOFFICE_REWRITERULE'     => true,
         '_PLOOPI_DEFAULT_TEMPLATE'            => 'ploopi4',
@@ -576,7 +575,6 @@ function definir_config_tests()
 
     foreach($arrDefauts as $strNom => $mixValeur) if (!defined($strNom)) define($strNom, $mixValeur);
 
-    if (!defined('_PLOOPI_TOKENTIME')) define('_PLOOPI_TOKENTIME', _PLOOPI_SESSIONTIME);
 
     return true;
 }

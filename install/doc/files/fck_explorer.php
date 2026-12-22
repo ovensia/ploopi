@@ -44,12 +44,16 @@ if (empty($arrModules)) ploopi\system::kill('<div class="error">Module DOC absen
  */
 ploopi\module::init('doc');
 
-ploopi\db::get()->query("
+// Résultat nommé : le contrôle de visibilité de la boucle lance ses propres requêtes
+$rs = ploopi\db::get()->query("
     SELECT  m.label,
             fold.id,
             fold.name,
             fold.id_module,
+            fold.id_workspace,
+            fold.id_user,
             fold.parents,
+            fold.published,
             fold.foldertype,
             fold.id_folder
 
@@ -65,8 +69,11 @@ ploopi\db::get()->query("
 ");
 
 $arrFolders = array();
-while ($fields = ploopi\db::get()->fetchrow())
+while ($fields = ploopi\db::get()->fetchrow($rs))
 {
+    // Dossier publié d'un espace visible, comme le lien public de ses documents
+    if (!doc_ispublicfolder($fields)) continue;
+
     $arrFolders[$fields['label']]['list'][$fields['id']] = $fields;
     $arrFolders[$fields['label']]['tree'][$fields['id_folder']][] = $fields['id'];
 }

@@ -35,15 +35,24 @@
 
 include_once './modules/dbreport/classes/class_dbreport_query.php';
 
-$objDbrQuery = new dbreport_query();
-
-if (isset($_REQUEST['dbreport_format']) && isset($_REQUEST['dbreport_query_id']) && is_numeric($_REQUEST['dbreport_query_id']) && $objDbrQuery->open($_REQUEST['dbreport_query_id']))
+// Requête ouverte et contrôlée par op.php : l'identifiant n'est pas relu ici
+if (isset($_REQUEST['dbreport_format']) && is_string($_REQUEST['dbreport_format']) && isset($objDbreportQuery) && !is_null($objDbreportQuery))
 {
+    $objDbrQuery = $objDbreportQuery;
     $intCacheLifetime = ploopi\param::get('dbreport_cache_lifetime');
+
+    // Formats de dbreport_query::export() ; les liens de la liste les donnent en majuscules
+    $strFormat = strtolower($_REQUEST['dbreport_format']);
+    if (!in_array($strFormat, array('sql', 'html', 'xls', 'xlsx', 'ods', 'odt', 'pdf', 'csv', 'json', 'json_opt', 'xml', 'ser', 'txt'), true)) ploopi\system::kill('Format inconnu');
 
     if (!$objDbrQuery->generate($_REQUEST)) ploopi\system::kill();
 
-    $strFileName = 'dbreport.'.strtolower($_REQUEST['dbreport_format']);
+    // Traitement spécial CSV
+    // PAS DE MISE EN CACHE
+    // Spécial gros fichiers
+    if ($strFormat == 'csv' && empty($objDbrQuery->fields['transformation'])) $objDbrQuery->export_raw_csv();
+
+    $strFileName = "dbreport.{$strFormat}";
 
     // Instanciation du cache fichier (id unique en fonction de la requête)
     $objCache = new ploopi\cache($objDbrQuery->getcacheid()."/{$strFileName}", $intCacheLifetime);
@@ -51,26 +60,16 @@ if (isset($_REQUEST['dbreport_format']) && isset($_REQUEST['dbreport_query_id'])
     // Cache existe ?
     if (!$objCache->start())
     {
-        if ($_REQUEST['dbreport_format'] == 'sql')
-        {
-            echo $objDbrQuery->getquery();
-        }
-        elseif ($_REQUEST['dbreport_format'] == 'csv' && empty($objDbrQuery->fields['transformation']))
-        {
-            // Traitement spécial CSV
-            // PAS DE MISE EN CACHE
-            // Spécial gros fichiers
-            $objDbrQuery->export_raw_csv();
-        }
-        else
-        {
-            $objDbrQuery->exec($intCacheLifetime); // Gestion interne d'un cache de données indépendant du cache sur le fichier
-            $objDbrQuery->export($_REQUEST['dbreport_format']);
-        }
+        // Gestion interne d'un cache de données indépendant du cache sur le fichier
+        if ($strFormat != 'sql') $objDbrQuery->exec($intCacheLifetime);
+        $objDbrQuery->export($strFormat, null, false);
 
         // Mise en cache du fichier
         $objCache->end();
     }
+
+    // En-têtes hors du cache
+    dbreport_query::setheaders($strFormat, $strFileName);
 }
 ploopi\system::kill();
 ?>

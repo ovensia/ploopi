@@ -779,7 +779,7 @@ class calendar
                         $intLeft = 0;
                         foreach($this->arrChannels as $strChannelId => $objChannel)
                         {
-                            $strBgColor = is_null($objChannel->strColor) ? '' : "background-color:{$objChannel->strColor};";
+                            $strBgColor = self::_cssColor($objChannel->strColor) == '' ? '' : 'background-color:'.self::_cssColor($objChannel->strColor).';';
                             $channel_style = "{$strBgColor}width:{$intChannelWidth}px;height:".($this->arrOptions['intChannelsLabelHeight'] - 1)."px;left:{$intLeft}px;";
                             ?>
 

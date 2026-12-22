@@ -52,7 +52,7 @@ class subscription extends data_object
     public function clean()
     {
         $db = db::get();
-        $db->query("DELETE FROM ploopi_subscription_action WHERE id_subscription = '{$this->fields['id']}'");
+        $db->query("DELETE FROM ploopi_subscription_action WHERE id_subscription = '".$db->addslashes($this->fields['id'])."'");
     }
 
     /**
@@ -67,7 +67,7 @@ class subscription extends data_object
 
         if (!$this->new && !$this->fields['allactions'])
         {
-            $rs = $db->query("SELECT id_action FROM ploopi_subscription_action WHERE id_subscription = '{$this->fields['id']}'");
+            $rs = $db->query("SELECT id_action FROM ploopi_subscription_action WHERE id_subscription = '".$db->addslashes($this->fields['id'])."'");
             $arrActions = $db->getarray($rs, true);
         }
 
@@ -99,14 +99,14 @@ class subscription extends data_object
     {
         $ploopi_subscription_id = md5("{$_SESSION['ploopi']['moduleid']}_{$_SESSION['ploopi']['userid']}_{$id_object}_".addslashes((string) $id_record));
 
-        $_SESSION['subscription'][$ploopi_subscription_id] = array(
+        session::set(array('subscription', $ploopi_subscription_id), array(
             'id_object' => $id_object,
             'id_record' => $id_record,
             'id_module' => $_SESSION['ploopi']['moduleid'],
             'id_user' => $_SESSION['ploopi']['userid'],
             'allowedactions' => $allowedactions,
             'optional_title' => $optional_title
-        );
+        ));
         ?>
         <div id="ploopi_subscription_<?php echo $ploopi_subscription_id; ?>">
         <?php self::display_refresh($ploopi_subscription_id); ?>
@@ -123,6 +123,9 @@ class subscription extends data_object
 
     public static function display_refresh($ploopi_subscription_id, $next = '')
     {
+        // Seul un identifiant produit par display() (empreinte connue de la session) est ressorti dans la page
+        if (!is_string($ploopi_subscription_id) || !isset($_SESSION['subscription'][$ploopi_subscription_id])) return;
+
         $db = db::get();
 
         $objSubscription = new self();
@@ -146,7 +149,7 @@ class subscription extends data_object
         }
 
         $div_id = "subscription_detail_{$ploopi_subscription_id}";
-        if (empty($_SESSION['ploopi']['switchdisplay'][$div_id])) $_SESSION['ploopi']['switchdisplay'][$div_id] = 'none';
+        if (empty($_SESSION['ploopi']['switchdisplay'][$div_id])) session::set(array('ploopi', 'switchdisplay', $div_id), 'none');
 
         ?>
         <div style="overflow:hidden;">
@@ -342,8 +345,7 @@ class subscription extends data_object
 
             foreach($arrUsers as $intUserId)
             {
-                $_SESSION['ploopi']['tickets']['users_selected'] = array();
-                $_SESSION['ploopi']['tickets']['users_selected'][] = $intUserId;
+                session::set(array('ploopi', 'tickets', 'users_selected'), array($intUserId));
 
                 if ($message != '') $message = '<br /><br /><span style="color:#a60000;">'.$message.'</span>';
 

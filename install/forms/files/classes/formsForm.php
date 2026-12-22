@@ -522,6 +522,31 @@ class formsForm extends ploopi\data_object
 
         $objQuery->add_from('`'.$this->getDataTableName().'` rec');
 
+        /**
+         * Suppression : seulement les réponses que l'utilisateur pourrait supprimer une à une
+         * (@see isRecordEditable)
+         */
+        if ($booDelete && !ploopi\acl::isadmin())
+        {
+            switch($this->fields['option_modify'])
+            {
+                case 'user':
+                    $objQuery->add_where('rec.`user_id` = %d', $_SESSION['ploopi']['userid']);
+                break;
+
+                case 'group':
+                    $objQuery->add_where('rec.`workspace_id` = %d', $_SESSION['ploopi']['workspaceid']);
+                break;
+
+                case 'all':
+                break;
+
+                default:
+                    $objQuery->add_where('1 = 0');
+                break;
+            }
+        }
+
         // Requête de suppression : pas besoin de sélectionner les champs
         if (!$booDelete)
         {
@@ -584,8 +609,7 @@ class formsForm extends ploopi\data_object
         {
             if (empty($_SESSION['forms'][$this->fields['id']]['unlockbackup']))
             {
-                if ($this->fields['autobackup'] > 0) $objQuery->add_where('rec.date_validation >= %s', ploopi\date::timestamp_add(ploopi\date::createtimestamp(), 0, 0, 0, 0, -$this->fields['autobackup']));
-                if (!empty($this->fields['autobackup_date'])) $objQuery->add_where('rec.date_validation >= %s', ploopi\date::timestamp_add($this->fields['autobackup_date'], 0, 0, 0, 0, 1, 0));
+                foreach($this->_getBackupLimits() as $strLimit) $objQuery->add_where('rec.date_validation >= %s', $strLimit);
             }
         }
 
@@ -600,9 +624,9 @@ class formsForm extends ploopi\data_object
             foreach($arrObjField as $objField)
             {
                 // Choix de la colonne en fonction de critères multiples
-                // 1. Export + visibilité et droit admin
-                // 2. Affichage + visibilité
-                if (($booExport && $objField->fields['option_exportview'] && ($booIsAdmin || !$objField->fields['option_adminonly'])) || (!$booExport && $objField->fields['option_arrayview']))
+                // 1. Export ou affichage + visibilité
+                // 2. Droit admin (les données brutes ne servent qu'au calcul des graphiques)
+                if ($objField->fields[$booExport ? 'option_exportview' : 'option_arrayview'] && ($booIsAdmin || $booRawData || !$objField->fields['option_adminonly']))
                 {
                     $strAlias = $booFieldNamesAsKey ? $objField->fields['fieldname'] : $objField->fields['id'];
                     // Traitement spécial des données DATE
@@ -626,6 +650,8 @@ class formsForm extends ploopi\data_object
         {
             foreach($arrFieldFilter as $row)
             {
+                $strFieldName = '';
+
                 // On stocke la valeur du filtre dans un tableau (pour traitement générique)
                 switch($row['op'])
                 {
@@ -648,7 +674,8 @@ class formsForm extends ploopi\data_object
 
                 if (is_numeric($strIdField)) // Filtre sur champ dynamique du formulaire
                 {
-                    if (isset($arrObjField[$strIdField]))
+                    // Champ réservé aux administrateurs : ni filtre, ni tri
+                    if (isset($arrObjField[$strIdField]) && ($booIsAdmin || !$arrObjField[$strIdField]->fields['option_adminonly']))
                     {
                         $strFieldName = "rec.`{$arrObjField[$strIdField]->fields['fieldname']}`";
 
@@ -741,8 +768,14 @@ class formsForm extends ploopi\data_object
                         case 'like':
                             $objQuery->add_where("{$strFieldName} like %s", "%{$arrValues[0]}%");
                         break;
+
+                        default:
+                            // Filtre inapplicable : il n'élargit pas une suppression
+                            if ($booDelete) $objQuery->add_where('1 = 0');
+                        break;
                     }
                 }
+                elseif ($booDelete) $objQuery->add_where('1 = 0');
             }
         }
 
@@ -759,7 +792,8 @@ class formsForm extends ploopi\data_object
             {
                 if (is_numeric($strIdField)) // Filtre sur champ dynamique du formulaire
                 {
-                    $strFieldName = "rec.`{$arrObjField[$strIdField]->fields['fieldname']}`";
+                    // Même règle que pour le filtre
+                    $strFieldName = isset($arrObjField[$strIdField]) && ($booIsAdmin || !$arrObjField[$strIdField]->fields['option_adminonly']) ? "rec.`{$arrObjField[$strIdField]->fields['fieldname']}`" : '';
                 }
                 else // Filtre sur champ statique (ip, user, etc...)
                 {
@@ -774,7 +808,7 @@ class formsForm extends ploopi\data_object
                 }
 
 
-                if (in_array($strWay, array('ASC', 'DESC'))) $objQuery->add_orderby("{$strFieldName} {$strWay}");
+                if ($strFieldName != '' && in_array($strWay, array('ASC', 'DESC'))) $objQuery->add_orderby("{$strFieldName} {$strWay}");
             }
 
             /**
@@ -869,7 +903,7 @@ class formsForm extends ploopi\data_object
      */
     public function deleteData()
     {
-        $_SESSION['forms'][$this->fields['id']] = array();
+        ploopi\session::set(array('forms', $this->fields['id']), array());
         ploopi\session::setvar('filter', null);
         ploopi\session::setvar('formfilter', null);
 
@@ -933,20 +967,21 @@ class formsForm extends ploopi\data_object
         // GET GPC
         if (isset($_GET['reset']))
         {
-            $_SESSION['forms'][$this->fields['id']] = array();
+            ploopi\session::set(array('forms', $this->fields['id']), array());
             ploopi\session::setvar('filter', null);
             ploopi\session::setvar('formfilter', null);
         }
-        if (isset($_GET['page'])) $_SESSION['forms'][$this->fields['id']]['page'] = $_GET['page'];
-        if (isset($_GET['orderby'])) $_SESSION['forms'][$this->fields['id']]['orderby'] = $_GET['orderby'];
-        if (isset($_GET['option'])) $_SESSION['forms'][$this->fields['id']]['option'] = $_GET['option'];
-        if (isset($_REQUEST['unlockbackup'])) $_SESSION['forms'][$this->fields['id']]['unlockbackup'] = $_REQUEST['unlockbackup'];
+        if (isset($_GET['page'])) ploopi\session::set(array('forms', $this->fields['id'], 'page'), $_GET['page']);
+        if (isset($_GET['orderby'])) ploopi\session::set(array('forms', $this->fields['id'], 'orderby'), $_GET['orderby']);
+        if (isset($_GET['option'])) ploopi\session::set(array('forms', $this->fields['id'], 'option'), $_GET['option']);
+        // La case « Afficher les enregistrements archivés » fait partie du filtre
+        if (isset($_REQUEST['unlockbackup']) && ploopi\acl::isactionallowed(_FORMS_ACTION_FILTER)) ploopi\session::set(array('forms', $this->fields['id'], 'unlockbackup'), $_REQUEST['unlockbackup']);
 
         // VERIF SESSION
-        if (!isset($_SESSION['forms'][$this->fields['id']]['page']) || $ploopi_op == 'forms_filter') $_SESSION['forms'][$this->fields['id']]['page'] = 1;
-        if (!isset($_SESSION['forms'][$this->fields['id']]['orderby'])) $_SESSION['forms'][$this->fields['id']]['orderby'] = 'date_validation';
-        if (!isset($_SESSION['forms'][$this->fields['id']]['option'])) $_SESSION['forms'][$this->fields['id']]['option'] = ($_SESSION['forms'][$this->fields['id']]['orderby'] == 'datevalidation') ? 'DESC' : '';
-        if (!isset($_SESSION['forms'][$this->fields['id']]['unlockbackup'])) $_SESSION['forms'][$this->fields['id']]['unlockbackup'] = 0;
+        if (!isset($_SESSION['forms'][$this->fields['id']]['page']) || $ploopi_op == 'forms_filter') ploopi\session::set(array('forms', $this->fields['id'], 'page'), 1);
+        if (!isset($_SESSION['forms'][$this->fields['id']]['orderby'])) ploopi\session::set(array('forms', $this->fields['id'], 'orderby'), 'date_validation');
+        if (!isset($_SESSION['forms'][$this->fields['id']]['option'])) ploopi\session::set(array('forms', $this->fields['id'], 'option'), ($_SESSION['forms'][$this->fields['id']]['orderby'] == 'datevalidation') ? 'DESC' : '');
+        if (!isset($_SESSION['forms'][$this->fields['id']]['unlockbackup'])) ploopi\session::set(array('forms', $this->fields['id'], 'unlockbackup'), 0);
 
         /**
          * Récupération du filtre de recherche
@@ -1055,7 +1090,8 @@ class formsForm extends ploopi\data_object
                     'strTextSep' => $strTextSep,
                 );
 
-                echo ploopi\arr::tocsv($arrData, $arrOptions);
+                // Un champ non présenté à la saisie reste nul en base
+                echo ploopi\arr::tocsv(ploopi\arr::map('strval', $arrData), $arrOptions);
             break;
 
             case 'xlsx':
@@ -1551,7 +1587,7 @@ class formsForm extends ploopi\data_object
                 {
                     $objRecord->fields[$objField->fields['fieldname']];
 
-                    $arrFieldsContent[$objField->fields['id']] = explode('||', $objRecord->fields[$objField->fields['fieldname']]);
+                    $arrFieldsContent[$objField->fields['id']] = explode('||', (string)$objRecord->fields[$objField->fields['fieldname']]);
 
                     if ($objField->fields['format'] == 'date') $arrFieldsContent[$objField->fields['id']][0] = empty($arrFieldsContent[$objField->fields['id']][0]) ? '' : current(ploopi\date::timestamp2local("{$arrFieldsContent[$objField->fields['id']][0]}000000"));
 
@@ -1615,7 +1651,8 @@ class formsForm extends ploopi\data_object
 
                 foreach($arrValues as $intFieldId => $strValue) if (is_numeric($intFieldId)) $arrFieldsContent[$intFieldId] = explode('||', $strValue);
 
-                if (isset($arrValues['panel'])) $intDefaultPanel = $arrValues['panel'];
+                // Écrit dans un script de la page : un entier, quoi que porte le cookie
+                if (isset($arrValues['panel']) && is_numeric($arrValues['panel'])) $intDefaultPanel = (int) $arrValues['panel'];
             }
         }
 
@@ -1653,7 +1690,7 @@ class formsForm extends ploopi\data_object
 
                 if (!empty($headingid)) $arrUrlParams[] = "headingid={$headingid}";
                 if (!empty($articleid)) $arrUrlParams[] = "articleid={$articleid}";
-                if (!empty($_REQUEST['webedit_mode'])) $arrUrlParams[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+                if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrUrlParams[] = "webedit_mode={$_REQUEST['webedit_mode']}";
                 $arrUrlParams[] = "ploopi_op=forms_reply_save";
                 $arrUrlParams[] = "forms_id={$this->fields['id']}";
 
@@ -1689,8 +1726,7 @@ class formsForm extends ploopi\data_object
             if ($objField->fields['type'] == 'tablelink')
             {
                 // "values" contient l'id du champ lié
-                $objLinkedField = new formsField();
-                if ($objLinkedField->open($objField->fields['values']))
+                if ($objLinkedField = formsField::openLinked($objField->fields['values']))
                 {
                     $arrLinkedFields['fields'][$objField->fields['values']] = $objLinkedField;
                     $arrLinkedFields['forms'][$objLinkedField->fields['id_form']][(int)$objField->fields['id']] = (int)$objField->fields['values'];
@@ -1713,10 +1749,13 @@ class formsForm extends ploopi\data_object
         // Focus sur le premier champ (on va y stocker le nom du champ)
         $strFocus = '';
 
+        // Hors backoffice (page publique ou son impression), seuls les champs visibles en frontoffice sont rendus
+        $booPublic = $strRenderMode == 'frontoffice' || $_SESSION['ploopi']['mode'] != 'backoffice';
+
         // Pour chaque champs du formulaire
         foreach($this->getFields(true) as $objField)
         {
-            if ($strRenderMode != 'frontoffice' || $objField->fields['option_wceview'] == 1) {
+            if (!$booPublic || $objField->fields['option_wceview'] == 1) {
                 // Regroupement des champs par groupes conditionnels
                 if (!empty($objField->fields['id_group'])) $arrGroups[$objField->fields['id_group']][] = $objField->fields['id'];
 
@@ -2031,8 +2070,16 @@ class formsForm extends ploopi\data_object
 
         $arrFields = $this->getFields();
 
+        // Tout ce qui entre dans ce script est soit un entier, soit pris dans une liste fermée, soit encodé par json_encode
+        $arrJsOperators = array(
+            '=' => '==', 'eq' => '==', '>' => '>', 'gt' => '>', '>=' => '>=', 'ge' => '>=',
+            '<' => '<', 'lt' => '<', '<=' => '<=', 'le' => '<=', '<>' => '!=', 'ne' => '!='
+        );
+
         foreach($arrGroups as $intIdGroup => $rowGroup)
         {
+            $intIdGroup = (int) $intIdGroup;
+
             foreach($rowGroup as $intIdField)
             {
                 $strJsGroup .= "\n$('#field_{$intIdField}_form')[0].style.display = ploopi.{$strFormId}_checkgroup({$intIdGroup}) ? 'block' : 'none';";
@@ -2048,12 +2095,21 @@ class formsForm extends ploopi\data_object
             {
                 foreach($arrConditions as $key => $row)
                 {
+                    if (!is_numeric($key) || !is_array($row)) continue;
+                    $key = (int) $key;
+
                     if (empty($row['field']) && empty($row['op']))
                     {
                         $strJsCond .= "\nvar C{$key} = true;";
                     }
+                    elseif (!is_numeric($row['field']) || !isset($arrFields[$row['field']]))
+                    {
+                        // Champ supprimé, ou qui n'est pas de ce formulaire
+                        $strJsCond .= "\nvar C{$key} = false;";
+                    }
                     else
                     {
+                        $row['field'] = (int) $row['field'];
                         $objFieldVar = $arrFields[$row['field']];
 
                         // Stockage des valeurs du formulaire pour les variables concernées par la condition
@@ -2073,7 +2129,7 @@ class formsForm extends ploopi\data_object
                             break;
                         }
 
-                        $strValue = addslashes(strtoupper(ploopi\str::convertaccents($row['value'])));
+                        $strValue = isset($row['value']) && is_scalar($row['value']) ? strtoupper(ploopi\str::convertaccents((string) $row['value'])) : '';
 
                         $strJsCond .= "\nvar C{$key} = false;";
                         $strJsCond .= "\nfor (i=0;i<V{$key}.length;i++) {";
@@ -2084,12 +2140,12 @@ class formsForm extends ploopi\data_object
                         {
                             // Traité comme une chaîne (pas de sens en numérique)
                             case 'begin':
-                                $strJsCond .= "C{$key} = C{$key} || (V{$key}[i].match(/".$strValue.".*/i));";
+                                $strJsCond .= "C{$key} = C{$key} || (V{$key}[i].indexOf(".self::jsValue($strValue).") == 0);";
                             break;
 
                             // Traité comme une chaîne (pas de sens en numérique)
                             case 'like':
-                                $strJsCond .= "C{$key} = C{$key} || (V{$key}[i].match(/.*".$strValue.".*/i));";
+                                $strJsCond .= "C{$key} = C{$key} || (V{$key}[i].indexOf(".self::jsValue($strValue).") != -1);";
                             break;
 
                             case 'between':
@@ -2099,15 +2155,15 @@ class formsForm extends ploopi\data_object
                                     switch($objFieldVar->fields['format'])
                                     {
                                         case 'integer':
-                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] >= parseInt('".$arrValues[0]."', 10) && V{$key}[i] <= parseInt('".$arrValues[1]."', 10));";
+                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] >= parseInt(".self::jsValue($arrValues[0]).", 10) && V{$key}[i] <= parseInt(".self::jsValue($arrValues[1]).", 10));";
                                         break;
 
                                         case 'float':
-                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] >= parseFloat('".$arrValues[0]."', 10) && V{$key}[i] <= parseFloat('".$arrValues[1]."', 10));";
+                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] >= parseFloat(".self::jsValue($arrValues[0]).", 10) && V{$key}[i] <= parseFloat(".self::jsValue($arrValues[1]).", 10));";
                                         break;
 
                                         default:
-                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] >= '".$arrValues[0]."' && V{$key}[i] <= '".$arrValues[1]."');";
+                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] >= ".self::jsValue($arrValues[0])." && V{$key}[i] <= ".self::jsValue($arrValues[1]).");";
                                         break;
                                     }
                                 }
@@ -2119,15 +2175,15 @@ class formsForm extends ploopi\data_object
                                     switch($objFieldVar->fields['format'])
                                     {
                                         case 'integer':
-                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] == parseInt('".$strValue."', 10));";
+                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] == parseInt(".self::jsValue($strValue).", 10));";
                                         break;
 
                                         case 'float':
-                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] == parseFloat('".$strValue."', 10));";
+                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] == parseFloat(".self::jsValue($strValue).", 10));";
                                         break;
 
                                         default:
-                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] == '".$strValue."');";
+                                            $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] == ".self::jsValue($strValue).");";
                                         break;
                                     }
                                 }
@@ -2135,24 +2191,20 @@ class formsForm extends ploopi\data_object
 
                             // Les opérateurs de base
                             default:
-                                global $field_operators;
-                                if (isset($field_operators[$row['op']])) $row['op'] = $field_operators[$row['op']];
-
-                                if ($row['op'] == '=') $row['op'] = '==';
-                                if ($row['op'] == '<>') $row['op'] = '!=';
+                                $row['op'] = is_string($row['op']) && isset($arrJsOperators[$row['op']]) ? $arrJsOperators[$row['op']] : '==';
 
                                 switch($objFieldVar->fields['format'])
                                 {
                                     case 'integer':
-                                        $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] {$row['op']} parseInt('".$strValue."', 10));";
+                                        $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] {$row['op']} parseInt(".self::jsValue($strValue).", 10));";
                                     break;
 
                                     case 'float':
-                                        $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] {$row['op']} parseFloat('".$strValue."', 10));";
+                                        $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] {$row['op']} parseFloat(".self::jsValue($strValue).", 10));";
                                     break;
 
                                     default:
-                                        $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] {$row['op']} '".$strValue."');";
+                                        $strJsCond .= "C{$key} = C{$key} || (V{$key}[i] {$row['op']} ".self::jsValue($strValue).");";
                                     break;
                                 }
                             break;
@@ -2424,10 +2476,107 @@ class formsForm extends ploopi\data_object
     }
 
     /**
-     * Indique si l'utilisateur courant peut modifier ou supprimer une réponse, selon
-     * l'option « modifiable par » du formulaire et le droit demandé.
+     * Encode une valeur pour le script d'une page (chaîne JavaScript, sans séquence qui ferme la balise)
      *
-     * @param array $arrRecord la réponse (au moins user_id et workspace_id)
+     * @param string $strValue valeur
+     * @return string littéral JavaScript, guillemets compris
+     */
+
+    private static function jsValue($strValue)
+    {
+        return json_encode($strValue, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
+     * Indique si l'utilisateur courant accède au formulaire en backoffice : formulaire publié et
+     * non réservé aux administrateurs du module, sauf pour ces derniers.
+     *
+     * @return boolean true si le formulaire est accessible
+     */
+
+    public function isAccessible()
+    {
+        return ploopi\acl::isactionallowed(_FORMS_ACTION_ADMIN, -1, $this->fields['id_module']) || ($this->isPublished() && !$this->fields['option_adminonly']);
+    }
+
+    /**
+     * Retourne les dates de réponse en deçà desquelles les données sont archivées
+     *
+     * @return array dates au format YmdHis
+     */
+
+    private function _getBackupLimits()
+    {
+        $arrLimits = array();
+
+        if ($this->fields['autobackup'] > 0) $arrLimits[] = ploopi\date::timestamp_add(ploopi\date::createtimestamp(), 0, 0, 0, 0, -$this->fields['autobackup']);
+        if (!empty($this->fields['autobackup_date'])) $arrLimits[] = ploopi\date::timestamp_add($this->fields['autobackup_date'], 0, 0, 0, 0, 1, 0);
+
+        return $arrLimits;
+    }
+
+    /**
+     * Indique si l'utilisateur courant voit une réponse : mêmes conditions que la liste des
+     * réponses (espaces visibles et archivage, @see getQuery).
+     *
+     * @param array $arrRecord la réponse (au moins workspace_id et date_validation)
+     * @return boolean true si la réponse est visible
+     */
+
+    public function isRecordVisible($arrRecord)
+    {
+        if (ploopi\acl::isadmin()) return true;
+
+        $strWorkspaces = $this->viewWorkspaces();
+        if (!empty($strWorkspaces) && !in_array((int)$arrRecord['workspace_id'], array_map('intval', preg_split('/[;,]/', $strWorkspaces)), true)) return false;
+
+        if (empty($_SESSION['forms'][$this->fields['id']]['unlockbackup']))
+        {
+            foreach($this->_getBackupLimits() as $strLimit) if ($arrRecord['date_validation'] < $strLimit) return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Ouvre une réponse du formulaire, si l'utilisateur courant la voit
+     *
+     * @param mixed $mixId identifiant de la réponse
+     * @return formsRecord|false
+     */
+
+    public function openVisibleRecord($mixId)
+    {
+        include_once './modules/forms/classes/formsRecord.php';
+
+        $objRecord = new formsRecord($this);
+
+        return !empty($mixId) && is_numeric($mixId) && $objRecord->open($mixId) && $this->isRecordVisible($objRecord->fields) ? $objRecord : false;
+    }
+
+    /**
+     * Indique si un champ est présenté à la saisie : mêmes conditions que le rendu du formulaire
+     * (@see render). Un champ non présenté n'est ni lu dans la requête, ni effacé.
+     *
+     * @param formsField $objField champ du formulaire
+     * @param boolean $booPublic true hors backoffice
+     * @return boolean true si l'auteur de la requête a pu remplir le champ
+     */
+
+    public function isFieldEditable($objField, $booPublic)
+    {
+        if (!$objField->fields['option_formview']) return false;
+        if ($booPublic && $objField->fields['option_wceview'] != 1) return false;
+        if ($objField->fields['option_adminonly'] && !ploopi\acl::isactionallowed(_FORMS_ACTION_ADMIN, -1, $this->fields['id_module'])) return false;
+
+        return $objField->fields['type'] != 'tablelink' || formsField::openLinked($objField->fields['values']) !== false;
+    }
+
+    /**
+     * Indique si l'utilisateur courant peut modifier ou supprimer une réponse : il doit la voir,
+     * puis selon l'option « modifiable par » du formulaire et le droit demandé.
+     *
+     * @param array $arrRecord la réponse (au moins user_id, workspace_id et date_validation)
      * @param int $intAction _FORMS_ACTION_ADDREPLY pour modifier, _FORMS_ACTION_DELETE pour supprimer
      * @return boolean true si l'opération est permise
      */
@@ -2436,7 +2585,7 @@ class formsForm extends ploopi\data_object
     {
         if (ploopi\acl::isadmin()) return true;
 
-        if (!ploopi\acl::isactionallowed($intAction, -1, $this->fields['id_module'])) return false;
+        if (!ploopi\acl::isactionallowed($intAction, -1, $this->fields['id_module']) || !$this->isRecordVisible($arrRecord)) return false;
 
         switch($this->fields['option_modify'])
         {
@@ -2526,7 +2675,8 @@ class formsForm extends ploopi\data_object
                             $objRecord->save();
                         }
                     }
-                    catch(Exception $e) { }
+                    // Throwable : une fonction appelée avec trop peu de valeurs (champ vide) lève une Error
+                    catch(\Throwable $e) { }
                 }
             }
         }

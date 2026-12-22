@@ -43,8 +43,8 @@ global $arrBookingColor;
 
 $op = (empty($_REQUEST['op'])) ? '' : $_REQUEST['op'];
 
-if (!empty($_GET['booking_menu'])) $_SESSION['booking']['$booking_menu'] = $_GET['booking_menu'];
-if (!isset($_SESSION['booking']['$booking_menu'])) $_SESSION['booking']['$booking_menu'] = '';
+if (!empty($_GET['booking_menu'])) ploopi\session::set(array('booking', '$booking_menu'), $_GET['booking_menu']);
+if (!isset($_SESSION['booking']['$booking_menu'])) ploopi\session::set(array('booking', '$booking_menu'), '');
 
 switch($_SESSION['booking']['$booking_menu'])
 {
@@ -137,9 +137,12 @@ if (!empty($_REQUEST['error'])) {
     <script nonce="<?php echo ploopi\csp::nonce(); ?>">
         jQuery(function() {
             <?php
+            include_once './modules/booking/classes/class_booking_event.php';
+
             switch($_REQUEST['error']) {
                 case 'collision': ?> alert('Il y a déjà une autre réservation validée pour cette ressource aux dates demandées.\nVotre demande n\'a pas pu être enregistrée.'); <?php break;
                 case 'collision2': ?> alert('Il y a déjà une autre réservation validée pour cette ressource aux dates demandées.\nVotre demande n\'a pas pu être correctement enregistrée.'); <?php break;
+                case 'periodicity': ?> alert('La périodicité demandée dépasse <?php echo booking_event::MAX_OCCURRENCES; ?> occurrences.\nVotre demande n\'a pas été enregistrée : choisissez une date de fin plus proche.'); <?php break;
             }
             ?>
         });

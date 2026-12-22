@@ -19,7 +19,105 @@ class nanogallery extends ploopi\data_object {
 	const ACTION_DESCRIPTION	= 40;	// Action : Modifier titre et description des photos
 	const OBJECT_NANOGAL    	= 1;	// Objet NanoGallery
 
+	/**
+	 * Champs que les formulaires enregistrent, avec leur type (cf. fieldvalue)
+	 */
+	const FIELDS = array(
+		'label' => 'text', 'description' => 'text', 'id_folder' => 'int', 'useAlbums' => 'int', 'flatAlbums' => 'int',
+		'frameBgColor' => 'color', 'frameBorderColor' => 'color', 'frameBorderVertical' => 'int', 'frameBorderHorizontal' => 'int',
+		'frameBorderRadius' => 'int', 'frameInternalVertical' => 'int', 'frameInternalHorizontal' => 'int',
+		'frameExternalVertical' => 'int', 'frameExternalHorizontal' => 'int', 'galleryLayout' => 'word',
+		'thumbnailOpenImage' => 'int', 'thumbnailWidth' => 'word', 'thumbnailHeight' => 'word',
+		'thumbnailBorderVertical' => 'int', 'thumbnailBorderHorizontal' => 'int', 'thumbnailBorderColor' => 'color',
+		'thumbnailBgColor' => 'color', 'galleryDisplayMode' => 'word', 'galleryMaxRows' => 'int',
+		'galleryDisplayMoreStep' => 'int', 'galleryLastRowFull' => 'int', 'galleryPaginationMode' => 'word',
+		'thumbnailDisplayTransition' => 'word', 'thumbnailDisplayTransitionDuration' => 'int', 'thumbnailDisplayInterval' => 'int',
+		'thumbnailLabelDisplay' => 'int', 'thumbnailLabelPosition' => 'word', 'thumbnailLabelAlignement' => 'word',
+		'thumbnailLabelTitleMultiline' => 'int', 'thumbnailLabelDisplayDescription' => 'int',
+		'thumbnailLabelDescriptionMultiline' => 'int', 'thumbnailAlignment' => 'word', 'gallerySorting' => 'word',
+		'galleryMaxItems' => 'int', 'thumbnailGutterWidth' => 'int', 'thumbnailGutterHeight' => 'int',
+		'thumbnailHoverEffect1' => 'word', 'thumbnailHoverEffect2' => 'word', 'thumbnailHoverEffect3' => 'word',
+		'displayBreadcrumb' => 'int', 'breadcrumbAutoHideTopLevel' => 'int', 'breadcrumbOnlyCurrentLevel' => 'int',
+		'galleryFilterTags' => 'word', 'thumbnailLevelUp' => 'int'
+	);
+
 	private $_folders = array();
+
+    /**
+     * Ouvre une galerie de l'instance. Passage obligé de tout écran ou opération qui
+     * reçoit un identifiant.
+     *
+     * @param mixed $mixId identifiant reçu
+     * @param int $id_module instance courante
+     * @return nanogallery|null galerie, null si elle n'existe pas dans l'instance
+     */
+	static public function openGallery($mixId, $id_module) {
+		if (empty($mixId) || !is_numeric($mixId)) return null;
+		$objGallery = new self();
+		return $objGallery->open($mixId) && $objGallery->fields['id_module'] == $id_module ? $objGallery : null;
+	}
+
+    /**
+     * Ramène une valeur au type de son champ
+     *
+     * @param string $strType text, int, word (énumération, taille) ou color
+     * @param mixed $mixValue valeur
+     * @return mixed valeur, null si elle ne convient pas
+     */
+	static private function fieldvalue($strType, $mixValue) {
+		if (!is_scalar($mixValue)) return null;
+		$strValue = trim((string)$mixValue);
+		switch ($strType) {
+			case 'int': return $strValue === '' ? 0 : (is_numeric($strValue) ? (int)$strValue : null);
+			case 'word': return preg_match('/^[A-Za-z0-9 _.-]*$/D', $strValue) ? $strValue : null;
+			// #rgb(a), #rrggbb(aa), nom CSS, rgb(), rgba(), hsl(), hsla()… ou aucune
+			case 'color': return preg_match('/^(#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl|hsv)a?\([0-9a-z .,%\/]*\))?$/iD', $strValue) ? $strValue : null;
+		}
+		return (string)$mixValue;
+	}
+
+    /**
+     * Affecte les champs d'un formulaire : seulement ceux de FIELDS, une valeur qui ne
+     * convient pas laisse la précédente. Le dossier est un de ceux que l'arbre propose.
+     *
+     * @param array $arrValues valeurs postées
+     * @param string $strPrefix préfixe des champs
+     */
+	public function setoptions($arrValues, $strPrefix) {
+		// edit.php poste « nano_Description » : le nom de la colonne ne dépend pas de la casse
+		$arrNames = array();
+		foreach (array_keys(self::FIELDS) as $strField) $arrNames[strtolower($strPrefix.$strField)] = $strField;
+
+		foreach ($arrValues as $strKey => $mixValue) {
+			if (!isset($arrNames[strtolower((string)$strKey)])) continue;
+			$strField = $arrNames[strtolower((string)$strKey)];
+			$mixValue = self::fieldvalue(self::FIELDS[$strField], $mixValue);
+			if (is_null($mixValue)) continue;
+			if ($strField == 'id_folder' && $mixValue != 0 && $mixValue != ($this->fields['id_folder'] ?? 0) && !$this->isFolderVisible($mixValue)) continue;
+			$this->fields[$strField] = $mixValue;
+		}
+	}
+
+    /**
+     * Un dossier dont la galerie peut montrer les images : un de ceux que propose l'arbre
+     * (folders::getfolders), publics, publiés et dans un espace du module.
+     *
+     * @param int $idFolder dossier de la GED
+     * @return boolean
+     */
+	private function isFolderVisible($idFolder) {
+		if ((int)$idFolder <= 0) return false;
+		$folders = $this->getfolders();
+		return isset($folders['list'][(int)$idFolder]);
+	}
+
+    /**
+     * Texte que nanogallery2 lit par .text() puis insère comme du HTML (allowHTMLinData) :
+     * échappé deux fois, une pour chaque lecture.
+     */
+	private static function escapeTitle($strTitle) {
+		return ploopi\str::htmlentities(htmlspecialchars((string)$strTitle, ENT_QUOTES, 'UTF-8'));
+	}
 
     /**
      * Méthode statique qui
@@ -29,7 +127,7 @@ class nanogallery extends ploopi\data_object {
      */
 	static public function getGalleries($id_module) {
         $objQuery = new ploopi\query_select();
-        $objQuery->add_select('ng.id, ng.label, ng.description, fo.name, fo.nbelements');
+        $objQuery->add_select('ng.id, ng.id_user, ng.label, ng.description, fo.name, fo.nbelements');
         $objQuery->add_select("(SELECT count(*) FROM ploopi_mod_doc_file WHERE id_folder = fo.id AND LCASE(extension) IN ('jpg','jpeg','gif','png')) as nbmedias");
         $objQuery->add_from('ploopi_mod_nanogallery ng');
         $objQuery->add_leftjoin('ploopi_mod_doc_folder fo ON (fo.id = ng.id_folder)');
@@ -56,11 +154,26 @@ class nanogallery extends ploopi\data_object {
 	}
 
     /**
+     * L'utilisateur peut-il modifier cette galerie ? Avec l'action « Modifier », ou bien l'action
+     * « Créer » s'il en est l'auteur. Une galerie neuve ne demande que l'action « Créer ».
+     *
+     * @return boolean
+     */
+	public function canEdit() {
+		if ($this->new) return ploopi\acl::isactionallowed(self::ACTION_CREATE);
+		if (ploopi\acl::isactionallowed(self::ACTION_MODIFY)) return true;
+
+		return ploopi\acl::isactionallowed(self::ACTION_CREATE) && !empty($_SESSION['ploopi']['userid'])
+			&& (int) $this->fields['id_user'] === (int) $_SESSION['ploopi']['userid'];
+	}
+
+    /**
      * Sauvegarde
      */
 	public function save() {
-		// Affecte automatiquement l'utilisateur, le workspace et le module
-		$this->setuwm();
+		// Affecte automatiquement l'utilisateur, le workspace et le module, à la création :
+		// une modification ne change pas l'auteur, dont dépend canEdit()
+		if ($this->new) $this->setuwm();
 		// Traitements spécifiques terminés, appel du parent
 		return parent::save();
 	}
@@ -75,7 +188,11 @@ class nanogallery extends ploopi\data_object {
 		$template_body->assign_block_vars('module_css', array('PATH' => './modules/nanogallery/include/css/nanogallery2.woff.min.css'));
 		$template_body->assign_block_vars('module_js', array('PATH' => './modules/nanogallery/include/js/jquery.nanogallery2.min.js'));
 
+		// Valeurs ramenées à leur type, y compris celles enregistrées avant ce contrôle
 		$f = $this->fields;
+		foreach (self::FIELDS as $strField => $strType) {
+			$f[$strField] = self::fieldvalue($strType, $f[$strField] ?? '') ?? '';
+		}
 		// ID du DIV
 		$divid = "nanogallery_".$f['id'];
 		// Effets au survol
@@ -100,48 +217,51 @@ class nanogallery extends ploopi\data_object {
 		if (!empty($f['frameExternalVertical'])) $style .= "margin-left:{$f['frameExternalVertical']}px;margin-right:{$f['frameExternalVertical']}px;";
 		if (!empty($f['frameExternalHorizontal'])) $style .= "margin-top:{$f['frameExternalHorizontal']}px;margin-bottom:{$f['frameExternalHorizontal']}px;";
 
+		// Réglages lus par nanogallery2 : encodés en JSON puis échappés pour l'attribut
+		$arrSettings = array(
+			'thumbnailOpenImage' => $f['thumbnailOpenImage'],
+			'thumbnailWidth' => $thumbnailWidth,
+			'thumbnailHeight' => $thumbnailHeight,
+			'thumbnailBorderVertical' => $f['thumbnailBorderVertical'],
+			'thumbnailBorderHorizontal' => $f['thumbnailBorderHorizontal'],
+			'colorScheme' => array(
+				'thumbnail' => array(
+					'background' => $f['thumbnailBgColor'],
+					'borderColor' => $f['thumbnailBorderColor']
+				)
+			),
+			'galleryDisplayMode' => $f['galleryDisplayMode'],
+			'galleryMaxRows' => $f['galleryMaxRows'],
+			'galleryDisplayMoreStep' => $f['galleryDisplayMoreStep'],
+			'galleryLastRowFull' => $f['galleryLastRowFull'],
+			'galleryPaginationMode' => $f['galleryPaginationMode'],
+			'thumbnailDisplayTransition' => $f['thumbnailDisplayTransition'],
+			'thumbnailDisplayTransitionDuration' => $f['thumbnailDisplayTransitionDuration'],
+			'thumbnailDisplayInterval' => $f['thumbnailDisplayInterval'],
+			'thumbnailLabel' => array(
+				'display' => $f['thumbnailLabelDisplay'],
+				'position' => $f['thumbnailLabelPosition'],
+				'align' => $f['thumbnailLabelAlignement'],
+				'titleMultiLine' => $f['thumbnailLabelTitleMultiline'],
+				'displayDescription' => $f['thumbnailLabelDisplayDescription'],
+				'descriptionMultiLine' => $f['thumbnailLabelDescriptionMultiline']
+			),
+			'thumbnailAlignment' => $f['thumbnailAlignment'],
+			'galleryMaxItems' => $f['galleryMaxItems'],
+			'gallerySorting' => $f['gallerySorting'],
+			'thumbnailGutterWidth' => $f['thumbnailGutterWidth'],
+			'thumbnailGutterHeight' => $f['thumbnailGutterHeight'],
+			'thumbnailHoverEffect2' => $thumbnailHoverEffect2,
+			'displayBreadcrumb' => $f['displayBreadcrumb'],
+			'breadcrumbAutoHideTopLevel' => $f['breadcrumbAutoHideTopLevel'],
+			'breadcrumbOnlyCurrentLevel' => $f['breadcrumbOnlyCurrentLevel'],
+			'galleryFilterTags' => $f['galleryFilterTags'],
+			'thumbnailLevelUp' => $f['thumbnailLevelUp'],
+			'allowHTMLinData' => true
+		);
+
 		?>
-			<div ID="<?php echo $divid; ?>" style="<?php echo $style; ?>" data-nanogallery2='{
-				"thumbnailOpenImage": <?php echo $f['thumbnailOpenImage']; ?>,
-				"thumbnailWidth": "<?php echo $thumbnailWidth; ?>",
-				"thumbnailHeight": "<?php echo $thumbnailHeight; ?>",
-				"thumbnailBorderVertical": <?php echo $f['thumbnailBorderVertical']; ?>,
-				"thumbnailBorderHorizontal": <?php echo $f['thumbnailBorderHorizontal']; ?>,
-				"colorScheme": {
-				  "thumbnail": {
-				    "background": "<?php echo $f['thumbnailBgColor']; ?>",
-				    "borderColor": "<?php echo $f['thumbnailBorderColor']; ?>"
-				  }
-				},
-				"galleryDisplayMode": "<?php echo $f['galleryDisplayMode']; ?>",
-				"galleryMaxRows": <?php echo $f['galleryMaxRows']; ?>,
-				"galleryDisplayMoreStep": <?php echo $f['galleryDisplayMoreStep']; ?>,
-				"galleryLastRowFull": <?php echo $f['galleryLastRowFull']; ?>,
-				"galleryPaginationMode": "<?php echo $f['galleryPaginationMode']; ?>",
-				"thumbnailDisplayTransition": "<?php echo $f['thumbnailDisplayTransition']; ?>",
-				"thumbnailDisplayTransitionDuration": <?php echo $f['thumbnailDisplayTransitionDuration']; ?>,
-				"thumbnailDisplayInterval": <?php echo $f['thumbnailDisplayInterval']; ?>,
-				"thumbnailLabel": {
-			          "display": <?php echo $f['thumbnailLabelDisplay']; ?>,
-					  "position": "<?php echo $f['thumbnailLabelPosition']; ?>",
-					  "align": "<?php echo $f['thumbnailLabelAlignement']; ?>",
-					  "titleMultiLine": <?php echo $f['thumbnailLabelTitleMultiline']; ?>,
-					  "displayDescription": <?php echo $f['thumbnailLabelDisplayDescription']; ?>,
-					  "descriptionMultiLine": <?php echo $f['thumbnailLabelDescriptionMultiline']; ?>
-				},
-				"thumbnailAlignment": "<?php echo $f['thumbnailAlignment']; ?>",
-				"galleryMaxItems": <?php echo $f['galleryMaxItems']; ?>,
-				"gallerySorting": "<?php echo $f['gallerySorting']; ?>",
-				"thumbnailGutterWidth": <?php echo $f['thumbnailGutterWidth']; ?>,
-				"thumbnailGutterHeight": <?php echo $f['thumbnailGutterHeight']; ?>,
-				"thumbnailHoverEffect2": "<?php echo $thumbnailHoverEffect2; ?>",
-				"displayBreadcrumb": <?php echo $f['displayBreadcrumb']; ?>,
-				"breadcrumbAutoHideTopLevel": <?php echo $f['breadcrumbAutoHideTopLevel']; ?>,
-				"breadcrumbOnlyCurrentLevel": <?php echo $f['breadcrumbOnlyCurrentLevel']; ?>,
-				"galleryFilterTags": "<?php echo $f['galleryFilterTags']; ?>",
-				"thumbnailLevelUp": <?php echo $f['thumbnailLevelUp']; ?>,
-				"allowHTMLinData": true
-			  }'>
+			<div ID="<?php echo $divid; ?>" style="<?php echo ploopi\str::htmlentities($style); ?>" data-nanogallery2="<?php echo ploopi\str::htmlentities(json_encode($arrSettings)); ?>">
 
 				<?php $this->getFolderContent($f['id_folder'],true); ?>
 			</div>
@@ -161,7 +281,7 @@ class nanogallery extends ploopi\data_object {
 						if (is_null($album['thumbnailName'])) $album['thumbnailName'] = "modules/nanogallery/img/Folder-Icon.jpg";
 						$str = '<a href="" data-ngkind="album" data-ngthumb="'.ploopi\str::htmlentities($album['thumbnailName']).'"';
 						if (!$toplevel && $this->fields['flatAlbums'] == false) $str .= ' data-ngalbumid="'.$album['ngalbumid'].'"';
-						$str .= ' data-ngid="'.$album['id'].'">ALBUM "'.ploopi\str::htmlentities($album['name']).'"</a>';
+						$str .= ' data-ngid="'.$album['id'].'">ALBUM "'.self::escapeTitle($album['name']).'"</a>';
 						echo $str;
 					}
 					$this->getFolderContent($album['id']);
@@ -176,7 +296,7 @@ class nanogallery extends ploopi\data_object {
 			$str = '<a href="'.ploopi\str::htmlentities($img['file']).'" data-ngthumb="'.ploopi\str::htmlentities($img['file']).'" data-ngid="'.$img['ngid'].'"';
 			if (!$toplevel) $str .= ' data-ngalbumid="'.$img['ngalbumid'].'"';
 			// nanogallery lit data-ngdesc comme du HTML : la description saisie y entre comme du texte
-			$str .= ' data-ngdesc="'.ploopi\str::htmlentities(ploopi\str::htmlentities($img['description']).'<hr>'.$img['specs']).'">'.ploopi\str::htmlentities($img['title']).'</a>';
+			$str .= ' data-ngdesc="'.ploopi\str::htmlentities(ploopi\str::htmlentities($img['description']).'<hr>'.$img['specs']).'">'.self::escapeTitle($img['title']).'</a>';
 			echo $str;
 		}		
 	}
@@ -219,6 +339,8 @@ class nanogallery extends ploopi\data_object {
 				}
 			}
 		}
+		$arrFolders = array_filter($arrFolders, array($this, 'isFolderVisible'));
+		if (empty($arrFolders)) return [];
 		$objQuery = new ploopi\query_select();
 		$objQuery->add_select('md5id');
 		$objQuery->add_from('ploopi_mod_doc_file');
@@ -256,6 +378,7 @@ class nanogallery extends ploopi\data_object {
 		if (is_null($idFolder)) $idFolder = $this->fields['id_folder'];
 		$imgIdx = 1;
 		$arrImages = array();
+		if (!$this->isFolderVisible($idFolder)) return $arrImages;
         $objQuery = new ploopi\query_select();
         $objQuery->add_select('id,md5id,name,version,size,lcase(extension) as extension');
         $objQuery->add_from('ploopi_mod_doc_file');
@@ -267,7 +390,8 @@ class nanogallery extends ploopi\data_object {
 			// Infos depuis les tables 'doc'
 			$row['ngid'] = $idFolder.sprintf('%04s', $imgIdx++);
 			$row['ngalbumid'] = $idFolder;
-			$row['file'] = "documents/".$image['md5id'].'/'.$image['name'];
+			// nanogallery2 insère l'adresse telle quelle dans son HTML : nom de fichier encodé
+			$row['file'] = "documents/".$image['md5id'].'/'.rawurlencode($image['name']);
 			$row['name'] = $image['name'];
 			$row['md5id'] = $image['md5id'];
 			$row['version'] = $image['version'];
@@ -331,7 +455,7 @@ class nanogallery extends ploopi\data_object {
 		$thumbnailName = null;
 		if($objResponse->numrows() >= 1) { 
 			$image = $objResponse->fetchrow();
-			$thumbnailName = "documents/".$image['md5id'].'/'.$image['name'];
+			$thumbnailName = "documents/".$image['md5id'].'/'.rawurlencode($image['name']);
 		}
 	    return $thumbnailName;
 	}

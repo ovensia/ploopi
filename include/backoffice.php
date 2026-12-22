@@ -47,8 +47,8 @@ $template_filename = 'index.tpl';
 if (!file_exists("{$_SESSION['ploopi']['template_path']}/{$template_filename}") || ! is_readable("{$_SESSION['ploopi']['template_path']}/{$template_filename}")) {
 
     // Repli sur le gabarit par défaut de la configuration
-    $_SESSION['ploopi']['template_path'] = './templates/backoffice/'._PLOOPI_DEFAULT_TEMPLATE;
-    $_SESSION['ploopi']['template_palette'] = '';
+    ploopi\session::set(array('ploopi', 'template_path'), './templates/backoffice/'._PLOOPI_DEFAULT_TEMPLATE);
+    ploopi\session::set(array('ploopi', 'template_palette'), '');
 
     if (!file_exists("{$_SESSION['ploopi']['template_path']}/{$template_filename}") || ! is_readable("{$_SESSION['ploopi']['template_path']}/{$template_filename}")) {
         ploopi\system::kill(
@@ -254,6 +254,9 @@ if ($_SESSION['ploopi']['connected'])
     unset($arrPloopiCrumbs, $intPloopiCrumb, $arrPloopiCrumb, $strPloopiCrumb, $strPloopiDecoded, $intPloopiDecode);
 
     ob_start();
+
+    // Module prêt (_<MODULE>_SESSION) : son écran s'exécute sans tenir le verrou de session
+    if (!empty($_SESSION['ploopi']['moduletype'])) ploopi\session::releasefor($_SESSION['ploopi']['moduletype']);
 
     if (!empty($_SESSION['ploopi']['moduletype']))
     {
@@ -482,8 +485,8 @@ if (!empty($_SESSION['ploopi']['updateprofile']) && ploopi\param::get('system_pr
     // ploopi4 : l'écran Mon profil, qui annonce une fois le profil incomplet. Pas de
     // redirection HTTP : la page demandée est servie entière (son environnement reste
     // lisible), le shell suit le lien du menu marqué data-p4-profile-required.
-    $_SESSION['ploopi']['updateprofile'] = false;
-    $_SESSION['ploopi']['updateprofile_notice'] = true;
+    ploopi\session::set(array('ploopi', 'updateprofile'), false);
+    ploopi\session::set(array('ploopi', 'updateprofile_notice'), true);
     self::$template_body->assign_var('MAINMENU_PROFILE_REQUIRED', '1');
 }
 elseif (!empty($_SESSION['ploopi']['updateprofile']) && ploopi\param::get('system_profile_edit_allowed', _PLOOPI_MODULE_SYSTEM) == '1') {
@@ -494,7 +497,7 @@ elseif (!empty($_SESSION['ploopi']['updateprofile']) && ploopi\param::get('syste
         });
     ";
 
-    $_SESSION['ploopi']['updateprofile'] = false;
+    ploopi\session::set(array('ploopi', 'updateprofile'), false);
 }
 
 $wsp = self::get_workspace();
@@ -540,6 +543,6 @@ if (ploopi\skin::get()->version() >= 4)
     if (empty($_SESSION['ploopi']['connected']) || $strCspModule == 'system' || ploopi\csp::moduleready($strCspModule)) ploopi\csp::strict();
 }
 
-unset($_SESSION['ploopi']['errorcode']);
+ploopi\session::del(array('ploopi', 'errorcode'));
 
 self::$template_body->pparse('body');

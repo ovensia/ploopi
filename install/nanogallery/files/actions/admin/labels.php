@@ -13,8 +13,8 @@ if (!ploopi\acl::isactionallowed([nanogallery::ACTION_CREATE,nanogallery::ACTION
 
 // Suite des tests et récupération du modèle
 $moduleid = $this->getModuleId();
-$objGallery = new nanogallery();
-if (empty($_GET['id']) || !is_numeric($_GET['id']) || !$objGallery->open($_GET['id'])) { 
+$objGallery = nanogallery::openGallery($_GET['id'] ?? null, $moduleid);
+if (is_null($objGallery)) { 
 	ploopi\output::redirect(ploopi\crypt::urlencode('admin.php?entity=error'));
 }
 $id = $objGallery->fields['id'];

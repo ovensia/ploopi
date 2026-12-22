@@ -287,6 +287,17 @@ H::connexion();
 H::req('/admin.php?reloadsession=1');
 $strEnv = wiki_entrer(H::env(), $intModule);
 
+/**
+ * Module prêt (_WIKI_SESSION) : l'écran s'exécute session refermée. L'historique des
+ * visites, écrit par ploopi\session::set(), est retrouvé à la page suivante.
+ */
+$arrEnvPublic = explode('/', $strEnv);
+$arrEnvPublic[3] = 'public';
+$strEnvPublic = urlencode(implode('/', $arrEnvPublic));
+H::req('/admin.php?wiki_page_id=protegee&ploopi_env='.$strEnvPublic);
+$arrRep = H::req('/admin.php?wiki_page_id=accueil&ploopi_env='.$strEnvPublic);
+T::vrai('module prêt : l\'historique des visites est retrouvé à la page suivante', $arrRep['code'] === 200 && strpos($arrRep['body'], '>protegee</a>') !== false, "HTTP {$arrRep['code']}");
+
 wiki_appel('wiki_page_save', '&wiki_page_id=accueil', 'fck_wiki_page_content='.urlencode('CONTENU MODIFIE PAR ADMIN'));
 $arrPage = wiki_page_lire('accueil');
 T::contient('l\'administrateur modifie la page', 'CONTENU MODIFIE PAR ADMIN', $arrPage['content'] ?? '');

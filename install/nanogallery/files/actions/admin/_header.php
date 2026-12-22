@@ -16,14 +16,15 @@ $isCreate = empty($_GET['id']) || !is_numeric($_GET['id']);
 // Initialisation ---------------------------------------------------
 $moduleid = $this->getModuleId();
 if (!$isCreate) {
-	$gal = new nanogallery();
-	$gal->open($_GET['id']);
-}
+	$gal = nanogallery::openGallery($_GET['id'], $moduleid);
+	if (is_null($gal)) ploopi\output::redirect(ploopi\crypt::urlencode('admin.php?entity=error'));
+} else $gal = new nanogallery();
+if (!$gal->canEdit()) ploopi\output::redirect(ploopi\crypt::urlencode('admin.php?entity=forbidden'));
 $strTab = self::getAction();
 
 // Traitement -------------------------------------------------------
 echo ploopi\skin::get()->create_pagetitle(ploopi\str::htmlentities($_SESSION['ploopi']['modulelabel']));
-$title = ($isCreate ? "Création d'une galerie" : 'Edition de la galerie "'.$gal->fields['label'].'"');
+$title = ($isCreate ? "Création d'une galerie" : 'Edition de la galerie "'.ploopi\str::htmlentities($gal->fields['label']).'"');
 echo ploopi\skin::get()->open_simplebloc($title);
 
 if ($isCreate) {

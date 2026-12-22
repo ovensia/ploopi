@@ -129,6 +129,8 @@ class docfile extends ploopi\data_object
 
         if (!isset($this->oldname)) $this->oldname = '';
 
+        if (isset($this->fields['name'])) $this->fields['name'] = doc_cleanfilename($this->fields['name']);
+
         if ($this->isnew()) // insert
         {
             if ($this->tmpfile == 'none' && $this->draftfile == 'none' && $this->sharedfile == null) $error = _DOC_ERROR_EMPTYFILE;
@@ -165,7 +167,8 @@ class docfile extends ploopi\data_object
                     }
                     elseif ($this->tmpfile != null)
                     {
-                        if (!move_uploaded_file($this->tmpfile, $filepath)) $error = _DOC_ERROR_FILENOTWRITABLE;
+                        // Fichier envoyé par le navigateur, ou produit par le serveur (archive décompressée, webservice)
+                        if (!(is_uploaded_file($this->tmpfile) ? move_uploaded_file($this->tmpfile, $filepath) : rename($this->tmpfile, $filepath))) $error = _DOC_ERROR_FILENOTWRITABLE;
                     }
 
                     if (!$error)
@@ -262,12 +265,12 @@ class docfile extends ploopi\data_object
                 {
                     $basepath = $this->getbasepath();
                     $filepath = $this->getfilepath();
-                    $newfilepath = substr($filepath,0,strlen($filepath)-strlen($this->fields['extension'])).$newext;
 
                     if (file_exists($filepath) && is_writable($basepath))
                     {
-                        rename($filepath, $newfilepath);
                         $this->fields['extension'] = $newext;
+                        $newfilepath = $this->getfilepath();
+                        if ($newfilepath != $filepath) rename($filepath, $newfilepath);
                         parent::save();
                     }
                     else $error = _DOC_ERROR_FILENOTWRITABLE;
@@ -377,7 +380,7 @@ class docfile extends ploopi\data_object
 
     function getfilepath()
     {
-        return($this->getbasepath()._PLOOPI_SEP."{$this->fields['id']}_{$this->fields['version']}.{$this->fields['extension']}");
+        return doc_diskpath($this->getbasepath()._PLOOPI_SEP."{$this->fields['id']}_{$this->fields['version']}", $this->fields['extension']);
     }
 
 

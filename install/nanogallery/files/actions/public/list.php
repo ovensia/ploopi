@@ -63,7 +63,8 @@ if (!empty($arrImg)) {
 		);
 
 		$arrActions = array();
-		if (ploopi\acl::isactionallowed(nanogallery::ACTION_MODIFY)) {
+		// Même règle que nanogallery::canEdit()
+		if (ploopi\acl::isactionallowed(nanogallery::ACTION_MODIFY) || (ploopi\acl::isactionallowed(nanogallery::ACTION_CREATE) && $img['id_user'] == $_SESSION['ploopi']['userid'])) {
 		    $arrActions[] = '<a title="Modifier" href="'
 			.ploopi\crypt::urlencode("admin.php?entity=admin&action=edit&id={$img['id']}")
 			.'"><img alt="Modifier" src="./modules/nanogallery/img/edit_alpha.png" style="width:24px;height:20px;" /></a>';

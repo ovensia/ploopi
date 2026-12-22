@@ -45,7 +45,7 @@ if (ploopi\skin::get()->version() >= 4)
 $user = new ploopi\user();
 
 // Suppression de la variable de stockage de la photo temporaire
-if (isset($_SESSION['system']['user_photopath'])) unset($_SESSION['system']['user_photopath']);
+if (isset($_SESSION['system']['user_photopath'])) ploopi\session::del(array('system', 'user_photopath'));
 // Nouvel utilisateur
 if (empty($_GET['user_id']) || !is_numeric($_GET['user_id']) || !$user->open($_GET['user_id']))
 {
@@ -217,6 +217,10 @@ if (isset($_REQUEST['error']))
 
         case 'save':
             $error = ploopi\str::nl2br(_SYSTEM_MSG_SAVEUSERERROR);
+        break;
+
+        case 'email':
+            $error = ploopi\str::nl2br(_SYSTEM_MSG_EMAILERROR);
         break;
     }
     ?>
@@ -511,10 +515,31 @@ if (isset($_REQUEST['confirm']))
                         if (!empty($_SESSION['system']['save_user_ssoerror']))
                         {
                             ?>
-                            <div class="error">Attention ! L'identifiant SSO &laquo;&nbsp;<?php echo ploopi\str::htmlentities($_SESSION['system']['save_user_ssoerror']); ?>&nbsp;&raquo; est déjà attribué à un autre compte. Un matricule ne peut désigner qu'un seul utilisateur.</div>
+                            <div class="error"><?php echo ploopi\str::htmlentities(str_replace('<SSO_UID>', $_SESSION['system']['save_user_ssoerror'], _SYSTEM_USERF_SSO_UID_EXISTS)); ?></div>
                             <?php
                         }
                         ?>
+                    </p>
+                    <?php
+                    // Portail auquel le compte est lié : clé d'appariement (portail, identifiant)
+                    $arrSsoProviders = ploopi\auth::ssoproviders();
+                    $strSsoProvider = isset($user->fields['sso_provider']) ? (string) $user->fields['sso_provider'] : '';
+                    if ($strSsoProvider !== '' && !isset($arrSsoProviders[$strSsoProvider])) $arrSsoProviders[$strSsoProvider] = $strSsoProvider;
+                    ?>
+                    <p>
+                        <label><?php echo _SYSTEM_LABEL_SSO_PROVIDER; ?>:</label>
+                        <select class="select" name="user_sso_provider" id="user_sso_provider" tabindex="21">
+                            <option value=""><?php echo ploopi\str::htmlentities(_SYSTEM_LABEL_SSO_PROVIDER_ANY); ?></option>
+                            <?php
+                            foreach($arrSsoProviders as $strId => $strLabel)
+                            {
+                                ?>
+                                <option value="<?php echo ploopi\str::htmlentities($strId); ?>"<?php if ((string) $strId === $strSsoProvider) echo ' selected="selected"'; ?>><?php echo ploopi\str::htmlentities($strLabel === $strId ? $strId : "{$strLabel} ({$strId})"); ?></option>
+                                <?php
+                            }
+                            ?>
+                        </select>
+                        <em style="display:block;font-size:10px;"><?php echo ploopi\str::htmlentities(_SYSTEM_LABEL_SSO_PROVIDER_HELP); ?></em>
                     </p>
                     <?php
                     if (!empty($user->fields['sso_rattachement']))

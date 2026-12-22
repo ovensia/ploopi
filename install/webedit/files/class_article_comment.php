@@ -93,10 +93,10 @@ class webedit_article_comment extends ploopi\data_object
 
     function admin_comment($id_article)
     {
-        $_SESSION['comment'][$id_article] =
+        ploopi\session::set(array('comment', $id_article),
             array(
                 'id_article' => $id_article,
-            );
+            ));
         ?>
         <div id="webeditcomment_<?php echo $id_article; ?>">
         <?php $this->admin_comment_refresh($id_article); ?>
@@ -114,6 +114,7 @@ class webedit_article_comment extends ploopi\data_object
     function admin_comment_refresh($id_article)
     {
         $db = ploopi\db::get();
+        $id_article = (int) $id_article;
 
         $select =   "
                     SELECT      *

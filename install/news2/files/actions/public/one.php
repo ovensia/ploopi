@@ -7,16 +7,13 @@
 use ploopi\str;
 use ploopi\news2;
 
-$news = new news2\news2();
-
 /**
  * On vérifie que l'identifiant de news est valide, et qu'il désigne une news de
  * l'instance courante, dans un espace visible. Une news non publiée n'est montrée qu'à
  * qui peut la modifier ou la publier, comme dans la liste (tools::getNews).
  */
-$booNewsVisible = !empty($_GET['id']) && is_numeric($_GET['id']) && $news->open($_GET['id'])
-    && $news->fields['id_module'] == $this->getModuleId()
-    && in_array($news->fields['id_workspace'], explode(',', ploopi\system::viewworkspaces()))
+$news = news2\tools::openNews($_GET['id'] ?? null, $this->getModuleId());
+$booNewsVisible = !is_null($news)
     && ($news->fields['published'] || ploopi\acl::isactionallowed([news2\tools::ACTION_MODIFY, news2\tools::ACTION_PUBLISH]));
 
 if ($booNewsVisible) {

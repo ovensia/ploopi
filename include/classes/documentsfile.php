@@ -108,6 +108,19 @@ class documentsfile extends data_object
     }
 
     /**
+     * Nom d'un document tel qu'il s'enregistre. Il vient du navigateur ou d'un formulaire et peut
+     * servir à composer un chemin : ni séparateur, ni caractère de contrôle, comme dans le
+     * module doc (doc_cleanfilename).
+     *
+     * @param string $strName nom fourni
+     * @return string nom sans séparateur de chemin
+     */
+    public static function cleanname($strName)
+    {
+        return preg_replace('@[/\\\\\x00-\x1F\x7F]@', '-', (string) $strName);
+    }
+
+    /**
      * Enregistre le document.
      * Gère la sauvegarde physique du fichier, le renommage.
      *
@@ -115,6 +128,8 @@ class documentsfile extends data_object
      */
     public function save(): int
     {
+        if (isset($this->fields['name'])) $this->fields['name'] = self::cleanname($this->fields['name']);
+
         $db = db::get();
         $error = 0;
         if (isset($this->fields['folder'])) unset($this->fields['folder']);

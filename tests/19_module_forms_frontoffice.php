@@ -161,8 +161,8 @@ function foforms_formulaire($strLabel, $strType, $intModule)
 
     db()->query("INSERT INTO ploopi_mod_forms_field (id_form, name, fieldname, type, format, `values`, formula, description,
                                                      xhtmlcontent, xhtmlcontent_cleaned, position, style_field, style_form,
-                                                     defaultvalue, option_formview, option_arrayview, option_exportview)
-                 VALUES ({$intForm}, 'Votre message', 'champ_1', 'text', 'string', '', '', '', '', '', 1, '', '', '', 1, 1, 1)");
+                                                     defaultvalue, option_formview, option_arrayview, option_exportview, option_wceview)
+                 VALUES ({$intForm}, 'Votre message', 'champ_1', 'text', 'string', '', '', '', '', '', 1, '', '', '', 1, 1, 1, 1)");
     $intField = db()->insert_id;
 
     db()->query("CREATE TABLE `form_{$intModule}_{$intForm}` (

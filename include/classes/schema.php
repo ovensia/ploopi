@@ -141,6 +141,14 @@ abstract class schema
             // Purge du journal des actions par le cron (system_actionlog_retention)
             self::index('ploopi_user_action_log', 'timestp', '`timestp`');
         }
+        if ($strVersion === '2.3.1')
+        {
+            // Portail auquel le compte est lié : clé d'appariement (portail, identifiant)
+            self::column('ploopi_user', 'sso_provider', "VARCHAR(64) NOT NULL DEFAULT ''");
+            // Un seul portail déclaré : les comptes SSO déjà créés lui sont liés d'office
+            if (($strPortail = auth::ssodefaultportal()) !== '')
+                db::get()->query("UPDATE ploopi_user SET sso_provider = '".db::get()->addslashes($strPortail)."' WHERE sso_provider = '' AND sso_uid <> ''");
+        }
         $strSql = file_get_contents($strFile);
         $arrQueries = db::split_sql($strSql);
         // Un découpage en échec (limite PCRE) rendrait un tableau vide : ne pas avancer la version sans rien avoir exécuté.

@@ -39,15 +39,15 @@ include_once './modules/dbreport/classes/class_dbreport_query.php';
 
 ob_start();
 
-$objDbrQuery = new dbreport_query();
-
-if (isset($_POST['dbreport_query_id']) && is_numeric($_POST['dbreport_query_id']) && $objDbrQuery->open($_POST['dbreport_query_id']))
+// Requête ouverte et contrôlée par op.php : l'identifiant n'est pas relu ici
+if (isset($objDbreportQuery) && !is_null($objDbreportQuery))
 {
+    $objDbrQuery = $objDbreportQuery;
     // Récupération des modules de la requête
     $objQuery = new ploopi\query_select();
     $objQuery->add_select('id_module_type');
     $objQuery->add_from('ploopi_mod_dbreport_query_module_type');
-    $objQuery->add_where('id_query = %d', $_POST['dbreport_query_id']);
+    $objQuery->add_where('id_query = %d', $intDbreportQueryId);
     $arrModuleTypes = $objQuery->execute()->getarray(true);
 
     if (empty($arrModuleTypes)) echo "<div style=\"padding:4px;\">Vous devez d'abord sélectionner des modules</div>";
@@ -59,7 +59,7 @@ if (isset($_POST['dbreport_query_id']) && is_numeric($_POST['dbreport_query_id']
         $objQuery->add_from('ploopi_mod_dbreport_querytable drt');
         $objQuery->add_innerjoin('ploopi_mb_table mbt ON drt.tablename = mbt.name');
         $objQuery->add_innerjoin('ploopi_module_type mt ON mbt.id_module_type = mt.id');
-        $objQuery->add_where('drt.id_query = %d', $_POST['dbreport_query_id']);
+        $objQuery->add_where('drt.id_query = %d', $intDbreportQueryId);
         $objRs = $objQuery->execute();
 
         // permet de déterminer si on peut choisir 1 table ou plusieurs
@@ -120,7 +120,7 @@ if (isset($_POST['dbreport_query_id']) && is_numeric($_POST['dbreport_query_id']
             $objQuery->add_leftjoin('ploopi_module_type as module_type_src ON module_type_src.id = tablesrc.id_module_type');
             $objQuery->add_leftjoin('ploopi_module_type as module_type_dest ON module_type_dest.id = tabledest.id_module_type');
 
-            $objQuery->add_where('drt.id_query = %d', $_POST['dbreport_query_id']);
+            $objQuery->add_where('drt.id_query = %d', $intDbreportQueryId);
             $objQuery->add_where('tablesrc.id_module_type IN (%e)', implode(', ', $arrModuleTypes));
             $objQuery->add_where('tabledest.id_module_type IN (%e)', implode(', ', $arrModuleTypes));
 
@@ -157,7 +157,7 @@ if (isset($_POST['dbreport_query_id']) && is_numeric($_POST['dbreport_query_id']
 
             $objForm = new ploopi\form(
                 'dbreport_querytable_add_form',
-                ploopi\crypt::urlencode("admin.php?ploopi_op=dbreport_querytable_save&dbreport_query_id={$_POST['dbreport_query_id']}"),
+                ploopi\crypt::urlencode("admin.php?ploopi_op=dbreport_querytable_save&dbreport_query_id={$intDbreportQueryId}"),
                 'post',
                 array(
                     'class' => 'ploopi_generate_form dbreport_checkboxes',

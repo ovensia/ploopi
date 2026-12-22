@@ -8,6 +8,11 @@ Installer un fournisseur d'identités OpenID Connect sur un poste de développem
 - **Docker** : non requis
 - **Voir aussi** : [Documentation technique SSO](README.md)
 
+> [!WARNING]
+> **Realm de développement uniquement**
+>
+> `doc/sso/keycloak-realm-ploopi.json` publie le secret du client `APP-PLOOPI` et les mots de passe des comptes de test : il ne doit jamais être importé hors d'un poste de développement. L'image Docker de production ne l'embarque pas (`doc/` en est retiré).
+
 ## 0. Chemin rapide : tout est pré-configuré
 
 Les chapitres 5 à 8 décrivent la configuration manuelle de Keycloak, écran par écran. Elle vaut d'être lue une fois, parce qu'elle explique *pourquoi* chaque réglage est ce qu'il est. Mais elle n'a pas besoin d'être refaite à la main : le dépôt contient un **export de realm prêt à l'emploi** et un script de démarrage.

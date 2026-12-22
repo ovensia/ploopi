@@ -65,6 +65,9 @@ function fixture_document($strNom, $strExtension, $strContenu, $intIdModule, $in
     $strDossier = PLOOPI_ROOT.'/data/documents/'.substr($strTimestamp, 0, 8);
     if (!is_dir($strDossier)) mkdir($strDossier, 0777, true);
     file_put_contents("{$strDossier}/{$intId}.{$strExtension}", $strContenu);
+    // Fichier retiré par fixtures_nettoyer() : laissé, il serait repris par un document
+    // d'une autre suite qui recevrait le même identifiant
+    $GLOBALS['arrFixturesFichiers'][] = "{$strDossier}/{$intId}.{$strExtension}";
 
     return array('id' => $intId, 'md5' => $strMd5);
 }
@@ -78,6 +81,8 @@ function fixture_document($strNom, $strExtension, $strContenu, $intIdModule, $in
 function fixtures_documents()
 {
     db()->query('DELETE FROM ploopi_documents_file');
+    // Fichiers retirés même si la suite s'arrête avant fixtures_nettoyer()
+    register_shutdown_function(function() { foreach ($GLOBALS['arrFixturesFichiers'] ?? array() as $strFichier) @unlink($strFichier); });
 
     $strTs = date('YmdHis');
 
@@ -101,6 +106,8 @@ function fixtures_documents()
 
 function fixtures_nettoyer()
 {
+    foreach ($GLOBALS['arrFixturesFichiers'] ?? array() as $strFichier) @unlink($strFichier);
+    $GLOBALS['arrFixturesFichiers'] = array();
     db()->query('DELETE FROM ploopi_documents_file');
     db()->query("DELETE FROM ploopi_user WHERE login = 'cible'");
 }

@@ -639,7 +639,10 @@ define ('_SYSTEM_LABEL_LOGIN', 'Identifiant');
 define ('_SYSTEM_LABEL_SSO_UID', 'Identifiant SSO (matricule)');
 define ('_SYSTEM_LABEL_SSO_UID_HELP', 'Matricule de l\'utilisateur chez le fournisseur d\'identité. Sans cet identifiant, l\'utilisateur ne pourra pas se connecter via le SSO.');
 define ('_SYSTEM_LABEL_SSO_RATTACHEMENT', 'Dernier rattachement SSO');
-define ('_SYSTEM_USERF_SSO_UID_EXISTS', 'L\'identifiant SSO « <SSO_UID> » est déjà attribué à un autre compte : il ne peut désigner qu\'un seul utilisateur.');
+define ('_SYSTEM_LABEL_SSO_PROVIDER', 'Portail SSO');
+define ('_SYSTEM_LABEL_SSO_PROVIDER_ANY', 'Lié à sa première connexion');
+define ('_SYSTEM_LABEL_SSO_PROVIDER_HELP', 'Portail par lequel ce compte se connecte. Le même identifiant publié par un autre portail désigne une autre personne et est refusé. Avec un seul portail déclaré, le compte lui est lié d\'office.');
+define ('_SYSTEM_USERF_SSO_UID_EXISTS', 'L\'identifiant SSO « <SSO_UID> » est déjà attribué à un autre compte de ce portail : il ne peut désigner qu\'un seul utilisateur.');
 define ('_SYSTEM_LABEL_ACTION', 'Action');
 define ('_SYSTEM_LABEL_USER', 'Utilisateur');
 define ('_SYSTEM_LABEL_GROUP', 'Groupe');
@@ -765,6 +768,7 @@ define ('_SYSTEM_MSG_PASSWORDERROR2_JS', 'Vous devez saisir l\\\'ancien mot de d
 define ('_SYSTEM_MSG_PASSWORDERROR', "Erreur lors de la saisie du mot de passe.\nVous devez saisir deux fois le mot de passe");
 define ('_SYSTEM_MSG_OLDPASSWORDERROR', "L'ancien mot de passe est invalide");
 define ('_SYSTEM_MSG_LOGINERROR', "Erreur lors de la création de l'utilisateur.\nCe login existe déjà.");
+define ('_SYSTEM_MSG_EMAILERROR', "L'adresse de courriel est mal formée.\nLa fiche n'a pas été enregistrée avec cette adresse.");
 define ('_SYSTEM_MSG_SAVEUSERERROR', "Erreur lors de l'enregistrement de l'utilisateur.\nVérifiez les champs saisis (longueur de l'identifiant notamment).");
 define ('_SYSTEM_MSG_LOGINPASSWORDERROR', 'Erreur lors de la saisie du mot de passe.<BR>Votre mot de passe a été rejeté par le système');
 

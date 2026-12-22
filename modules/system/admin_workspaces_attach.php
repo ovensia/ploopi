@@ -80,7 +80,7 @@ else
         $arrAllowed = system_attach_groups();
         if (!empty($arrAllowed)) $arrOr[] = 'u.id IN (SELECT id_user FROM ploopi_group_user WHERE id_group IN ('.implode(',', $arrAllowed).'))';
     }
-    if ($booGroupLevel) $arrOr[] = 'u.id NOT IN (SELECT id_user FROM ploopi_group_user)';
+    if ($booGroupLevel) $arrOr[] = system_attach_orphansql();
 
     $arrWhere = array(empty($arrOr) ? '0' : '('.implode(' OR ', $arrOr).')');
     $arrWhere[] = $booGroupLevel ? 'u.id NOT IN (SELECT id_user FROM ploopi_group_user WHERE id_group = '.((int) $groupid).')' : 'u.id NOT IN (SELECT id_user FROM ploopi_workspace_user WHERE id_workspace = '.((int) $workspaceid).')';

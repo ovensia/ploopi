@@ -39,12 +39,13 @@ ploopi\module::init('doc');
 $strListDocWorkspace = ploopi\system::viewworkspaces($template_moduleid,'doc');
 
 $strDocSelect =  "
-                SELECT      f.id, f.name, f.id_module
+                SELECT      f.id, f.name, f.id_module, f.parents
                  
                 FROM        ploopi_mod_doc_folder f
                  
                 WHERE       f.allow_feeds = '1'
                 AND         f.foldertype = 'public'
+                AND         f.published = 1
                 AND         f.id_workspace IN ({$strListDocWorkspace})
                 
                 ORDER BY    f.name asc 
@@ -56,15 +57,18 @@ if(ploopi\db::get()->numrows($sqlDocResult)) $template_body->assign_block_vars('
 
 while($docFields = ploopi\db::get()->fetchrow($sqlDocResult))
 {
+    // Dossier publié dans un dossier en attente de publication : son flux n'est pas servi
+    if (doc_folder_ishidden($docFields)) continue;
+
     $template_body->assign_block_vars('switch_docfeed.rss' , array(
         'URL' => ploopi\str::urlrewrite('./backend.php?format=rss&ploopi_moduleid='.$docFields['id_module'].'&id_folder='.$docFields['id'], doc_getrewriterules(), $docFields['name'].'.xml',null,true),
-        'TITLE' => $docFields['name']
+        'TITLE' => ploopi\str::htmlentities($docFields['name'])
         )
     );
     
     $template_body->assign_block_vars('switch_docfeed.atom' , array(
         'URL' => ploopi\str::urlrewrite('./backend.php?format=atom&ploopi_moduleid='.$docFields['id_module'].'&id_folder='.$docFields['id'], doc_getrewriterules(), $docFields['name'].'.xml',null,true),
-        'TITLE' => $docFields['name']
+        'TITLE' => ploopi\str::htmlentities($docFields['name'])
         )
     );
 }

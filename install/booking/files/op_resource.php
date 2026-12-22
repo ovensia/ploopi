@@ -57,8 +57,11 @@ switch($_REQUEST['ploopi_op'])
             $element_array = preg_split('/,/', $_GET['booking_element_list']);
             foreach($element_array as $elementid)
             {
+                // Identifiant typé, et ressource de l'instance courante seulement
+                if (!is_numeric($elementid)) continue;
+
                 $objResource = new booking_resource();
-                if ($objResource->open($elementid)) $objResource->delete();
+                if ($objResource->open((int) $elementid) && booking_in_module($objResource)) $objResource->delete();
             }
         }
         ploopi\output::redirect('admin.php');
@@ -72,12 +75,40 @@ switch($_REQUEST['ploopi_op'])
 
         $objResource = new booking_resource();
 
-        if (!empty($_GET['booking_resource_id']) && is_numeric($_GET['booking_resource_id'])) $objResource->open($_GET['booking_resource_id']);
-        $objResource->setvalues($_POST, 'booking_resource_');
+        /**
+         * Une ressource existante doit être celle de l'instance courante : le droit de
+         * gérer les ressources d'une instance ne vaut pas pour celles d'une autre. Un
+         * identifiant inconnu n'est pas une création (le formulaire d'ajout n'en transmet pas).
+         */
+        if (!empty($_GET['booking_resource_id']))
+        {
+            if (!is_numeric($_GET['booking_resource_id']) || !$objResource->open((int) $_GET['booking_resource_id']) || !booking_in_module($objResource)) ploopi\output::redirect("admin.php?booking_tab=resource");
+        }
+
+        $mixIdResourceType = isset($objResource->fields['id_resourcetype']) ? $objResource->fields['id_resourcetype'] : null;
+
+        // Seuls les champs du formulaire sont repris : ni clé, ni contexte
+        $objResource->setvalues(booking_form_values($_POST, 'booking_resource_', array('name', 'reference', 'color', 'active', 'id_resourcetype')), 'booking_resource_');
+
+        // Couleur écrite dans les styles des plannings : un code ou un nom de couleur, rien d'autre
+        if (isset($objResource->fields['color']) && !preg_match('/^(#?[0-9a-f]{3,8}|[a-z]{3,30})\z/i', is_string($objResource->fields['color']) ? $objResource->fields['color'] : '-')) $objResource->fields['color'] = '';
 
         if (!isset($_POST['booking_resource_active'])) $objResource->fields['active'] = 0;
 
+        // Le type de ressource choisi par le formulaire doit être un type de l'instance courante
+        if (!empty($objResource->fields['id_resourcetype']) && (!is_scalar($objResource->fields['id_resourcetype']) || (string) $objResource->fields['id_resourcetype'] !== (string) $mixIdResourceType))
+        {
+            include_once './modules/booking/classes/class_booking_resourcetype.php';
+
+            $objResourceType = new booking_resourcetype();
+            if (!is_numeric($objResource->fields['id_resourcetype']) || !$objResourceType->open((int) $objResource->fields['id_resourcetype']) || !booking_in_module($objResourceType)) ploopi\output::redirect("admin.php?booking_tab=resource");
+        }
+
         $intIdRes = $objResource->save();
+
+        // Enregistrement refusé par la base : pas d'identifiant, rien à rattacher
+        if (empty($intIdRes) || !is_numeric($intIdRes)) ploopi\output::redirect("admin.php?booking_tab=resource");
+        $intIdRes = (int) $intIdRes;
 
         // suppression des espaces déjà rattachés
         ploopi\db::get()->query("
@@ -85,10 +116,13 @@ switch($_REQUEST['ploopi_op'])
             WHERE       id_resource = {$intIdRes}
         ");
 
-        if (!empty($_POST['booking_resourceworkspace_id_workspace']))
+        if (!empty($_POST['booking_resourceworkspace_id_workspace']) && is_array($_POST['booking_resourceworkspace_id_workspace']))
         {
             foreach($_POST['booking_resourceworkspace_id_workspace'] as $intIdw)
             {
+                if (!is_numeric($intIdw)) continue;
+                $intIdw = (int) $intIdw;
+
                 $ObjResourceWorkspace = new booking_resource_workspace();
                 $ObjResourceWorkspace->fields['id_workspace'] = $intIdw;
                 $ObjResourceWorkspace->fields['id_resource'] = $intIdRes;
@@ -116,8 +150,12 @@ switch($_REQUEST['ploopi_op'])
             break;
 
             case 'booking_resource_open':
-                if (!empty($_GET['booking_element_id']) && is_numeric($_GET['booking_element_id'])) $objResource->open($_GET['booking_element_id']);
-                else $objResource->init_description();
+                // Une ressource inconnue ou d'une autre instance n'est pas affichée
+                if (empty($_GET['booking_element_id']) || !is_numeric($_GET['booking_element_id']) || !$objResource->open((int) $_GET['booking_element_id']) || !booking_in_module($objResource))
+                {
+                    ob_end_clean();
+                    ploopi\system::kill();
+                }
             break;
         }
         ?>

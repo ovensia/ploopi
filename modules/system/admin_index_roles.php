@@ -61,14 +61,19 @@ switch($op)
 
         if ($isnew) $role->fields['id_workspace'] = $workspaceid;
 
-        $role->setvalues($_POST,'role_');
+        // Seuls les champs de l'écran : ni la clé, ni l'espace
+        $role->setvalues(system_allowedvalues($_POST, 'role_', array('label', 'description', 'shared', 'id_module')), 'role_');
         if (empty($_POST['role_shared'])) $role->fields['shared'] = 0;
 
         $module = new ploopi\module();
         if ($module->open($_POST['role_id_module']))
         {
-            $role->save();
-            $role->saveactions($_POST['id_action'], $module->fields['id_module_type']);
+            if (!$role->save()) ploopi\output::redirect("admin.php?roleTabItem=tabRoleManagement");
+
+            // Seulement des actions proposées par le module à la création de rôles (role_enabled), comme l'écran
+            $objRoleModuleType = new ploopi\module_type();
+            $arrRoleActions = $objRoleModuleType->open($module->fields['id_module_type']) ? $objRoleModuleType->getactions() : array();
+            $role->saveactions(array_intersect(isset($_POST['id_action']) && is_array($_POST['id_action']) ? array_map('intval', array_filter($_POST['id_action'], 'is_numeric')) : array(), array_map('intval', array_keys($arrRoleActions))), $module->fields['id_module_type']);
             ploopi\user_action_log::record(($isnew) ?_SYSTEM_ACTION_CREATEROLE : _SYSTEM_ACTION_MODIFYROLE, "{$role->fields['label']} ({$role->fields['id']})");
             ploopi\output::redirect("admin.php?roleTabItem=tabRoleManagement&reloadsession");
         }
@@ -77,8 +82,8 @@ switch($op)
     break;
 }
 
-if (!empty($_GET['roleTabItem']))  $_SESSION['system']['roleTabItem'] = $_GET['roleTabItem'];
-if (!isset($_SESSION['system']['roleTabItem'])) $_SESSION['system']['roleTabItem'] = '';
+if (!empty($_GET['roleTabItem']))  ploopi\session::set(array('system', 'roleTabItem'), $_GET['roleTabItem']);
+if (!isset($_SESSION['system']['roleTabItem'])) ploopi\session::set(array('system', 'roleTabItem'), '');
 
 // Gabarits de génération 4 : écran refondu
 if (ploopi\skin::get()->version() >= 4)
@@ -87,9 +92,9 @@ if (ploopi\skin::get()->version() >= 4)
     return;
 }
 
-if (isset($system_roletabid)) $_SESSION['system']['roletabid'] = $system_roletabid;
+if (isset($system_roletabid)) ploopi\session::set(array('system', 'roletabid'), $system_roletabid);
 
-if (!isset($_SESSION['system']['roletabid'])) $_SESSION['system']['roletabid'] = '';
+if (!isset($_SESSION['system']['roletabid'])) ploopi\session::set(array('system', 'roletabid'), '');
 
 $tabs['tabRoleManagement'] = array (
     'title' => _SYSTEM_LABELTAB_ROLEMANAGEMENT,
@@ -106,10 +111,13 @@ $tabs['tabRoleUsers'] = array (
     'url' => "admin.php?roleTabItem=tabRoleUsers"
 );
 
-if (!empty($_GET['roleTabItem']))  $_SESSION['system']['roleTabItem'] = $_GET['roleTabItem'];
-if (!isset($_SESSION['system']['roleTabItem'])) $_SESSION['system']['roleTabItem'] = '';
+if (!empty($_GET['roleTabItem']))  ploopi\session::set(array('system', 'roleTabItem'), $_GET['roleTabItem']);
+if (!isset($_SESSION['system']['roleTabItem'])) ploopi\session::set(array('system', 'roleTabItem'), '');
 
-echo ploopi\skin::get()->create_tabs($tabs, $_SESSION['system']['roleTabItem']);
+// Onglet choisi, corrigé par create_tabs() (passage par référence) : réécrit par ploopi\session::set()
+$strSystemSel = isset($_SESSION['system']['roleTabItem']) ? $_SESSION['system']['roleTabItem'] : null;
+echo ploopi\skin::get()->create_tabs($tabs, $strSystemSel);
+if (!isset($_SESSION['system']['roleTabItem']) || $_SESSION['system']['roleTabItem'] !== $strSystemSel) ploopi\session::set(array('system', 'roleTabItem'), $strSystemSel);
 
 switch($_SESSION['system']['roleTabItem'])
 {

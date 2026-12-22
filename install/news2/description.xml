@@ -2,9 +2,9 @@
 <ploopi>
    <moduletype>
       <label>news2</label>
-      <version>3.3.10</version>
+      <version>3.3.12</version>
       <author>Sgami-Est / Ovensia / Netlor</author>
-      <date>20261021000000</date>
+      <date>20261221000000</date>
       <description>Gestion d'Actualités</description>
       <paramtype>
          <name>nbnewsdisplay</name>

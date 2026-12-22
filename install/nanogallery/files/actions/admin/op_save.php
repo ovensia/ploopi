@@ -7,14 +7,16 @@ use ploopi\nanogallery\nanogallery;
 
 if (ploopi\acl::isactionallowed([nanogallery::ACTION_CREATE,nanogallery::ACTION_MODIFY])) {
 
-	$objGallery = new nanogallery();
     if (!empty($_GET['id'])) {
-    	if (!is_numeric($_GET['id'])) 
+		$objGallery = nanogallery::openGallery($_GET['id'], $this->getModuleId());
+		if (is_null($objGallery)) 
 			ploopi\output::redirect(crypt::urlencode("admin.php?entity=error"));
-		if (!$objGallery->open($_GET['id']) || $objGallery->fields['id_module'] != $this->getModuleId()) 
-			ploopi\output::redirect(crypt::urlencode("admin.php?entity=error"));
+	} else {
+		$objGallery = new nanogallery();
+		$objGallery->setuwm();
 	}
-    $objGallery->setvalues($_POST,'nano_');
+	if (!$objGallery->canEdit()) ploopi\output::redirect(crypt::urlencode("admin.php?entity=forbidden"));
+    $objGallery->setoptions($_POST, 'nano_');
     $objGallery->save();
 
 	ploopi\user_action_log::record(nanogallery::ACTION_MODIFY, $objGallery->fields['id']);

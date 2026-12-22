@@ -158,6 +158,130 @@ de `install/news2/` ou `install/nanogallery/`, et suivre la check-list de `doc/r
 § 16. Le modèle « legacy » (`admin.php` / `public.php` / `block.php`) ne sert qu'à
 maintenir les modules historiques.
 
+### Session et opérations longues
+
+Tant que la session d'une requête est ouverte, les autres requêtes du même utilisateur
+attendent son verrou : la page suivante, les vignettes, les appels AJAX. Une opération
+longue qui n'a plus rien à écrire en session la referme donc avant de travailler :
+
+```php
+if (!ploopi\acl::isactionallowed(tools::ACTION_EXPORT)) ploopi\system::kill();
+
+ploopi\session::release();    // $_SESSION reste lisible, plus rien n'y est enregistré
+
+// … génération de l'export, envoi du fichier …
+ploopi\system::kill();
+```
+
+`fs::downloadfile()` le fait déjà quand elle termine le script. Après `release()`, ce qui
+est écrit en session est reporté dans la session enregistrée à la fin de la requête
+(`session::flush()`, appelée par `system::kill()`), le temps d'une réouverture brève. Ce
+report n'est plus possible une fois les en-têtes HTTP envoyés (fichier en cours d'envoi) :
+l'écriture est alors perdue, et le journal la signale (« Session : écriture perdue »).
+
+### Écrire en session, module prêt pour la libération du verrou
+
+Guide complet, conséquences et mise à niveau d'un module existant : [`sessions.md`](sessions.md).
+
+```php
+ploopi\session::set(array('monmodule', $intModuleId, 'filtre'), $arrFiltre);   // écrit
+ploopi\session::del(array('monmodule', $intModuleId, 'filtre'));               // supprime
+ploopi\session::get(array('monmodule', $intModuleId, 'filtre'), array());      // lit ($_SESSION reste lisible)
+ploopi\session::setvar('onglet', 'liste');   // variable du module et de l'espace courants
+ploopi\session::local(array('monmodule', $intModuleId, 'droits'), $arrDroits);  // valeur de travail, non enregistrée
+```
+
+Le chemin est la liste des clés, de la racine de `$_SESSION` à la valeur. Session ouverte,
+l'écriture est immédiate. Session refermée, elle est appliquée à `$_SESSION` et rejouée en
+fin de requête sur la session enregistrée : seul ce chemin est touché, ce qu'une autre
+requête a écrit ailleurs entre-temps est conservé. La valeur est rangée en un bloc : choisir
+le chemin de ce qui doit rester cohérent (un filtre entier, pas chacun de ses champs).
+`local()` range une valeur recalculée à chaque requête (liste de droits) : lisible dans
+`$_SESSION`, elle ne fait pas rouvrir la session.
+
+Un module déclare qu'il n'écrit en session que par cette API :
+
+```php
+// modules/<module>/include/global.php
+define('_MONMODULE_SESSION', true);
+```
+
+Le socle referme alors la session (`session::releasefor()`) avant d'exécuter les écrans du
+module (`admin.php`, `admin-light.php`) et ses opérations `ploopi_op` dont le nom commence
+par `<module>_`. Ses pages, ses appels AJAX et ses exports ne retiennent plus les autres
+requêtes de l'utilisateur. Avant de déclarer un module prêt :
+
+- remplacer chaque `$_SESSION[…] = …`, `unset($_SESSION[…])`, `$_SESSION[…][] = …` par
+  `session::set()` / `del()`, et chaque `$_SESSION[…]` passé par référence
+  (`skin::create_tabs($tabs, $_SESSION[…])`, `create_toolbar()`, qui corrigent l'onglet
+  choisi) par une variable réécrite ensuite ; la suite `tests/52_session_modules.php` refuse ce qui reste
+  dans les sources d'un module prêt. Une écriture directe oubliée (ou faite par du code
+  tiers) est reportée quand même, feuille par feuille, et signalée dans le journal
+  (« Session : écriture directe après session::release() ») ;
+- vérifier qu'aucune valeur n'est lue, modifiée puis réécrite d'une requête à l'autre
+  (compteur, liste complétée) : deux requêtes simultanées partiraient du même état. Garder
+  ces cas en base, ou dans une opération d'un module non prêt ;
+- nommer ses opérations `<module>_…` : une opération sans ce préfixe garde le verrou.
+
+Tous les modules livrés sont prêts, `system` compris : ses écrans, et ses opérations
+`system_…` (incluses par `include/op.php`), s'exécutent session refermée. Le frontoffice
+(`index.php`, rendu par `webedit`) garde le verrou pendant toute la requête, hors
+opérations `webedit_…`.
+
+`_PLOOPI_SESSION_RELEASE` à `false` dans `config/config.php` désactive la libération
+anticipée pour toute l'instance.
+
+Ne pas ranger de données volumineuses en session (fichier importé, résultat de
+recherche) : elle est relue et réécrite à chaque requête. Utiliser
+`ploopi\serializedvar`, attachée à la session et supprimée avec elle.
+
+### Contexte de la requête
+
+L'instance de module, l'action et l'espace d'une requête viennent de son URL
+(`ploopi_env`, posé par `crypt::urlencode()` / `queryencode()`). Ils se lisent dans
+`$_SESSION['ploopi']` (`moduleid`, `moduletype`, `action`, `workspaceid`…) ou par
+`ploopi\context` :
+
+```php
+ploopi\context::moduleid();    ploopi\context::workspaceid();   ploopi\context::userid();
+ploopi\context::moduletype();  ploopi\context::action();        ploopi\context::mode();
+```
+
+Seule une page (`admin.php`, `index.php`) fixe le contexte de la session, celui que
+retrouve une requête sans `ploopi_env`. Un appel AJAX, une fenêtre ou une opération
+(`admin-light.php`, `index-light.php`, `index-quick.php`, `webservice.php`, `backend.php`)
+travaille dans le contexte de son URL, puis le socle remet celui de la session avant de
+l'enregistrer : deux onglets ouverts sur deux modules ne se gênent pas. Conséquences :
+
+- toute URL interne passe par `crypt::urlencode()` (§ sécurité) : une requête light sans
+  `ploopi_env` s'exécute dans le contexte de la dernière **page**, pas dans celui de
+  l'appel light précédent ;
+- un changement de menu ou d'espace de travail, lui, reste acquis quel que soit le script
+  (il recharge les paramètres des modules en session).
+
+### Formulaires et droits
+
+- `setvalues($_POST, 'prefixe_')` reprend **toute** colonne préfixée, clé primaire, instance et
+  espace compris. Une liste des colonnes à écarter s'oublie ; énumérer celles que l'écran propose
+  (`system_allowedvalues()` dans `modules/system/include/functions.php` en donne le modèle), puis
+  affecter soi-même `id_user`, `id_workspace` et `id_module` (`setuwm()`).
+- Un objet ouvert par un identifiant venu de la requête n'est utilisé qu'après avoir comparé son
+  `id_module` (et son espace, son propriétaire, son statut) au contexte. `$_SESSION['ploopi']['workspaces']`
+  contient tous les espaces du domaine : ceux de l'utilisateur portent la clé `adminlevel`.
+- Une sélection rangée en session (dossier, rubrique, espace courant d'un écran) n'est pas un
+  droit : l'accès se vérifie à l'usage, pas seulement à la sélection.
+- `loader::urlchiffree()` dit qu'**un** paramètre vient d'une URL chiffrée, pas lesquels :
+  `loader::paramschiffres('ploopi_op', 'mon_id')` vérifie ceux dont dépend l'accès, à lire alors
+  dans `$_REQUEST`.
+
+### Webservice d'un module à contrôleur
+
+`webservice.php?module=<mod>&entity=webservice&action=<action>` exécute
+`actions/webservice/<action>.php`. C'est la seule entité servie à une requête qui ne s'identifie pas
+elle-même : ni la connexion, ni le jeton anti-CSRF ne sont contrôlés en amont, l'action vérifie donc
+l'accès. Les autres entités (les écrans) exigent `ploopi_login` et `ploopi_password` dans la requête,
+sinon réponse 403.
+
 ### Faire évoluer le socle
 
 - Classes : `include/classes/<classe>.php`, une classe par fichier (autoload
@@ -297,6 +421,7 @@ Tous se lancent depuis n'importe quel dossier : ils se replacent à la racine du
 | `tools/compress.sh` | reconstruit `functions.pack.js`, les `styles.pack.css` et les `.gz` désaccordés |
 | `tools/compress_png.sh` | optimise les PNG sans perte (`optipng`) |
 | `node tools/icones/generer.js [--seul chemin] [--planche f.png]` | rastérise les icônes du gabarit `ploopi3` (`tools/icones/correspondances.js`), des modules et des types de fichiers (`tools/icones/modules.js`) d'après les glyphes Tabler Icons ; exige Node.js, Playwright et, pour trois images, ImageMagick (voir `doc/habillage.md` § 9). Après un changement dans un module, monter sa version |
+| `php tools/session_ecritures.php <dossier ou fichier>…` | écritures directes en session d'un module à convertir avant de le déclarer prêt, opérations sans le préfixe du module (voir `sessions.md` § 7) ; code retour non nul s'il en reste |
 | `tools/postinstall.sh [user:groupe] [dossier_documents]` | droits des fichiers d'une installation manuelle (voir `deploiement.md`) |
 | `tools/detect_mariadb_no_default_value_bug.sql` | requête de diagnostic : colonnes sans valeur par défaut, à vérifier lors d'une montée de version de MariaDB |
 

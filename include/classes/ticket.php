@@ -117,6 +117,56 @@ class ticket extends data_object
      */
 
     /**
+     * Groupes dont les membres peuvent être choisis comme destinataires : ceux des espaces de
+     * l'utilisateur, groupes fils compris (même règle que la recherche, tickets_search_users)
+     *
+     * @return array identifiants des groupes, en clé
+     */
+
+    public static function getgroupsallowed()
+    {
+        $arrGroups = array();
+
+        foreach($_SESSION['ploopi']['workspaces'] as $intWorkspaceId => $arrWorkspace)
+        {
+            if (!isset($arrWorkspace['adminlevel']) || empty($arrWorkspace['backoffice'])) continue;
+            $objWorkspace = new workspace();
+            $objWorkspace->fields['id'] = (int) $intWorkspaceId;
+            $arrGroups += $objWorkspace->getgroups(true);
+        }
+
+        return $arrGroups;
+    }
+
+    /**
+     * Cet utilisateur est-il un destinataire possible : rattaché à l'un des espaces de l'utilisateur
+     * connecté, directement ou par un groupe ? Même règle que la recherche.
+     *
+     * @param mixed $mixUserId identifiant reçu de la requête
+     * @return boolean
+     */
+
+    public static function isrecipientallowed($mixUserId)
+    {
+        if (!is_numeric($mixUserId)) return false;
+        $intUserId = (int) $mixUserId;
+
+        $arrWorkspaces = array();
+        foreach($_SESSION['ploopi']['workspaces'] as $intWorkspaceId => $arrWorkspace) if (isset($arrWorkspace['adminlevel']) && !empty($arrWorkspace['backoffice'])) $arrWorkspaces[] = (int) $intWorkspaceId;
+        if (empty($arrWorkspaces)) return false;
+
+        $db = db::get();
+        $rs = $db->query("SELECT id_user FROM ploopi_workspace_user WHERE id_user = {$intUserId} AND id_workspace IN (".implode(',', $arrWorkspaces).") LIMIT 1");
+        if ($db->numrows($rs)) return true;
+
+        $arrGroups = array_map('intval', array_keys(self::getgroupsallowed()));
+        if (empty($arrGroups)) return false;
+
+        $rs = $db->query("SELECT id_user FROM ploopi_group_user WHERE id_user = {$intUserId} AND id_group IN (".implode(',', $arrGroups).") LIMIT 1");
+        return $db->numrows($rs) > 0;
+    }
+
+    /**
      * Insère un bloc pour la sélection de destinataires
      *
      * @param mixed $id_user identifiant utilisateur ou tableau d'utilisateurs présélectionnés
@@ -124,12 +174,12 @@ class ticket extends data_object
 
     public static function selectusers($id_user = null)
     {
-        if (isset($_SESSION['ploopi']['tickets']['users_selected'])) unset($_SESSION['ploopi']['tickets']['users_selected']);
+        if (isset($_SESSION['ploopi']['tickets']['users_selected'])) session::del(array('ploopi', 'tickets', 'users_selected'));
 
         if (!empty($id_user))
         {
-            if (is_array($id_user)) foreach($id_user as $idu) $_SESSION['ploopi']['tickets']['users_selected'][$idu] = $idu;
-            else $_SESSION['ploopi']['tickets']['users_selected'][$id_user] = $id_user;
+            if (is_array($id_user)) foreach($id_user as $idu) session::set(array('ploopi', 'tickets', 'users_selected', $idu), $idu);
+            else session::set(array('ploopi', 'tickets', 'users_selected', $id_user), $id_user);
         }
 
         // ploopi4 : destinataires en pastilles, recherche à la frappe (js/tickets.js)
@@ -181,6 +231,18 @@ class ticket extends data_object
     }
 
     /**
+     * Titre d'un ticket prêt à être affiché dans une page : seules des balises de mise en forme
+     * y sont gardées, sans attribut.
+     *
+     * @param string $strTitle titre du ticket
+     * @return string titre
+     */
+    public static function displaytitle($strTitle)
+    {
+        return preg_replace('@<(/?)(b|strong|i|u|span)\b[^>]*>@i', '<$1$2>', strip_tags((string) $strTitle, '<b><strong><i><u><span>'));
+    }
+
+    /**
      * Envoie un ticket
      *
      * @param string $title titre du ticket
@@ -212,7 +274,8 @@ class ticket extends data_object
         $email_message = null;
         if (isset($_SESSION['ploopi']['tickets']['users_selected']) && file_exists("{$_SESSION['ploopi']['template_path']}/ticket.tpl") && is_readable("{$_SESSION['ploopi']['template_path']}/ticket.tpl"))
         {
-            $email_message = str::make_links($message);
+            // Purifié comme en base, par htmlpurifier()
+            $email_message = str::make_links(str::htmlpurifier($message));
             // initialisation du moteur de template : chargé par backoffice.php et light.php
             // seulement, une opération passée par index-quick.php ne l'a pas encore
             if (!class_exists('Template', false)) include_once './lib/template/template.php';
@@ -225,28 +288,16 @@ class ticket extends data_object
             {
                 $tplmail->assign_block_vars('sw_linkedobject',array());
 
-                $object_script =
-                    str_replace(
-                        array(
-                            '<IDRECORD>',
-                            '<IDMODULE>',
-                            '<IDWORKSPACE>'
-                        ),
-                        array(
-                            $id_record,
-                            $id_module,
-                            $id_workspace
-                        ),
-                        $mb_object->fields['script']
-                    );
+                $object_script = mb_object::getscript($mb_object->fields['script'], $id_record, $id_module, $id_workspace);
 
-                $url = _PLOOPI_BASEPATH.'/'.crypt::urlencode("admin.php?ploopi_mainmenu=1&{$object_script}");
+                // Sans environnement : le jeton du destinataire est mis dans l'URL à sa connexion (crypt::urltoken())
+                $url = _PLOOPI_BASEPATH.'/'.crypt::urlencode("admin.php?ploopi_mainmenu=1&{$object_script}", null, null, null, null, false);
 
                 $tplmail->assign_vars(array(
-                    'OBJECT_URL' => $url,
-                    'OBJECT_TYPE' => $mb_object->fields['label'],
-                    'OBJECT_LABEL' => $object_label,
-                    'MODULE_LABEL' => $_SESSION['ploopi']['modules'][$id_module]['label']
+                    'OBJECT_URL' => str::htmlentities($url),
+                    'OBJECT_TYPE' => str::htmlentities($mb_object->fields['label']),
+                    'OBJECT_LABEL' => str::htmlentities($object_label),
+                    'MODULE_LABEL' => str::htmlentities($_SESSION['ploopi']['modules'][$id_module]['label'])
                     )
                 );
             }
@@ -340,7 +391,7 @@ class ticket extends data_object
             }
         }
 
-        unset($_SESSION['ploopi']['tickets']['users_selected']);
+        session::del(array('ploopi', 'tickets', 'users_selected'));
 
     }
 

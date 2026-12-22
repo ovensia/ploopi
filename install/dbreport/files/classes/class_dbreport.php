@@ -224,6 +224,11 @@ abstract class dbreport {
         'WHEN', 'YEAR'
     );
 
+    // Éléments d'une expression : espaces, %, chaîne entre apostrophes, nombre, identifiant,
+    // opérateurs et ponctuation. Commun au contrôle (isFunctionAllowed) et à l'application
+    // (applyFunction) : ce qui est contrôlé comme une chaîne est aussi traité comme une chaîne.
+    private static $_strFunctionTokens = '/\G(?:(\s+)|(%)|(\'(?:[^\'\\\\]|\\\\.)*\')|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|([-+*\/(),<>=!]))/';
+
     /**
      * Expression de « Fonction appliquée » acceptable ?
      *
@@ -232,6 +237,9 @@ abstract class dbreport {
      * entre apostrophes), des opérateurs, des parenthèses et virgules, des appels de
      * fonctions connues et quelques mots-clés : aucun nom de colonne ou de table, aucun
      * point, backtick, guillemet, commentaire ni point-virgule.
+     *
+     * Dans une chaîne, le signe % est un caractère ordinaire (DATE_FORMAT(%, '%d/%m/%Y')) :
+     * applyFunction() n'y place rien.
      *
      * @param string $strFunction expression saisie
      * @return boolean true si l'expression est admise (vide comprise)
@@ -249,8 +257,7 @@ abstract class dbreport {
         $strPrevOp = '';
         while ($intPos < $intLen)
         {
-            // Espaces, %, chaîne entre apostrophes, nombre, identifiant, opérateurs et ponctuation
-            if (!preg_match('/\G(?:(\s+)|(%)|(\'(?:[^\'\\\\]|\\\\.)*\')|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|([-+*\/(),<>=!]))/', $strFunction, $arrMatch, 0, $intPos)) return false;
+            if (!preg_match(self::$_strFunctionTokens, $strFunction, $arrMatch, 0, $intPos)) return false;
 
             if (isset($arrMatch[5]) && $arrMatch[5] !== '')
             {
@@ -268,6 +275,26 @@ abstract class dbreport {
         }
 
         return true;
+    }
+
+    /**
+     * Applique une expression de « Fonction appliquée » à une expression SQL : le marqueur %
+     * est remplacé, sauf à l'intérieur d'une chaîne, où il reste un signe %.
+     *
+     * Le résultat reste une expression SQL complète, chaînes de la fonction comprises.
+     * @param string $strFunction expression, déjà contrôlée par isFunctionAllowed()
+     * @param string $strSql expression SQL à placer
+     * @param boolean $booFormat true si le résultat passe par ploopi\sqlformat (clauses SELECT, WHERE) : signe % doublé dans les chaînes
+     * @return string expression SQL
+     */
+
+    public static function applyFunction($strFunction, $strSql, $booFormat = false)
+    {
+        return preg_replace_callback(self::$_strFunctionTokens, function($arrMatch) use ($strSql, $booFormat) {
+            if ($arrMatch[0] === '%') return $strSql;
+
+            return $booFormat ? str_replace('%', '%%', $arrMatch[0]) : $arrMatch[0];
+        }, $strFunction);
     }
 
     public static function getFunctions($strKey) {

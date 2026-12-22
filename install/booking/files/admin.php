@@ -65,11 +65,14 @@ if ($booAdminRessource) $tabs['subresource'] = array(
     'url' => "admin.php?booking_tab=subresource"
 );
 
-if (isset($_GET['booking_tab'])) $_SESSION['booking']['booking_tab'] = $_GET['booking_tab'];
-if (empty($_SESSION['booking']['booking_tab']) || !isset($tabs[$_SESSION['booking']['booking_tab']])) $_SESSION['booking']['booking_tab'] = key($tabs);
+if (isset($_GET['booking_tab'])) ploopi\session::set(array('booking', 'booking_tab'), $_GET['booking_tab']);
+if (empty($_SESSION['booking']['booking_tab']) || !isset($tabs[$_SESSION['booking']['booking_tab']])) ploopi\session::set(array('booking', 'booking_tab'), key($tabs));
 
 echo ploopi\skin::get()->create_pagetitle(ploopi\str::htmlentities("{$_SESSION['ploopi']['modulelabel']} - Administration"));
-echo ploopi\skin::get()->create_tabs($tabs, $_SESSION['booking']['booking_tab']);
+// Onglet choisi, corrigé par create_tabs() (passage par référence) : réécrit par ploopi\session::set()
+$strBookingSel = isset($_SESSION['booking']['booking_tab']) ? $_SESSION['booking']['booking_tab'] : null;
+echo ploopi\skin::get()->create_tabs($tabs, $strBookingSel);
+if (!isset($_SESSION['booking']['booking_tab']) || $_SESSION['booking']['booking_tab'] !== $strBookingSel) ploopi\session::set(array('booking', 'booking_tab'), $strBookingSel);
 
 echo ploopi\skin::get()->open_simplebloc();
 

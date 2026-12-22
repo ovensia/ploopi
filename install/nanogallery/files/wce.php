@@ -7,11 +7,12 @@
  */
 use ploopi\nanogallery\nanogallery;
 
-$objGallery = new nanogallery();
-if($objGallery->open($obj['object_id'])) {
+// La galerie doit être de l'instance que désigne l'objet de l'article
+$objGallery = nanogallery::openGallery($obj['object_id'], $obj['module_id']);
+if (!is_null($objGallery)) {
 	$objGallery->display();
 } else {
-	echo "Galerie {$obj['object_id']} non trouvée.<br>";
+	echo "Galerie ".(int) $obj['object_id']." non trouvée.<br>";
 }
 
 

@@ -100,16 +100,16 @@ switch($op)
 
                 $template_body->assign_block_vars('switch_content_module_system.switch_tickets.tickets' , array(
                                     'ID' => $fields['id'],
-                                    'TITLE' => $fields['title'],
+                                    'TITLE' => ploopi\ticket::displaytitle($fields['title']),
                                     'MESSAGE' => ploopi\str::nl2br($fields['message']),
                                     'DATE' => $ld['date'],
                                     'TIME' => $ld['time'],
                                     'COLOR' => $puce,
-                                    'USER_LOGIN' => $fields['login'],
-                                    'USER_FIRSTNAME' => $fields['firstname'],
-                                    'USER_LASTNAME' => $fields['lastname'],
-                                    'MODULE_LABEL' => $fields['module_label'],
-                                    'OBJECT_LABEL' => $fields['object_label'],
+                                    'USER_LOGIN' => ploopi\str::htmlentities($fields['login']),
+                                    'USER_FIRSTNAME' => ploopi\str::htmlentities($fields['firstname']),
+                                    'USER_LASTNAME' => ploopi\str::htmlentities($fields['lastname']),
+                                    'MODULE_LABEL' => ploopi\str::htmlentities($fields['module_label']),
+                                    'OBJECT_LABEL' => ploopi\str::htmlentities($fields['object_label']),
                                     'OBJECT_SCRIPT' => $fields['script']
                                     )
                                 );
@@ -201,16 +201,16 @@ switch($op)
 
                 $template_body->assign_block_vars('switch_content_module_system.switch_tickets.tickets' , array(
                                     'ID' => $fields['id'],
-                                    'TITLE' => $fields['title'],
+                                    'TITLE' => ploopi\ticket::displaytitle($fields['title']),
                                     'MESSAGE' => ploopi\str::nl2br($fields['message']),
                                     'DATE' => $ld['date'],
                                     'TIME' => $ld['time'],
                                     'COLOR' => $puce,
-                                    'USER_LOGIN' => $fields['sender_login'],
-                                    'USER_FIRSTNAME' => $fields['sender_firstname'],
-                                    'USER_LASTNAME' => $fields['sender_lastname'],
-                                    'MODULE_LABEL' => $fields['module_label'],
-                                    'OBJECT_LABEL' => $fields['object_label'],
+                                    'USER_LOGIN' => ploopi\str::htmlentities($fields['sender_login']),
+                                    'USER_FIRSTNAME' => ploopi\str::htmlentities($fields['sender_firstname']),
+                                    'USER_LASTNAME' => ploopi\str::htmlentities($fields['sender_lastname']),
+                                    'MODULE_LABEL' => ploopi\str::htmlentities($fields['module_label']),
+                                    'OBJECT_LABEL' => ploopi\str::htmlentities($fields['object_label']),
                                     'OBJECT_SCRIPT' => $fields['script']
                                     )
                                 );
@@ -225,7 +225,7 @@ switch($op)
 
                     $template_body->assign_block_vars('switch_content_module_system.switch_tickets.tickets.switch_dest.dest' , array(
                                         'COLOR' => $puce,
-                                        'NAME' => "{$dest['firstname']} {$dest['lastname']} ({$dest['login']})",
+                                        'NAME' => ploopi\str::htmlentities("{$dest['firstname']} {$dest['lastname']} ({$dest['login']})"),
                                         )
                                     );
                 }
@@ -241,6 +241,9 @@ switch($op)
         $user = new ploopi\user();
         $user->open($_SESSION['ploopi']['userid']);
 
+        // Écriture sous l'identité de la session : jeton exigé (celui du frontoffice connecté)
+        if ($op == 'saveprofile' && !ploopi\loader::checktoken()) ploopi\output::redirect('./?modcontent='._PLOOPI_MODULE_SYSTEM.'&op=showprofile');
+
         if ($op == 'saveprofile')
         {
             // Champs de profil seulement, comme dans « Mon espace » (modules/system/public.php) :
@@ -248,6 +251,19 @@ switch($op)
             $arrProfileFields = array('lastname', 'firstname', 'civility', 'entity', 'service', 'service2', 'function', 'rank', 'number', 'phone', 'mobile', 'fax', 'email', 'building', 'floor', 'office', 'address', 'postalcode', 'city', 'country', 'ticketsbyemail', 'servertimezone', 'timezone', 'color', 'comments');
             $arrProfileValues = array();
             foreach($arrProfileFields as $strField) if (isset($_POST["user_{$strField}"])) $arrProfileValues["user_{$strField}"] = $_POST["user_{$strField}"];
+            // Adresse de courriel mal formée : l'adresse enregistrée est conservée (contrôle côté serveur,
+            // en plus du contrôle de saisie de l'écran)
+            $booEmailError = false;
+            if (isset($arrProfileValues['user_email']))
+            {
+                $arrProfileValues['user_email'] = is_string($arrProfileValues['user_email']) ? trim($arrProfileValues['user_email']) : '';
+                if ($arrProfileValues['user_email'] != '' && !ploopi\user::isvalidemail($arrProfileValues['user_email']))
+                {
+                    unset($arrProfileValues['user_email']);
+                    $booEmailError = true;
+                }
+            }
+
             $user->setvalues($arrProfileValues, 'user_');
             $passwordok = true;
             // En mode SSO, le mot de passe Ploopi n'est plus utilisé : la modification est ignorée
@@ -270,7 +286,7 @@ switch($op)
         }
 
         $user->totemplate($template_body, 'USERPROFILE_');
-        $template_body->assign_var('USERPROFILE_VALIDATE' , './?modcontent='._PLOOPI_MODULE_SYSTEM.'&op=saveprofile');
+        $template_body->assign_var('USERPROFILE_VALIDATE' , ploopi\str::htmlentities(ploopi\crypt::urlencode('index.php?modcontent='._PLOOPI_MODULE_SYSTEM.'&op=saveprofile')));
     break;
 
 }

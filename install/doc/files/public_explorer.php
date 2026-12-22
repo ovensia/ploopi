@@ -116,7 +116,7 @@ $arrWhere['folder'] = "f.id_folder = {$currentfolder}";
 if (!$wf_validator && !ploopi\acl::isadmin() && !ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN))
 {
     // Publié (ou propriétaire)
-    $arrWhere['published'] = "(f.published = 1 OR f.id_user = {$_SESSION['ploopi']['userid']})";
+    $arrWhere['published'] = '('.doc_folder_getsqlpublished($_SESSION['ploopi']['moduleid'])." OR f.id_user = {$_SESSION['ploopi']['userid']})";
 
     // Prioriétaire
     $arrWhere['visibility']['user'] = "f.id_user = {$_SESSION['ploopi']['userid']}";
@@ -203,7 +203,7 @@ while ($row = ploopi\db::get()->fetchrow($rs))
         $link_rs = ploopi\db::get()->query("SELECT id, name, foldertype, readonly FROM ploopi_mod_doc_folder WHERE id in ({$row['parents']},{$row['id']})");
         $link_detail = array(' => ');
 
-        while ($link_row = ploopi\db::get()->fetchrow($link_rs)) $link_detail[] = $link_row['name'];
+        while ($link_row = ploopi\db::get()->fetchrow($link_rs)) $link_detail[] = ploopi\str::htmlentities($link_row['name']);
 
         $link = implode(' / ', $link_detail);
     }
@@ -245,7 +245,7 @@ while ($row = ploopi\db::get()->fetchrow($rs))
             'style' => 'text-align:center'
         );
 
-    $values[$c]['description'] = strip_tags($row['description']);
+    $values[$c]['description'] = ploopi\str::htmlentities(strip_tags((string) $row['description']));
     $values[$c]['link'] = ploopi\crypt::urlencode("admin.php?op=doc_browser&currentfolder={$row['id']}");
     $values[$c]['style'] = ($row['published']) ? '' : 'background-color:#ffe0e0;';
     $c++;
@@ -286,9 +286,10 @@ $sql = "
     WHERE   {$strWhere}
 ";
 
-ploopi\db::get()->query($sql);
+// Résultat nommé : les contrôles de droits de la boucle lancent leurs propres requêtes
+$rs = ploopi\db::get()->query($sql);
 
-while ($row = ploopi\db::get()->fetchrow())
+while ($row = ploopi\db::get()->fetchrow($rs))
 {
     $ksize = sprintf("%.02f",$row['size']/1024);
     $ldate = ploopi\date::timestamp2local($row['timestp_modify']);
@@ -361,7 +362,7 @@ while ($row = ploopi\db::get()->fetchrow())
             'style' => 'text-align:center'
         );
 
-    $values[$c]['description'] = strip_tags($row['description']);
+    $values[$c]['description'] = ploopi\str::htmlentities(strip_tags((string) $row['description']));
     $values[$c]['link'] = ploopi\crypt::urlencode("admin.php?op=doc_fileform&currentfolder={$currentfolder}&docfile_md5id={$row['md5id']}&docfile_tab=open");
     $values[$c]['style'] = '';
     $c++;
@@ -408,9 +409,10 @@ $sql = "
     WHERE       {$strWhere}
 ";
 
-ploopi\db::get()->query($sql);
+// Résultat nommé : les contrôles de droits de la boucle lancent leurs propres requêtes
+$rs = ploopi\db::get()->query($sql);
 
-while ($row = ploopi\db::get()->fetchrow())
+while ($row = ploopi\db::get()->fetchrow($rs))
 {
     $ksize = sprintf("%.02f",$row['size']/1024);
     $ldate = ploopi\date::timestamp2local($row['timestp_create']);
@@ -438,7 +440,7 @@ while ($row = ploopi\db::get()->fetchrow())
         <a title="Télécharger (ZIP)" style="display:block;float:right;" href="'.ploopi\crypt::urlencode("admin-light.php?ploopi_op=doc_filedownloadzip&docfiledraft_md5id={$row['md5id']}").'"><img src="./modules/doc/img/ico_download_zip.png" /></a>
     ';
 
-    $name = $row['name'];
+    $name = ploopi\str::htmlentities($row['name']);
     if ($row['id_docfile']) $name .= ($row['dfname'] != $row['name']) ? " (nouvelle version de &laquo; ".ploopi\str::htmlentities($row['dfname'])." &raquo;)" : ' (nouvelle version)';
 
     $values[$c]['values']['label'] =
@@ -481,7 +483,7 @@ while ($row = ploopi\db::get()->fetchrow())
             'style' => 'text-align:center'
         );
 
-    $values[$c]['description'] = strip_tags($row['description']);
+    $values[$c]['description'] = ploopi\str::htmlentities(strip_tags((string) $row['description']));
     $values[$c]['link'] = ploopi\crypt::urlencode("admin-light.php?ploopi_op=doc_filedownload&docfiledraft_md5id={$row['md5id']}");
     $values[$c]['style'] = 'background-color:#ffe0e0;';
     $c++;

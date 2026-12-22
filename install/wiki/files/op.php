@@ -151,6 +151,9 @@ if (ploopi\acl::ismoduleallowed('wiki'))
             $objWikiPage = new wiki_page();
             if ($objWikiPage->open($strWikiPageId))
             {
+                // Le verrou vaut aussi pour la suppression, comme dans public_view.php
+                if (!empty($objWikiPage->fields['locked'])) ploopi\system::kill();
+
                 ploopi\search_index::remove(_WIKI_OBJECT_PAGE, $strWikiPageId);
                 $objWikiPage->delete();
 
@@ -211,6 +214,9 @@ if (ploopi\acl::ismoduleallowed('wiki'))
                     $objWikiPage = new wiki_page();
                     if (!$objWikiPageVerif->open($_POST['wiki_page_newid']) && $objWikiPage->open($_GET['wiki_page_id']))
                     {
+                        // Le verrou vaut aussi pour le renommage, comme dans public_view.php
+                        if (!empty($objWikiPage->fields['locked'])) ploopi\system::kill();
+
                         $objWikiPage->rename($_POST['wiki_page_newid'], isset($_POST['wiki_page_rename_redirect']));
                         ploopi\user_action_log::record(_WIKI_ACTION_PAGE_RENAME, "{$_GET['wiki_page_id']} -> {$_POST['wiki_page_newid']}");
                         ploopi\output::redirect_trusted("admin.php?wiki_page_id=".urlencode($objWikiPage->fields['id']));

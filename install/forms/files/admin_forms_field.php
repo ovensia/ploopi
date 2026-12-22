@@ -48,6 +48,8 @@ $field = new formsField();
 
 if (!empty($_GET['field_id']) && is_numeric($_GET['field_id']) && $field->open($_GET['field_id']))
 {
+    // Le champ doit appartenir au formulaire ouvert par admin_forms_modify.php
+    if ($field->fields['id_form'] != $objForm->fields['id']) ploopi\output::redirect('admin.php');
     $title = _FORMS_FIELDMODIFICATION;
 }
 else
@@ -202,6 +204,7 @@ if (!$field->new) $arrParams[] = "field_id={$field->fields['id']}";
                     <select class="select" name="f_formfield" style="width:200px;">
                     <?php
 
+                    // Champs réservés aux administrateurs exclus, sauf le champ déjà lié (sans quoi l'enregistrement changerait la liaison)
                     ploopi\db::get()->query( "
                                 SELECT  forms.label, field.*
                                 FROM    ploopi_mod_forms_form forms,
@@ -210,6 +213,7 @@ if (!$field->new) $arrParams[] = "field_id={$field->fields['id']}";
                                 AND     field.separator = 0
                                 AND     field.captcha = 0
                                 AND     field.html = 0
+                                AND     (field.option_adminonly = 0 OR field.id = ".($field->fields['type'] == 'tablelink' ? (int)$field->fields['values'] : 0).")
                                 ORDER BY label, position
                                 ");
 

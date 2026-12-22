@@ -203,7 +203,7 @@ up()
     php -S "127.0.0.1:${PORT}" -t "$RACINE" \
         -d session.save_path="$SESSIONS" \
         -d request_order= -d variables_order=EGPCS \
-        -d short_open_tag=On \
+        -d short_open_tag=Off \
         -d display_errors=Off \
         -d sendmail_path="sh ${RACINE}/tests/sendmail.sh ${COURRIELS}" \
         "${RACINE}/tests/routeur.php" > "$JOURNAL" 2>&1 &

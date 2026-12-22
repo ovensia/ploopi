@@ -216,8 +216,15 @@ class mimethumb
         $this->strPathFile = $pathfile;
         $this->strExtension = fs::file_getextension($pathfile);
 
+        // Extension libre (tout ce qui suit le dernier point) : hors de ce motif, vignette par défaut
+        if (!preg_match('/^[a-z0-9]{1,10}$/i', $this->strExtension))
+        {
+            $this->getMimeTypeDefault();
+            return true;
+        }
+
         // Recupération du type mime
-        $sqlMime = $db->query("SELECT `mimetype`, `filetype`, `group` FROM ploopi_mimetype WHERE ext = '{$this->strExtension}'");
+        $sqlMime = $db->query("SELECT `mimetype`, `filetype`, `group` FROM ploopi_mimetype WHERE ext = '".$db->addslashes($this->strExtension)."'");
         if($db->numrows($sqlMime))
         {
             $fieldMime = $db->fetchrow($sqlMime);
@@ -297,14 +304,13 @@ class mimethumb
                                 $this->strPathFile = $this->strPathFile.'[0]';
                                 break;
                             case 'CIN':
-                                $strParam[] = '$thumb->setImageGamma(1.7);';
+                                $strParam[] = 'gamma';
                                 break;
                             case 'CMYK':
                             case 'CMYKA':
                             case 'RGB':
                             case 'GREY':
-                                $strParam[] = '$thumb->setImageDepth(8);';
-                                $strParam[] = '$thumb->setSize(640x640);';
+                                $strParam[] = 'depth';
                                 break;
                             default:
                                 break;
@@ -409,10 +415,11 @@ class mimethumb
             $thumb->setImageColorspace(1);
             $thumb->setBackgroundColor($color);
 
-            if(!empty($arrParam))
+            // Réglages par format, sans eval()
+            if (is_array($arrParam))
             {
-                foreach ($arrParam as $strParam)
-                    eval($strParam);
+                if (in_array('gamma', $arrParam, true)) $thumb->setImageGamma(1.7);
+                if (in_array('depth', $arrParam, true)) $thumb->setImageDepth(8);
             }
 
 

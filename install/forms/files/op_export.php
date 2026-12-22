@@ -43,7 +43,7 @@ include_once './modules/forms/classes/formsForm.php';
 // Le formulaire doit relever de l'instance courante, sur laquelle le droit d'exporter a été vérifié
 $objForm = formsForm::openInModule(isset($_GET['forms_id']) ? $_GET['forms_id'] : null);
 
-if (empty($_GET['forms_export_format']) || !$objForm) ploopi\system::kill();
+if (empty($_GET['forms_export_format']) || !$objForm || !$objForm->isAccessible()) ploopi\system::kill();
 
 $objForm->export($_GET['forms_export_format']);
 

@@ -72,33 +72,41 @@ switch($menu)
         global $headingid;
         global $articleid;
 
-        if (isset($_GET['type'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['type'] = $_GET['type'];
+        if (isset($_GET['type'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'type'), $_GET['type']);
 
-        if (isset($_POST['webedit_display_type'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['display_type'] = $_POST['webedit_display_type'];
+        if (isset($_POST['webedit_display_type'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'display_type'), $_POST['webedit_display_type']);
 
         // heading id
         if (!empty($_GET['headingid']) && (is_numeric($_GET['headingid']) || $_GET['headingid'] == 'b'))
         {
-            $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['headingid'] = $_GET['headingid'];
-            $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['articleid'] = '';
+            ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'headingid'), $_GET['headingid']);
+            ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'articleid'), '');
         }
 
         // article id
         if (!empty($_GET['articleid']) && is_numeric($_GET['articleid']))
         {
-            $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['articleid'] = $_GET['articleid'];
+            ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'articleid'), $_GET['articleid']);
         }
 
-        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['type'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['type'] = 'draft';
-        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['headingid'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['headingid'] = '';
-        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['articleid'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['articleid'] = '';
-        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['treeview_display'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['treeview_display'] = 'block';
-        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['display_type'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['display_type'] = $_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['display_type'];
+        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['type'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'type'), 'draft');
+        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['headingid'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'headingid'), '');
+        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['articleid'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'articleid'), '');
+        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['treeview_display'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'treeview_display'), 'block');
+        if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['display_type'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'display_type'), $_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['display_type']);
 
         $type = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['type'];
         $headingid = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['headingid'];
         $articleid = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['articleid'];
         $display_type = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['display_type'];
+
+        // Une rubrique d'une autre instance est inconnue ici : aucune action ne porte sur elle
+        if (is_numeric($headingid) && !webedit_openheading($headingid)) $headingid = '';
+
+        // Champs que proposent les formulaires d'article et de bloc : seuls repris à l'enregistrement
+        $arrChampsArticle = array('reference', 'title', 'metatitle', 'metakeywords', 'metadescription', 'author', 'version', 'visible', 'comments_allowed', 'disabledfilter', 'tags', 'status', 'timestp', 'timestp_published', 'timestp_unpublished');
+        $arrChampsBloc = array('title', 'author', 'version', 'disabledfilter', 'status', 'timestp');
+        if (ploopi\acl::isadmin()) array_push($arrChampsBloc, 'width', 'height');
 
         switch($op)
         {
@@ -187,8 +195,7 @@ switch($menu)
                         ploopi\subscription::notify(_WEBEDIT_OBJECT_HEADING, 'b', _WEBEDIT_ACTION_CATEGORY_EDIT, 'Blocs', array_keys($arrUsers), 'Cet objet à été modifié');
                         /* FIN ABONNEMENT */
 
-                        ploopi\validation::add(_WEBEDIT_OBJECT_HEADING, $headingid);
-                        ploopi\validation::add(_WEBEDIT_OBJECT_HEADING_BACK_EDITOR, $headingid);
+                        webedit_saveaccreditations($headingid);
                     }
                     else
                     {
@@ -222,15 +229,23 @@ switch($menu)
                                 // Mise à jour de la nouvelle position.
                                 $heading->fields['position'] = $newposition;
                             }
-                            $heading->setvalues($_POST,'webedit_heading_');
+
+                            $arrChampsRubrique = array('label', 'description', 'template', 'color', 'posx', 'posy', 'content_type', 'url', 'url_window', 'visible', 'feed_enabled', 'subscription_enabled', 'sortmode', 'free1', 'free2');
+                            // Identifiant d'article, ou de rubrique précédé de h
+                            if (isset($_POST['webedit_heading_linkedpage']) && is_string($_POST['webedit_heading_linkedpage']) && preg_match('/^(h?[0-9]+)?\z/', $_POST['webedit_heading_linkedpage'])) $arrChampsRubrique[] = 'linkedpage';
+                            // Comme à l'écran : la confidentialité et les partages relèvent de l'action « accès »
+                            $booGestionAcces = ploopi\acl::isactionallowed(_WEBEDIT_ACTION_ACCESS_MANAGE);
+                            if ($booGestionAcces) array_push($arrChampsRubrique, 'private', 'private_visible');
+
+                            webedit_setvalues($heading, 'webedit_heading_', $arrChampsRubrique);
 
                             // Contrôle si pas de boucle infinie en redirection de page/rubrique
                             if(!empty($_POST['webedit_heading_linkedpage']) && webedit_ctrl_infinite_loops_redirect($headingid,$_POST['webedit_heading_linkedpage'])) $heading->fields['linkedpage'] = 0;
 
                             if (empty($_POST['webedit_heading_visible'])) $heading->fields['visible'] = 0;
                             if (empty($_POST['webedit_heading_url_window'])) $heading->fields['url_window'] = 0;
-                            if (empty($_POST['webedit_heading_private'])) $heading->fields['private'] = 0;
-                            if (empty($_POST['webedit_heading_private_visible'])) $heading->fields['private_visible'] = 0;
+                            if ($booGestionAcces && empty($_POST['webedit_heading_private'])) $heading->fields['private'] = 0;
+                            if ($booGestionAcces && empty($_POST['webedit_heading_private_visible'])) $heading->fields['private_visible'] = 0;
 
                             if (empty($_POST['webedit_heading_feed_enabled'])) $heading->fields['feed_enabled'] = 0;
                             if (empty($_POST['webedit_heading_subscription_enabled'])) $heading->fields['subscription_enabled'] = 0;
@@ -253,11 +268,13 @@ switch($menu)
                             /* FIN ABONNEMENT */
 
                             // Enregistrement des partages si la rubrique est privée
-                            if (!$heading->fields['private']) unset($_SESSION['ploopi']['share']['users_selected']);
-                            ploopi\share::add(_WEBEDIT_OBJECT_HEADING, $heading->fields['id']);
+                            if ($booGestionAcces)
+                            {
+                                if (!$heading->fields['private']) ploopi\session::del(array('ploopi', 'share', 'users_selected'));
+                                ploopi\share::add(_WEBEDIT_OBJECT_HEADING, $heading->fields['id']);
+                            }
 
-                            ploopi\validation::add(_WEBEDIT_OBJECT_HEADING, $heading->fields['id']);
-                            ploopi\validation::add(_WEBEDIT_OBJECT_HEADING_BACK_EDITOR, $heading->fields['id']);
+                            webedit_saveaccreditations($heading->fields['id']);
                         }
                     }
 
@@ -316,6 +333,7 @@ switch($menu)
                     }
                     else ploopi\output::redirect('admin.php');
                 }
+                else ploopi\output::redirect('admin.php');
             break;
 
             case 'article_selectfile':
@@ -323,17 +341,20 @@ switch($menu)
             break;
 
             case 'bloc_save':
-                if ((ploopi\acl::isactionallowed(_WEBEDIT_ACTION_ARTICLE_EDIT) || webedit_isEditor($headingid) || webedit_isValidator($headingid)) && $type == 'draft')
+                $article = new webedit_article('draft');
+                $booNouveau = empty($_POST['articleid']) || !is_numeric($_POST['articleid']) || !$article->open($_POST['articleid']);
+
+                // Un bloc de l'instance, et le droit sur les blocs, quelle que soit la rubrique en session
+                if ($type == 'draft' && webedit_isarticleallowed('b') && ($booNouveau || ($article->fields['id_module'] == $_SESSION['ploopi']['moduleid'] && $article->fields['id_heading'] == 0)))
                 {
+                    $headingid = 'b';
 
                     $tablename = 'ploopi_mod_webedit_article_draft';
 
                     $strTypeTicket = '';
 
-                    $article = new webedit_article('draft');
-
                     // nouveau bloc ?
-                    if (empty($_POST['articleid']) || !is_numeric($_POST['articleid']) || !$article->open($_POST['articleid']))
+                    if ($booNouveau)
                     {
                         $strTypeTicket = 'new';
                         $article->init_description();
@@ -358,7 +379,7 @@ switch($menu)
                     // article modifiable, on enregistre les nouvelles données
                     if ($article->fields['status'] != 'wait')
                     {
-                        $article->setvalues($_POST,'webedit_article_');
+                        webedit_setvalues($article, 'webedit_article_', $arrChampsBloc);
 
                         if (isset($_POST['fck_webedit_article_content'])) $article->fields['content'] = $_POST['fck_webedit_article_content'];
 
@@ -370,7 +391,7 @@ switch($menu)
                         if (empty($_POST['webedit_article_disabledfilter'])) $article->fields['disabledfilter'] = 0;
 
                     }
-                    else $article->setvalues($_POST,'webedit_article_');
+                    else webedit_setvalues($article, 'webedit_article_', $arrChampsBloc);
 
                     // récupère les validateurs
                     $arrWfUsers = array('group' => array(), 'user' => array());
@@ -445,7 +466,7 @@ switch($menu)
                     // on envoie un ticket de demande de validation si l'utilisateur n'est pas un validateur
                     if ($sendtickets && !$booWfVal)
                     {
-                        $_SESSION['ploopi']['tickets']['users_selected'] = $arrWfUsersOnly;
+                        ploopi\session::set(array('ploopi', 'tickets', 'users_selected'), $arrWfUsersOnly);
                         ploopi\ticket::send("Demande de validation de l'article <strong>\"{$article->fields['title']}\"</strong> (module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']})", "Ceci est un message automatique envoyé suite à une demande de validation de l'article \"{$article->fields['title']}\" du module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']}<br /><br />Vous pouvez accéder à cet article pour le valider en cliquant sur le lien ci-dessous.", true, 0, _WEBEDIT_OBJECT_ARTICLE_ADMIN, $article->fields['id'], $article->fields['title']);
                     }
 
@@ -460,23 +481,33 @@ switch($menu)
 
             case 'article_save':
 
-                if ((ploopi\acl::isactionallowed(_WEBEDIT_ACTION_ARTICLE_EDIT) || webedit_isEditor($headingid) || webedit_isValidator($headingid)) && $type == 'draft')
+                $article = new webedit_article('draft');
+                $booNouveau = empty($_POST['articleid']) || !is_numeric($_POST['articleid']) || !$article->open($_POST['articleid']);
+
+                /**
+                 * Le droit porte sur la rubrique réelle de l'article (celle de la session pour un
+                 * nouvel article), dans l'instance courante. Un bloc s'enregistre par bloc_save.
+                 */
+                $intRubrique = is_numeric($booNouveau ? $headingid : $article->fields['id_heading']) ? (int) ($booNouveau ? $headingid : $article->fields['id_heading']) : 0;
+
+                if ($type == 'draft' && $intRubrique > 0 && webedit_isarticleallowed($intRubrique) && ($booNouveau || $article->fields['id_module'] == $_SESSION['ploopi']['moduleid']))
                 {
                     $tablename = 'ploopi_mod_webedit_article_draft';
 
                     $strTypeTicket = '';
 
-                    $article = new webedit_article('draft');
+                    // Rubrique de destination : à défaut de droit sur elle, l'article reste où il est
+                    if (isset($_POST['webedit_article_id_heading']) && is_numeric($_POST['webedit_article_id_heading']) && (int) $_POST['webedit_article_id_heading'] > 0 && webedit_isarticleallowed((int) $_POST['webedit_article_id_heading'])) $intRubrique = (int) $_POST['webedit_article_id_heading'];
 
                     // article existant ?
-                    if (!empty($_POST['articleid']) && is_numeric($_POST['articleid']) && $article->open($_POST['articleid']))
+                    if (!$booNouveau)
                     {
                         // modification de la rubrique parent
                         // => modification de la position de l'article et des autres articles de la rubrique courante
-                        if (isset($_POST['webedit_article_id_heading']) && is_numeric($_POST['webedit_article_id_heading']) && $_POST['webedit_article_id_heading'] != $article->fields['id_heading'])
+                        if ($intRubrique != $article->fields['id_heading'])
                         {
                             // on recherche la nouvelle position de l'article dans sa nouvelle rubrique
-                            $select = "Select max(position) as maxpos from {$tablename} WHERE id_heading = {$_POST['webedit_article_id_heading']}";
+                            $select = "Select max(position) as maxpos from {$tablename} WHERE id_heading = {$intRubrique}";
                             ploopi\db::get()->query($select);
                             $fields = ploopi\db::get()->fetchrow();
                             $maxpos = $fields['maxpos'];
@@ -485,8 +516,9 @@ switch($menu)
                             // on remonte les articles de la rubrique actuelle
                             ploopi\db::get()->query("UPDATE {$tablename} SET position = position - 1 WHERE position > {$article->fields['position']} AND id_heading = {$article->fields['id_heading']}");
 
-                            // on affecte la nouvelle position à l'article
+                            // on affecte la nouvelle position et la nouvelle rubrique à l'article
                             $article->fields['position'] = $maxpos+1;
+                            $article->fields['id_heading'] = $intRubrique;
                         }
                         else // si la rubrique parent n'est pas modifiée
                         {
@@ -501,7 +533,7 @@ switch($menu)
                                     if ($newposition < 1) $newposition = 1;
                                     else
                                     {
-                                        $select = "Select max(position) as maxpos from {$tablename} WHERE id_heading = {$headingid}";
+                                        $select = "Select max(position) as maxpos from {$tablename} WHERE id_heading = {$intRubrique}";
                                         ploopi\db::get()->query($select);
                                         $fields = ploopi\db::get()->fetchrow();
                                         if ($newposition > $fields['maxpos']) $newposition = $fields['maxpos'];
@@ -529,14 +561,14 @@ switch($menu)
 
                         $article->init_description();
                         $article->setuwm();
-                        $select = "Select max(position) as maxpos from {$tablename} WHERE id_heading = {$headingid}";
+                        $select = "Select max(position) as maxpos from {$tablename} WHERE id_heading = {$intRubrique}";
                         ploopi\db::get()->query($select);
                         $fields = ploopi\db::get()->fetchrow();
                         $maxpos = $fields['maxpos'];
                         if (!is_numeric($maxpos)) $maxpos = 0;
                         unset($article->fields['id']);
                         $article->fields['position'] = $maxpos+1;
-                        $article->fields['id_heading'] = $headingid;
+                        $article->fields['id_heading'] = $intRubrique;
                     }
 
                     /*
@@ -555,7 +587,7 @@ switch($menu)
                     // article modifiable, on enregistre les nouvelles données
                     if ($article->fields['status'] != 'wait')
                     {
-                        $article->setvalues($_POST,'webedit_article_');
+                        webedit_setvalues($article, 'webedit_article_', $arrChampsArticle);
 
                         if (isset($_POST['fck_webedit_article_headcontent'])) $article->fields['headcontent'] = $_POST['fck_webedit_article_headcontent'];
                         if (isset($_POST['fck_webedit_article_content'])) $article->fields['content'] = $_POST['fck_webedit_article_content'];
@@ -574,21 +606,21 @@ switch($menu)
 
                     }
                     else {
-                        $article->setvalues($_POST, 'webedit_article_');
+                        webedit_setvalues($article, 'webedit_article_', $arrChampsArticle);
                         if (!empty($_POST['webedit_article_timestp_published'])) $article->fields['timestp_published'] = ploopi\date::local2timestamp($_POST['webedit_article_timestp_published']);
                         if (!empty($_POST['webedit_article_timestp_unpublished'])) $article->fields['timestp_unpublished'] = ploopi\date::local2timestamp($_POST['webedit_article_timestp_unpublished']);
                         if (!empty($_POST['webedit_article_timestp'])) $article->fields['timestp'] = ploopi\date::local2timestamp($_POST['webedit_article_timestp']);
                     }
 
 
-                    // récupère les validateurs
+                    // récupère les validateurs de la rubrique où l'article est publié
                     $arrWfUsers = array('group' => array(), 'user' => array());
                     $arrWfUsersOnly = array(); // utilisateurs uniquement (groupes compris)
-                    $arrWf = ploopi\validation::get(_WEBEDIT_OBJECT_HEADING, $headingid);
-                    $intWfHeadingId = $headingid;
+                    $arrWf = ploopi\validation::get(_WEBEDIT_OBJECT_HEADING, $intRubrique);
+                    $intWfHeadingId = $intRubrique;
 
                     $objHeading = new webedit_heading();
-                    $objHeading->open($headingid);
+                    $objHeading->open($intRubrique);
 
                     if (empty($arrWf)) // pas de validateur pour cette rubrique, on recherche sur les parents
                     {
@@ -638,7 +670,7 @@ switch($menu)
                     /* DEBUT ABONNEMENT (BACKOFFICE && FRONTOFFICE) */
 
                     // on construit la liste des objets parents (y compris l'objet courant)
-                    $arrHeadingList = preg_split('/;/', "{$objHeading->fields['parents']};{$objHeading->fields['id']}");
+                    $arrHeadingList = array_map('intval', explode(';', "{$objHeading->fields['parents']};{$objHeading->fields['id']}"));
 
                     switch($strTypeTicket)
                     {
@@ -657,7 +689,7 @@ switch($menu)
                                     SELECT  *
                                     FROM    ploopi_mod_webedit_heading_subscriber
                                     WHERE   id_module = {$_SESSION['ploopi']['moduleid']}
-                                    AND     id_heading IN (".implode(',', $arrHeadingList).")
+                                    AND     id_heading IN (".implode(',', webedit_subscription_headings($intRubrique)).")
                                     AND     validated = 1
                                     ";
 
@@ -713,7 +745,7 @@ switch($menu)
                     // on envoie un ticket de demande de validation si l'utilisateur n'est pas un validateur
                     if ($sendtickets && !$booWfVal)
                     {
-                        $_SESSION['ploopi']['tickets']['users_selected'] = $arrWfUsersOnly;
+                        ploopi\session::set(array('ploopi', 'tickets', 'users_selected'), $arrWfUsersOnly);
                         ploopi\ticket::send("Demande de validation de l'article <strong>\"{$article->fields['title']}\"</strong> (module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']})", "Ceci est un message automatique envoyé suite à une demande de validation de l'article \"{$article->fields['title']}\" du module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']}<br /><br />Vous pouvez accéder à cet article pour le valider en cliquant sur le lien ci-dessous.", true, 0, _WEBEDIT_OBJECT_ARTICLE_ADMIN, $article->fields['id'], $article->fields['title']);
                     }
 
@@ -760,16 +792,17 @@ switch($menu)
             break;
 
             case 'article_delete':
-                if ((ploopi\acl::isactionallowed(_WEBEDIT_ACTION_ARTICLE_EDIT) || webedit_isEditor($headingid)) && $type == 'draft')
+                if ($type == 'draft' && !empty($_GET['articleid']) && is_numeric($_GET['articleid']))
                 {
-                    $article = new webedit_article($type);
-                    if (!empty($_GET['articleid']) && is_numeric($_GET['articleid']) && $article->open($_GET['articleid']))
+                    // Le droit porte sur la rubrique de l'article, dans l'instance courante
+                    if (($article = webedit_openarticle($type, $_GET['articleid'])) && webedit_isarticleallowed($article->fields['id_heading'], false))
                     {
 
                         /* DEBUT ABONNEMENT */
 
                         $objHeading = new webedit_heading();
-                        $objHeading->open($headingid);
+                        // Un bloc n'a pas de rubrique
+                        if (!$objHeading->open($article->fields['id_heading'])) $objHeading->init_description();
 
                         // on construit la liste des objets parents (y compris l'objet courant)
                         $arrHeadingList = preg_split('/;/', "{$objHeading->fields['parents']};{$objHeading->fields['id']}");
@@ -805,18 +838,19 @@ switch($menu)
 
                 if ($op == 'article_modify')
                 {
-                    $article = new webedit_article($type);
-                    if ($article->open($articleid))
+                    if ($article = webedit_openarticle($type, $articleid))
                     {
-                       $headingid = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['headingid'] = $article->fields['id_heading'] ? $article->fields['id_heading'] : 'b';
+                       $headingid = $article->fields['id_heading'] ? $article->fields['id_heading'] : 'b';
+                       ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'headingid'), $headingid);
                     }
                     else
                     {
-                        $type = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['type'] = 'draft';
-                        $article = new webedit_article($type);
-                        if ($article->open($articleid))
+                        $type = 'draft';
+                        ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'type'), $type);
+                        if ($article = webedit_openarticle($type, $articleid))
                         {
-                            $headingid = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['headingid'] = $article->fields['id_heading'] ? $article->fields['id_heading'] : 'b';
+                            $headingid = $article->fields['id_heading'] ? $article->fields['id_heading'] : 'b';
+                            ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'headingid'), $headingid);
                         }
                         else // article inconnu
                         {
@@ -826,6 +860,8 @@ switch($menu)
 
                     if ($headingid == 'b') $op = 'bloc_modify';
                 }
+                // bloc inconnu
+                elseif ($op == 'bloc_modify' && !webedit_openarticle('draft', $articleid)) ploopi\output::redirect('admin.php');
 
                 echo ploopi\skin::get()->create_pagetitle(ploopi\str::htmlentities($_SESSION['ploopi']['modulelabel']));
                 echo ploopi\skin::get()->open_simplebloc('Gestion du contenu');
@@ -862,7 +898,11 @@ switch($menu)
                             $articles = webedit_getarticles();
                             $blocs = webedit_getarticles(-1, true);
 
-                            if ((empty($headingid) || !isset($headings['list'][$headingid])) && $headingid != 'b') $headingid = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['headingid'] = $headings['tree'][0][0];
+                            if ((empty($headingid) || !isset($headings['list'][$headingid])) && $headingid != 'b')
+                            {
+                                $headingid = $headings['tree'][0][0];
+                                ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'headingid'), $headingid);
+                            }
 
                             $treeview = webedit_gettreeview($headings, $articles);
 

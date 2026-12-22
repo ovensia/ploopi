@@ -53,6 +53,37 @@ abstract class userselect
     }
 
     /**
+     * Cet utilisateur ou ce groupe est-il de ceux que proposent les recherches share_search_users et
+     * validation_search_users : rattaché à un espace qui porte l'instance courante, selon sa vue inverse ?
+     *
+     * @param string $strType 'user' ou 'group'
+     * @param mixed $mixId identifiant reçu de la requête
+     * @return boolean
+     */
+    public static function isallowed($strType, $mixId)
+    {
+        if (!is_string($mixId) || !ctype_digit($mixId) || empty($_SESSION['ploopi']['moduleid'])) return false;
+
+        $db = db::get();
+        $intId = (int) $mixId;
+        $strEspaces = '
+            FROM        ploopi_module_workspace mw
+            INNER JOIN  %s
+            WHERE       mw.id_module = '.((int) $_SESSION['ploopi']['moduleid']).'
+            AND         mw.id_workspace IN ('.system::viewworkspaces_inv().')
+            AND         %s = '.$intId.'
+            LIMIT       1
+        ';
+
+        $rs = $db->query('SELECT 1 '.sprintf($strEspaces, 'ploopi_workspace_group wg ON wg.id_workspace = mw.id_workspace'.($strType == 'group' ? '' : ' INNER JOIN ploopi_group_user gu ON gu.id_group = wg.id_group'), $strType == 'group' ? 'wg.id_group' : 'gu.id_user'));
+        if ($db->numrows($rs)) return true;
+        if ($strType == 'group') return false;
+
+        $rs = $db->query('SELECT 1 '.sprintf($strEspaces, 'ploopi_workspace_user wu ON wu.id_workspace = mw.id_workspace', 'wu.id_user'));
+        return $db->numrows($rs) > 0;
+    }
+
+    /**
      * Bloc de choix : titre, recherche, résultats, sélection.
      *
      * @param string $strKind 'share' ou 'validation'

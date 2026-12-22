@@ -186,12 +186,14 @@ class annotation extends data_object
         // generate annotation id
         $id_annotation = md5("{$_SESSION['ploopi']['moduleid']}_{$id_object}_".addslashes((string) $id_record));
 
-        $_SESSION['annotation'][$id_annotation] =
-            array(
-                'id_object' => $id_object,
-                'id_record' => $id_record,
-                'object_label' => $object_label
-            );
+        session::set(array('annotation', $id_annotation), array(
+            'id_object' => $id_object,
+            'id_record' => $id_record,
+            'object_label' => $object_label,
+            // Instance du bloc affiché : lue et écrite telle quelle par les opérations, dont la requête
+            // peut désigner une autre instance
+            'id_module' => $_SESSION['ploopi']['moduleid']
+        ));
         ?>
         <div id="ploopiannotation_<?php echo $id_annotation; ?>">
         <?php annotation::display_refresh($id_annotation); ?>
@@ -205,10 +207,11 @@ class annotation extends data_object
      *
      * @param int $id_object identifiant de l'objet
      * @param string $id_record identifiant de l'enregistrement
+     * @param int $id_module identifiant de l'instance
      * @return array [id => ['fields' => …, 'tags' => [id_tag => tag]]]
      */
 
-    private static function getlist($id_object, $id_record)
+    private static function getlist($id_object, $id_record, $id_module)
     {
         $db = db::get();
 
@@ -228,7 +231,7 @@ class annotation extends data_object
 
                     WHERE       a.id_record = '".$db->addslashes($id_record)."'
                     AND         a.id_object = ".((int) $id_object)."
-                    AND         a.id_module = ".((int) $_SESSION['ploopi']['moduleid'])."
+                    AND         a.id_module = ".((int) $id_module)."
                     AND         (a.private = 0
                     OR          (a.private = 1 AND a.id_user = ".((int) $_SESSION['ploopi']['userid'])."))
                     ORDER BY    a.date_annotation DESC, a.id DESC
@@ -262,7 +265,7 @@ class annotation extends data_object
     {
         $skin = skin::get();
         $strId = str::htmlentities($id_annotation);
-        $array_anno = self::getlist($id_object, $id_record);
+        $array_anno = self::getlist($id_object, $id_record, $_SESSION['annotation'][$id_annotation]['id_module']);
         ?>
         <section class="p4-anno" data-p4-anno="<?php echo $strId; ?>">
             <button type="button" class="p4-anno-toggle" id="annotation_count_<?php echo $strId; ?>" data-p4-anno-toggle aria-expanded="<?php echo $booShow ? 'true' : 'false'; ?>" aria-controls="annotation_list_<?php echo $strId; ?>">
@@ -375,17 +378,21 @@ class annotation extends data_object
 
     public static function display_refresh($id_annotation)
     {
+        // Seul un identifiant produit par display() (empreinte connue de la session) est ressorti dans la page
+        if (!is_string($id_annotation) || !isset($_SESSION['annotation'][$id_annotation]['id_module'])) return;
+
         $db = db::get();
 
         $id_object = $_SESSION['annotation'][$id_annotation]['id_object'];
         $id_record = $_SESSION['annotation'][$id_annotation]['id_record'];
+        $id_module = (int) $_SESSION['annotation'][$id_annotation]['id_module'];
 
         $select =   "
                     SELECT      count(*) as c
                     FROM        ploopi_annotation a
                     WHERE       a.id_record = '".$db->addslashes($id_record)."'
                     AND         a.id_object = {$id_object}
-                    AND         a.id_module = {$_SESSION['ploopi']['moduleid']}
+                    AND         a.id_module = {$id_module}
                     AND         (a.private = 0
                     OR          (a.private = 1 AND a.id_user = {$_SESSION['ploopi']['userid']}))
                     ";
@@ -413,7 +420,7 @@ class annotation extends data_object
 
             <div style="display:<?php echo ($annotation_show) ? 'block' : 'none'; ?>;" id="annotation_list_<?php echo $id_annotation; ?>">
                 <?php
-                $array_anno = self::getlist($id_object, $id_record);
+                $array_anno = self::getlist($id_object, $id_record, $_SESSION['annotation'][$id_annotation]['id_module']);
 
                 foreach($array_anno as $anno)
                 {

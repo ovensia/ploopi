@@ -62,6 +62,11 @@ switch($ploopi_op)
         // Chemin complet actuel (incluant basepath)
         $strCurrentPath = $_SESSION['filexplorer'][$_GET['filexplorer_id']]['basepath']._PLOOPI_SEP.$strCurrentFolder;
 
+        // Confinement au dossier de base, liens symboliques et « .. » résolus
+        $strBase = realpath($_SESSION['filexplorer'][$_GET['filexplorer_id']]['basepath']);
+        $strReel = realpath($strCurrentPath);
+        if ($strBase === false || $strReel === false || ($strReel !== $strBase && strpos($strReel, rtrim($strBase, _PLOOPI_SEP)._PLOOPI_SEP) !== 0)) ploopi\system::kill();
+
         ?>
         <div id="filexplorer">
             <div class="documents_browser">

@@ -51,6 +51,9 @@ echo ploopi\skin::get()->open_simplebloc(_SYSTEM_MODULESELECTED);
 $modules = $workspace->getmodules();
 usort($modules, function($a, $b) { return strcasecmp($a['instancename'], $b['instancename']); });
 
+// Seulement un module rattaché à cet espace
+if (isset($idmodule) && !in_array($idmodule, array_column($modules, 'instanceid'))) unset($idmodule);
+
 if (empty($modules))
 {
     ?>

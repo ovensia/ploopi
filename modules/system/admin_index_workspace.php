@@ -89,7 +89,7 @@ echo ploopi\skin::get()->open_simplebloc();
                 }
 
                 $sizeof_workspaces = sizeof($workspace->getchildren());
-                $sizeof_users = sizeof($workspace->getusers());
+                $sizeof_users = sizeof($workspace->getusers(true)); // groupes compris, comme l'opération
 
                 // delete button if group not protected and no children
                 if (!$workspace->fields['protected'] && !$sizeof_workspaces && !$sizeof_users)
@@ -423,7 +423,7 @@ echo ploopi\skin::get()->open_simplebloc();
                 if ($_SESSION['ploopi']['adminlevel'] >= _PLOOPI_ID_LEVEL_GROUPADMIN)
                 {
                     ?>
-                    <textarea type="text" class="text" name="workspace_mail_model" id="workspace_mail_model"><?php echo $workspace->fields['mail_model']; ?></textarea>
+                    <textarea type="text" class="text" name="workspace_mail_model" id="workspace_mail_model"><?php echo ploopi\str::htmlentities((string) $workspace->fields['mail_model']); ?></textarea>
                     <?php
                 }
                 else echo '<span>'.nl2br(ploopi\str::htmlentities($workspace->fields['mail_model'])).'</span>';

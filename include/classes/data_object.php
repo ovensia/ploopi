@@ -237,6 +237,12 @@ class data_object
     /**
      * Permet de mettre à jour les propriétés de l'objet (les champs de la table)
      *
+     * Une clé qui contient une majuscule n'est reprise que si elle est exactement une colonne
+     * de la table (MySQL ignore la casse des noms de colonnes).
+     *
+     * Filtrer les champs d'un formulaire par une liste blanche reste à la charge de l'appelant :
+     * toute colonne préfixée est reprise, clé primaire et instance comprises.
+     *
      * @param array $values tableau associatif contenant les valeurs tel que "prefixe_nomduchamp" => "valeur"
      * @param string $prefix préfixe utilisé
      */
@@ -250,16 +256,13 @@ class data_object
             // Les clés deviennent des noms de colonnes : seule une clé qui peut en être un est reprise.
             if (!preg_match('/^[A-Za-z0-9_]+\z/', $key)) continue;
 
-            if ($lprefix == 0) $this->fields[$key] = $value;
-            else
-            {
-                $pref = substr($key, 0, $lprefix);
-                if ($pref == $prefix)
-                {
-                    $prop = substr($key, $lprefix);
-                    $this->fields[$prop] = $value;
-                }
-            }
+            if ($lprefix == 0) $prop = $key;
+            elseif (substr($key, 0, $lprefix) == $prefix) $prop = substr($key, $lprefix);
+            else continue;
+
+            if (preg_match('/[A-Z]/', $prop) && !array_key_exists($prop, $this->description())) continue;
+
+            $this->fields[$prop] = $value;
         }
 
     }
@@ -574,6 +577,17 @@ class data_object
 
     public function init_description()
     {
+        foreach($this->description() as $strChamp => $mixValeur) $this->fields[$strChamp] = $mixValeur;
+    }
+
+    /**
+     * Colonnes de la table et leurs valeurs initiales (un DESCRIBE par table et par requête HTTP)
+     *
+     * @return array nom de colonne => valeur initiale ; vide si la table n'existe pas
+     */
+
+    private function description()
+    {
         $strCle = spl_object_hash($this->db).$this->tablename_quoted;
 
         if (!isset(self::$arrDescriptions[$strCle]))
@@ -586,12 +600,12 @@ class data_object
             }
 
             // Une table absente ne se met pas en cache : elle peut être créée plus loin.
-            if (empty($arrDefauts)) return;
+            if (empty($arrDefauts)) return array();
 
             self::$arrDescriptions[$strCle] = $arrDefauts;
         }
 
-        foreach(self::$arrDescriptions[$strCle] as $strChamp => $mixValeur) $this->fields[$strChamp] = $mixValeur;
+        return self::$arrDescriptions[$strCle];
     }
 
     /**

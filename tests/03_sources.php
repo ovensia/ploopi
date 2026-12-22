@@ -140,4 +140,12 @@ T::chk('substitution de commande non exécutée',     !file_exists($strTemoin));
 T::chk('valeur transmise telle quelle',             implode('', $arrSortie2) === 'x$(touch '.$strTemoin.').txt');
 @unlink($strTemoin);
 
+T::section('Image Docker : X-Forwarded-For cru du seul Caddy');
+$strRemoteIp = (string) file_get_contents(PLOOPI_ROOT.'/docker/remoteip.conf');
+$strComposeProd = (string) file_get_contents(PLOOPI_ROOT.'/docker-compose.prod.yml');
+T::chk('aucun réseau privé entier déclaré comme frontal', !preg_match('@^\s*RemoteIPInternalProxy\s.*/@m', $strRemoteIp));
+preg_match('/^\s*RemoteIPInternalProxy\s+(\S+)\s*$/m', $strRemoteIp, $arrFrontal);
+preg_match('/ipv4_address:\s*(\S+)/', $strComposeProd, $arrCaddy);
+T::chk('le frontal déclaré est l\'adresse fixée de Caddy', !empty($arrFrontal[1]) && !empty($arrCaddy[1]) && $arrFrontal[1] === $arrCaddy[1]);
+
 exit(T::bilan());

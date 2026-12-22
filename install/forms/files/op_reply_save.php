@@ -48,7 +48,7 @@ if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']) && $objForm->open
          * Le formulaire doit relever de l'instance courante : les droits sont évalués
          * sur celle-ci.
          */
-        if (!formsForm::openInModule($objForm->fields['id'])) ploopi\output::redirect('admin.php');
+        if (!formsForm::openInModule($objForm->fields['id']) || !$objForm->isAccessible()) ploopi\output::redirect('admin.php');
 
         /**
          * Modification d'un enregistrement existant : mêmes conditions que le bouton
@@ -107,6 +107,13 @@ if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']) && $objForm->open
     $arrFields = $objForm->getFields();
 
     /**
+     * Champs présentés à l'auteur de la requête. Les autres (réservés aux administrateurs,
+     * absents de la saisie ou de la page publique) ne sont ni lus, ni effacés.
+     */
+    $arrEditable = array();
+    foreach($arrFields as $objField) $arrEditable[$objField->fields['id']] = $objForm->isFieldEditable($objField, $_SESSION['ploopi']['mode'] != 'backoffice');
+
+    /**
      * Traitement des champs et mise à jour de l'enregistrement
      */
 
@@ -115,6 +122,13 @@ if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']) && $objForm->open
         $strValue = '';
         $booFieldOk = false;
         $booError = false;
+
+        // Champ non présenté : la réponse garde sa valeur, vide si elle est nouvelle (les valeurs calculées le restent)
+        if (!$arrEditable[$objField->fields['id']] && !in_array($objField->fields['type'], array('autoincrement', 'calculation')))
+        {
+            if ($objRecord->isnew()) $objRecord->fields[$objField->fields['fieldname']] = '';
+            continue;
+        }
 
         switch($objField->fields['type'])
         {
@@ -347,7 +361,7 @@ if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']) && $objForm->open
                 catch (Exception $e) { }
 
                 // Condition non valide, on ne garde pas le champ
-                if (!$booRes) $objRecord->fields[$objField->fields['fieldname']] = $arrVariables['C'.$objField->fields['position']] = '';
+                if (!$booRes && $arrEditable[$objField->fields['id']]) $objRecord->fields[$objField->fields['fieldname']] = $arrVariables['C'.$objField->fields['position']] = '';
             }
         }
 
@@ -386,7 +400,8 @@ if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']) && $objForm->open
                         $objParser = new formsArithmeticParser($objField->fields['formula'], $arrVariables);
                         $arrVariables['C'.$objField->fields['position']] = $objRecord->fields[$objField->fields['fieldname']] = $objParser->getVal();
                     }
-                    catch(Exception $e) { }
+                    // Throwable : une fonction appelée avec trop peu de valeurs (champ vide) lève une Error
+                    catch(\Throwable $e) { }
                 }
             }
         }
@@ -408,12 +423,13 @@ if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']) && $objForm->open
     {
         foreach($objForm->getFields() as $objField)
         {
-            if ($objField->fields['type'] == 'file')
+            if ($objField->fields['type'] == 'file' && $arrEditable[$objField->fields['id']])
             {
                 if (!empty($_FILES['field_'.$objField->fields['id']]['name']) && $_FILES['field_'.$objField->fields['id']]['size'] <= _PLOOPI_MAXFILESIZE)
                 {
                     $strFile = formsField::safeFileName($_FILES['field_'.$objField->fields['id']]['name']);
-                    $strPath = formsField::getFilePath($objForm->fields['id'], $objRecord->fields['#id']);
+                    // Dossier de l'instance du formulaire : hors backoffice, l'instance courante est celle de la page
+                    $strPath = formsField::getFilePath($objForm->fields['id'], $objRecord->fields['#id'], '', $objForm->fields['id_module']);
 
                     ploopi\fs::makedir($strPath);
                     if (file_exists($strPath) && is_writable($strPath))
@@ -455,22 +471,24 @@ if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']) && $objForm->open
     // Le dernier paramètre est très important depuis un appel WCE (l'id module étant déterminé par le formulaire)
     $arrShares = ploopi\share::get(-1, _FORMS_OBJECT_FORM, $objForm->fields['id'], $objForm->fields['id_module']);
 
-    $_SESSION['ploopi']['tickets']['users_selected'] = array();
+    $arrFormsDest = array();
     foreach($arrShares as $row)
     {
         switch($row['type_share'])
         {
             case 'user':
-                $_SESSION['ploopi']['tickets']['users_selected'][$row['id_share']] = $row['id_share'];
+                $arrFormsDest[$row['id_share']] = $row['id_share'];
             break;
 
             case 'group':
                 $objGroup = new ploopi\group();
-                if ($objGroup->open($row['id_share'])) foreach(array_keys($objGroup->getusers()) as $id) $_SESSION['ploopi']['tickets']['users_selected'][$id] = $id;
+                if ($objGroup->open($row['id_share'])) foreach(array_keys($objGroup->getusers()) as $id) $arrFormsDest[$id] = $id;
             break;
         }
     }
 
+    // Destinataires du message : en un bloc, par l'API du socle
+    ploopi\session::set(array('ploopi', 'tickets', 'users_selected'), $arrFormsDest);
 
     ploopi\ticket::send($arrEmailContent['Formulaire']['Titre'], '<table class="ploopi_array">'.ploopi\mail::form2html($arrEmailContent).'</table>', 0, 0, _FORMS_OBJECT_FORM, $objForm->fields['id'].','.$objRecord->fields['#id'], $arrEmailContent['Formulaire']['Titre']);
 
@@ -501,11 +519,11 @@ if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']) && $objForm->open
     if ($_SESSION['ploopi']['mode'] == 'backoffice') ploopi\output::redirect("admin.php?op=forms_viewreplies&forms_id={$objForm->fields['id']}");
     else
     {
-        // Redirect frontoffice
+        // Redirect frontoffice : entiers et modes connus seulement
         $arrUrlParams = array();
-        if (!empty($_REQUEST['headingid'])) $arrUrlParams[] = "headingid={$_REQUEST['headingid']}";
-        if (!empty($_REQUEST['articleid'])) $arrUrlParams[] = "articleid={$_REQUEST['articleid']}";
-        if (!empty($_REQUEST['webedit_mode'])) $arrUrlParams[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+        if (!empty($_REQUEST['headingid']) && is_numeric($_REQUEST['headingid'])) $arrUrlParams[] = 'headingid='.(int) $_REQUEST['headingid'];
+        if (!empty($_REQUEST['articleid']) && is_numeric($_REQUEST['articleid'])) $arrUrlParams[] = 'articleid='.(int) $_REQUEST['articleid'];
+        if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrUrlParams[] = "webedit_mode={$_REQUEST['webedit_mode']}";
         $arrUrlParams[] = "op=end";
         $arrUrlParams[] = "forms_id={$objForm->fields['id']}";
 

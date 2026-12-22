@@ -14,12 +14,10 @@ if (!ploopi\acl::isactionallowed([nanogallery::ACTION_CREATE,nanogallery::ACTION
 
 // Récupération du modèle
 $moduleid = $this->getModuleId();
-$objGallery = new nanogallery();
-if (!empty($_GET['id']) && is_numeric($_GET['id']) && $objGallery->open($_GET['id'])) { ; } else { $objGallery->init_description(); }
+$objGallery = nanogallery::openGallery($_GET['id'] ?? null, $moduleid);
+if (is_null($objGallery)) { $objGallery = new nanogallery(); $objGallery->init_description(); }
 $id = $objGallery->fields['id'];
 
-if (is_null($objGallery))
-	ploopi\output::redirect(ploopi\crypt::urlencode('admin.php?entity=error'));
 $gal = $objGallery->fields;
 
 // Initialisations

@@ -107,6 +107,9 @@ class workspace extends data_object
 
             $db->query("DELETE FROM ploopi_workspace_user WHERE id_workspace = {$this->fields['id']}");
             $db->query("DELETE FROM ploopi_workspace_group WHERE id_workspace = {$this->fields['id']}");
+            // Rôles attribués dans l'espace
+            $db->query("DELETE FROM ploopi_workspace_user_role WHERE id_workspace = {$this->fields['id']}");
+            $db->query("DELETE FROM ploopi_workspace_group_role WHERE id_workspace = {$this->fields['id']}");
 
             parent::delete();
 
@@ -125,7 +128,9 @@ class workspace extends data_object
 
         $db = db::get();
 
-        $rs = $db->query("SELECT id FROM ploopi_workspace WHERE parents = '{$this->fields['parents']};{$this->fields['id']}' OR parents LIKE '{$this->fields['parents']};{$this->fields['id']};%'");
+        $strParents = implode(';', system::parentids($this->fields['parents']));
+        $intId = (int) $this->fields['id'];
+        $rs = $db->query("SELECT id FROM ploopi_workspace WHERE parents = '{$strParents};{$intId}' OR parents LIKE '{$strParents};{$intId};%'");
 
         return self::$_arrCache[$this->fields['id']]['children'] = $db->getarray($rs, true);
     }
@@ -330,11 +335,13 @@ class workspace extends data_object
             $groups[$fields['id']] = $fields;
             if ($getchildren)
             {
+                $strGroupParents = implode(';', system::parentids($fields['parents']));
+                $intGroupId = (int) $fields['id'];
                 $sql =  "
                         SELECT  *
                         FROM    ploopi_group
-                        WHERE   parents LIKE '{$fields['parents']};{$fields['id']};%'
-                        OR      parents = '{$fields['parents']};{$fields['id']}'
+                        WHERE   parents LIKE '{$strGroupParents};{$intGroupId};%'
+                        OR      parents = '{$strGroupParents};{$intGroupId}'
                         ";
 
                 $res_children = $db->query($sql);
@@ -426,7 +433,7 @@ class workspace extends data_object
 
         $modules = array();
 
-        $parents = str_replace(';',',',$this->fields['parents']);
+        $parents = implode(',', system::parentids($this->fields['parents']));
 
         if ($parents!='')
         {

@@ -136,6 +136,12 @@ check('rejet de l\'algorithme "none"', jwt::verify(b64u(json_encode(array('alg' 
 $arrOtherJwks = array('keys' => array(array_merge($arrJwks['keys'][0], array('kid' => 'inconnu'))));
 check('rejet si aucune clé ne porte le kid attendu', jwt::verify($strToken, $arrOtherJwks, $strError) === false);
 
+// Clé déclarée pour un autre algorithme, ou d'un autre type
+check('rejet si la clé est déclarée pour un autre algorithme (alg)', jwt::verify($strToken, array('keys' => array(array_merge($arrJwks['keys'][0], array('alg' => 'RS512')))), $strError) === false);
+check('rejet si la clé n\'est pas de type RSA (kty)', jwt::verify($strToken, array('keys' => array(array_merge($arrJwks['keys'][0], array('kty' => 'EC')))), $strError) === false);
+$arrSansAlg = $arrJwks['keys'][0]; unset($arrSansAlg['alg']);
+check('clé sans alg déclaré : acceptée', jwt::verify($strToken, array('keys' => array($arrSansAlg)), $strError) !== false);
+
 check('revendications conformes', jwt::checkclaims($arrPayload, 'https://auth.sso.example.org', 'APP-PLOOPI', 'NONCE-1', $strError));
 check('rejet d\'un émetteur inattendu', !jwt::checkclaims($arrPayload, 'https://autre.fr', 'APP-PLOOPI', 'NONCE-1', $strError));
 check('rejet d\'une audience inattendue', !jwt::checkclaims($arrPayload, 'https://auth.sso.example.org', 'AUTRE', 'NONCE-1', $strError));
@@ -172,6 +178,10 @@ check('CIDR /16', auth_proxy::ipmatch('10.20.130.1', '10.20.0.0/16'));
 check('CIDR /32', auth_proxy::ipmatch('10.0.0.1', '10.0.0.1/32'));
 check('joker de préfixe, adresse interne', auth_proxy::ipmatch('10.20.129.5', '10.20.129.*'));
 check('joker de préfixe, adresse externe', !auth_proxy::ipmatch('10.20.130.5', '10.20.129.*'));
+check('jokers finaux sur deux octets', auth_proxy::ipmatch('10.20.5.7', '10.20.*.*'));
+check('joker au milieu de la règle refusé', !auth_proxy::ipmatch('10.5.9.9', '10.*.0.1'));
+check('*.*.*.* refusé', !auth_proxy::ipmatch('1.2.3.4', '*.*.*.*'));
+check('joker accolé à des chiffres refusé', !auth_proxy::ipmatch('10.20.129.17', '10.20.129.1*'));
 // ip2long renvoie un entier négatif au-delà de 127.255.255.255 : la comparaison
 // doit rester non signée.
 check('adresse haute avec joker', auth_proxy::ipmatch('192.168.1.5', '192.168.1.*'));

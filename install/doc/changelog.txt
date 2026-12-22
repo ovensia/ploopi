@@ -1,3 +1,75 @@
+== Module DOC - version 4.10.29 ======================================================
+
+2026-12-21  Ovensia
+
+* Sécurité : noms de documents assainis, archives lues entrée par entrée (doc_unzip) avec
+  une taille décompressée plafonnée.
+* Sécurité : un fichier qu'un serveur web pourrait exécuter (php, phtml, cgi…) est
+  enregistré sur le disque avec l'extension « bin ». Son nom et son extension ne
+  changent pas dans la GED ; les fichiers déjà enregistrés restent lisibles.
+* Sécurité : contenu des documents texte (onglet « Voir »), noms et descriptions
+  échappés dans tous les écrans et messages.
+* Circuit de validation : le nouveau contenu d'un document, dans un dossier à
+  validateurs, attend leur accord dans un brouillon rattaché au document (« nouvelle
+  version » dans l'explorateur). Le webservice (put_file, create_folder) suit le même
+  circuit et l'annonce par « draft ». La liste des validateurs ne change que par qui a
+  le droit de la gérer.
+* Sécurité : flux, bloc du frontoffice, sélecteur de fichiers de l'éditeur, recherche et
+  messages limités aux dossiers et documents publiés, visibles de l'utilisateur et de
+  l'instance demandée ; le contenu d'un dossier en attente de publication attend avec
+  lui, sous-dossiers compris.
+* Dimensions des vignettes limitées à 2000 pixels ; format d'un flux limité à RSS et Atom.
+* La liste des fichiers d'un dossier est servie en JSON ; les adresses réécrites ne posent
+  plus de jeton, inutile à la lecture.
+* Correction : le webservice put_file et la décompression d'une archive
+  n'enregistraient pas les fichiers.
+* Correction : la publication d'un brouillon rattaché à un document en conserve
+  l'identifiant public ; un document texte en UTF-8 s'affiche avec ses accents.
+
+== Module DOC - version 4.10.28 ======================================================
+
+2026-12-18  Ovensia
+
+* Vignettes (doc_getthumbnail, doc_image_get) : la session est refermée dès le
+  contrôle d'accès (ploopi\session::release()). Les vignettes d'une page de
+  l'explorateur, demandées en parallèle par le navigateur, étaient calculées et
+  servies une à une, chacune attendant le verrou de session de la précédente.
+* Le module se déclare prêt pour la libération anticipée du verrou de session
+  (_DOC_SESSION) : ses écrans et ses opérations s'exécutent sans retenir les
+  autres requêtes de l'utilisateur. Ses écritures en session passent par
+  ploopi\session::set() / del() ; les listes de partages et de validations,
+  recalculées à chaque requête, ne sont plus enregistrées (ploopi\session::local()).
+* Liens réécrits (/documents, /inlinedocs, /media) : lecture du jeton de la session
+  ($_SESSION['ploopi']['token']) au lieu du dernier de la liste des jetons, le socle
+  n'en émettant plus qu'un par session.
+
+== Module DOC - version 4.10.27 ======================================================
+
+2026-12-17  Ovensia
+
+* Sécurité : identifiants de dossier typés ; dossiers, fichiers et brouillons rattachés à
+  l'instance courante dans tous les contrôles de droits. Téléchargement, archive ZIP,
+  vignette, fiche, réindexation et déplacement d'un document suivent la même règle de
+  visibilité et d'écriture.
+* Sécurité : mise à jour d'un fichier « depuis le serveur » limitée au dossier partagé,
+  comme la création. Seuls les champs des formulaires de fichier et de dossier sont
+  enregistrés.
+* Sécurité : publication d'un brouillon ou d'un dossier réservée aux validateurs du
+  dossier concerné et aux gestionnaires de l'instance ; un brouillon n'est lisible que
+  de son propriétaire, des validateurs et des gestionnaires.
+* Sécurité, webservice wsdoc : une écriture (put_file, delete_file, create_folder,
+  delete_folder) s'identifie dans la requête (ploopi_login, ploopi_password) ou s'envoie
+  en POST avec un jeton anti-CSRF. delete_folder lit son identifiant en POST comme en GET.
+* Webservice wsdoc : messages et noms accentués rendus en UTF-8 (ils étaient
+  convertis deux fois).
+* Un fichier de la racine est de nouveau téléchargeable par son propriétaire et
+  par les gestionnaires de l'instance, et sa vignette de nouveau affichée.
+* Partages et validateurs relus à chaque requête : un retrait prend effet aussitôt.
+* Listes de fichiers (explorateur, vignettes, recherche) lues par un résultat
+  nommé : une requête lancée dans la boucle ne l'interrompt plus.
+* Explorateur rechargé par l'opération doc_explorer : le bloc des abonnements
+  et des annotations porte de nouveau sur le bon dossier.
+
 == Module DOC - version 4.10.26 ======================================================
 
 2026-11-25  Ovensia <stephane@ovensia.fr>

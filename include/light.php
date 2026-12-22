@@ -90,6 +90,9 @@ if ($_SESSION['ploopi']['mode'] == 'backoffice')
         ob_start();
         if (!empty($_SESSION['ploopi']['moduletype']))
         {
+            // Module prêt (_<MODULE>_SESSION) : son écran s'exécute sans tenir le verrou de session
+            ploopi\session::releasefor($_SESSION['ploopi']['moduletype']);
+
             $strControllerFile = "ploopi\\{$_SESSION['ploopi']['moduletype']}\\controller";
             if (ploopi\loader::classExists($strControllerFile)) {
                 $strControllerFile::get()->dispatch();

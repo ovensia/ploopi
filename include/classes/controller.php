@@ -141,7 +141,10 @@ class controller
 
         $strFileAction = $strActionPath.'/'.$this->_strEntity.'/'.$this->_strAction.'.php';
 
-        if(!file_exists($strFileAction))
+        // Entités « cli » et « cron » : réservées aux points d'entrée cli et cron, jamais servies à une requête HTTP
+        $booReserve = php_sapi_name() != 'cli' && in_array(strtok($this->_strEntity, '/'), array('cli', 'cron'), true);
+
+        if($booReserve || !file_exists($strFileAction))
         {
             $this->_strEntity = $this->_strEntityError;
             $this->_strAction = $this->_strActionDef;

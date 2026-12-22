@@ -36,8 +36,8 @@
 
 ploopi\module::init('system', false, false, false);
 
-if (!empty($_REQUEST['system_level'])) $_SESSION['system']['level'] = $_REQUEST['system_level'];
-if (empty($_SESSION['system']['level'])) $_SESSION['system']['level'] = _SYSTEM_WORKSPACES;
+if (!empty($_REQUEST['system_level'])) ploopi\session::set(array('system', 'level'), $_REQUEST['system_level']);
+if (empty($_SESSION['system']['level'])) ploopi\session::set(array('system', 'level'), _SYSTEM_WORKSPACES);
 
 /**
  * Gabarits de génération 4 (ploopi4) : une entrée par écran, avec icône et section.

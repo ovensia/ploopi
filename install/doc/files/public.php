@@ -49,7 +49,7 @@ if (is_null(ploopi\session::getvar('unoconv')))
 }
 
 $op = (isset($_REQUEST['op'])) ? $_REQUEST['op'] : 'doc_browser';
-$currentfolder = (isset($_REQUEST['currentfolder']) && is_numeric($_REQUEST['currentfolder'])) ? $_REQUEST['currentfolder'] : 0;
+$currentfolder = (isset($_REQUEST['currentfolder']) && is_numeric($_REQUEST['currentfolder'])) ? (int) $_REQUEST['currentfolder'] : 0;
 
 // Lien vers document sans folder ?
 // Cas du lien depuis le moteur de recherche global
@@ -137,7 +137,13 @@ else
                         $docfolder_readonly_content = false;
                         $objFolder = new docfolder();
                         $objFolder->init_description();
-                        if (empty($currentfolder) || !$objFolder->open($currentfolder) || !$objFolder->isEnabled()) $currentfolder = 0;
+                        if (empty($currentfolder) || !$objFolder->open($currentfolder) || !$objFolder->isEnabled())
+                        {
+                            // Retour à la racine : l'objet ne doit plus décrire le dossier refusé
+                            $currentfolder = 0;
+                            $objFolder = new docfolder();
+                            $objFolder->init_description();
+                        }
                         ?>
 
                         <a title="Rechercher un Fichier" href="<?php echo ploopi\crypt::urlencode("admin.php?op=doc_search&currentfolder=0"); ?>" style="float:right;"><img src="./modules/doc/img/ico_search.png"></a>

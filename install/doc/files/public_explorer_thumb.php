@@ -66,7 +66,7 @@ $arrWhere['folder'] = "f.id_folder = {$currentfolder}";
 if (!$wf_validator && !ploopi\acl::isadmin())
 {
     // Publié (ou propriétaire)
-    $arrWhere['published'] = "(f.published = 1 OR f.id_user = {$_SESSION['ploopi']['userid']})";
+    $arrWhere['published'] = '('.doc_folder_getsqlpublished($_SESSION['ploopi']['moduleid'])." OR f.id_user = {$_SESSION['ploopi']['userid']})";
 
     // Prioriétaire
     $arrWhere['visibility']['user'] = "f.id_user = {$_SESSION['ploopi']['userid']}";
@@ -202,9 +202,10 @@ $sql = "
     ORDER BY f.name
 ";
 
-ploopi\db::get()->query($sql);
+// Résultat nommé : une requête lancée dans la boucle ne doit pas l'interrompre
+$rs = ploopi\db::get()->query($sql);
 
-while ($row = ploopi\db::get()->fetchrow())
+while ($row = ploopi\db::get()->fetchrow($rs))
 {
     $ksize = sprintf("%.02f",$row['size']/1024);
     $ldate = ploopi\date::timestamp2local($row['timestp_modify']);
@@ -294,9 +295,10 @@ $sql = "
     ORDER BY f.name
 ";
 
-ploopi\db::get()->query($sql);
+// Résultat nommé : une requête lancée dans la boucle ne doit pas l'interrompre
+$rs = ploopi\db::get()->query($sql);
 
-while ($row = ploopi\db::get()->fetchrow())
+while ($row = ploopi\db::get()->fetchrow($rs))
 {
     $ksize = sprintf("%.02f",$row['size']/1024);
     $ldate = ploopi\date::timestamp2local($row['timestp_create']);

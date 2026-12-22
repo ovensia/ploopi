@@ -276,7 +276,7 @@ $arrRep = H::req('/admin.php', 'ploopi_login=fobk_user&ploopi_password='.urlenco
 T::vrai('connexion acceptee', $arrRep['code'] === 302);
 H::req("/articles/reservations-h{$intRubrique}a{$intArticle}.html");
 $arrRep = H::req("/articles/reservations-h{$intRubrique}a{$intArticle}.html");
-preg_match('/_PLOOPI_ENV *= *\'([^\']*)\'/', $arrRep['body'], $arrMatches);
+preg_match('/_PLOOPI_ENV *= *"([^"]*)"/', $arrRep['body'], $arrMatches);
 $strEnv = isset($arrMatches[1]) ? $arrMatches[1] : '';
 T::vrai('le frontoffice connecte porte un jeton', preg_match('/^\/?[0-9]*\/2\/[^\/]*\/[a-z]+\/[0-9a-f]{32}$/', $strEnv) === 1, $strEnv);
 
@@ -290,73 +290,52 @@ H::req('/index-light.php?ploopi_op=booking_event_save&booking_moduleid='.$intBoo
 T::eq('sans jeton : aucune demande enregistree (le scenario CSRF)', $intAvant, $intEvenements());
 
 /**
- * Peremption des jetons du frontoffice.
+ * Jeton de la session frontoffice.
  *
- * Un jeton est emis a chaque page. Seule la purge (_PLOOPI_TOKENTIME,
- * _PLOOPI_TOKENMAX) les fait expirer : checktoken() ne regarde que leur presence
- * en session. Cette purge n'etait faite qu'en backoffice : en frontoffice, les
- * jetons s'accumulaient en session et restaient valides indefiniment. On vieillit
- * les jetons de la session dans son fichier, on charge une page : le jeton perime
- * doit avoir disparu et ne plus rien permettre.
+ * La session porte un seul jeton, tire a la connexion : il reste le meme d'une
+ * page a l'autre, la page ouverte en premier le garde, et il change avec la connexion.
  */
-T::section('Demande de reservation : peremption des jetons');
+T::section('Demande de reservation : jeton de la session');
+
+$strJeton = (string)(explode('/', $strEnv)[4] ?? '');
+
+// plusieurs pages plus tard, comme dans un autre onglet
+for ($intPage = 0; $intPage < 3; $intPage++) $arrRep = H::req("/articles/reservations-h{$intRubrique}a{$intArticle}.html");
+preg_match('/_PLOOPI_ENV *= *"([^"]*)"/', $arrRep['body'], $arrMatches);
+$strEnvNeuf = isset($arrMatches[1]) ? $arrMatches[1] : '';
+T::eq('le jeton est le meme d\'une page a l\'autre', $strJeton, (string)(explode('/', $strEnvNeuf)[4] ?? ''));
+
+$intAvant = $intEvenements();
+H::req('/index-light.php?ploopi_op=booking_event_save&booking_moduleid='.$intBooking, $corps_demande($intBooking, $strEnv));
+T::vrai('la page ouverte en premier garde un jeton valide', $intEvenements() === $intAvant + 1, 'jeton='.$strEnv);
+
+// jeton invente : meme forme, autre valeur
+$arrEnvFaux = explode('/', $strEnv);
+$arrEnvFaux[4] = strrev($strJeton) === $strJeton ? str_repeat('0', 32) : strrev($strJeton);
+$intAvant = $intEvenements();
+H::req('/index-light.php?ploopi_op=booking_event_save&booking_moduleid='.$intBooking, $corps_demande($intBooking, implode('/', $arrEnvFaux)));
+T::eq('jeton invente : aucune demande enregistree', $intAvant, $intEvenements());
 
 $strFichierSession = chemin_session(H::sid());
-if ($strFichierSession === false)
-{
-    T::skip('le jeton perime est purge', 'dossier de sessions introuvable, voir session_path');
-}
-else
-{
-    /**
-     * Jetons d'un fichier de session (format du gestionnaire php), vieillis au
-     * passage si demande. session_decode()/session_encode() exigent une session
-     * active, impossible a ouvrir apres la premiere sortie de la suite : un
-     * sous-processus PHP s'en charge, dans un dossier de sessions temporaire.
-     *
-     * @param string $strFichier fichier de session du serveur
-     * @param bool $booVieillir true pour dater tous les jetons de 1970 et reecrire le fichier
-     * @return array jetons => date d'emission
-     */
-    $jetons_session = function ($strFichier, $booVieillir = false) {
-        $strCode = <<<'PHP'
-session_save_path(sys_get_temp_dir());
-session_start();
-session_decode((string)file_get_contents($argv[1]));
-$arrJetons = isset($_SESSION['ploopi']['tokens']) ? $_SESSION['ploopi']['tokens'] : array();
-if ($argv[2] === '1')
-{
-    foreach ($arrJetons as $strCle => $intDate) $_SESSION['ploopi']['tokens'][$strCle] = $arrJetons[$strCle] = 0;
-    file_put_contents($argv[1], session_encode());
-}
-echo json_encode($arrJetons);
-session_destroy();
-PHP;
-        $strSortie = shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($strCode).' '.escapeshellarg($strFichier).' '.($booVieillir ? '1' : '0').' 2>/dev/null');
-        $arrJetons = json_decode((string)$strSortie, true);
-        return is_array($arrJetons) ? $arrJetons : array();
-    };
+if ($strFichierSession === false) T::skip('la session ne garde qu\'un jeton', 'dossier de sessions introuvable, voir session_path');
+else T::eq('la session ne garde qu\'un jeton', 1, preg_match_all('/s:32:"[0-9a-f]{32}";i:\d+;/', (string)file_get_contents($strFichierSession)));
 
-    $strJetonPerime = (string)(explode('/', $strEnv)[4] ?? '');
-    $arrJetons = $jetons_session($strFichierSession, true);
-    T::vrai('le jeton de la page figure en session', $strJetonPerime !== '' && isset($arrJetons[$strJetonPerime]), count($arrJetons).' jeton(s) en session');
+// nouvelle connexion : nouveau jeton, celui de la session precedente ne vaut plus rien
+H::reset();
+H::req('/admin.php', 'ploopi_login=fobk_user&ploopi_password='.urlencode(FOBK_MDP));
+H::req("/articles/reservations-h{$intRubrique}a{$intArticle}.html");
+$arrRep = H::req("/articles/reservations-h{$intRubrique}a{$intArticle}.html");
+preg_match('/_PLOOPI_ENV *= *"([^"]*)"/', $arrRep['body'], $arrMatches);
+$strEnvNeuf = isset($arrMatches[1]) ? $arrMatches[1] : '';
+$strJetonNeuf = (string)(explode('/', $strEnvNeuf)[4] ?? '');
+T::vrai('une nouvelle connexion tire un nouveau jeton', $strJetonNeuf !== '' && $strJetonNeuf !== $strJeton);
 
-    // tous les jetons de la session datent desormais de 1970 : une page les purge
-    $arrRep = H::req("/articles/reservations-h{$intRubrique}a{$intArticle}.html");
-    preg_match('/_PLOOPI_ENV *= *\'([^\']*)\'/', $arrRep['body'], $arrMatches);
-    $strEnvNeuf = isset($arrMatches[1]) ? $arrMatches[1] : '';
+$intAvant = $intEvenements();
+H::req('/index-light.php?ploopi_op=booking_event_save&booking_moduleid='.$intBooking, $corps_demande($intBooking, $strEnv));
+T::eq('jeton de la session precedente : aucune demande enregistree', $intAvant, $intEvenements());
 
-    $arrJetons = $jetons_session($strFichierSession);
-    T::vrai('le jeton perime est purge de la session', $arrJetons !== array() && !isset($arrJetons[$strJetonPerime]), count($arrJetons).' jeton(s) en session');
-
-    $intAvant = $intEvenements();
-    H::req('/index-light.php?ploopi_op=booking_event_save&booking_moduleid='.$intBooking, $corps_demande($intBooking, $strEnv));
-    T::eq('jeton perime : aucune demande enregistree', $intAvant, $intEvenements());
-
-    // temoin : le jeton de la nouvelle page est accepte
-    $intAvant = $intEvenements();
-    H::req('/index-light.php?ploopi_op=booking_event_save&booking_moduleid='.$intBooking, $corps_demande($intBooking, $strEnvNeuf));
-    T::vrai('temoin : le jeton de la nouvelle page est accepte', $intEvenements() === $intAvant + 1, 'jeton='.$strEnvNeuf);
-}
+$intAvant = $intEvenements();
+H::req('/index-light.php?ploopi_op=booking_event_save&booking_moduleid='.$intBooking, $corps_demande($intBooking, $strEnvNeuf));
+T::vrai('temoin : le jeton de la nouvelle session est accepte', $intEvenements() === $intAvant + 1, 'jeton='.$strEnvNeuf);
 
 exit(T::bilan('28_module_booking_frontoffice'));

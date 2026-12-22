@@ -87,7 +87,7 @@ switch($op)
         }
 
         // Enregistrement SESSION
-        $_SESSION['directory']['tpl_search'] = $arrFilter;
+        ploopi\session::set(array('directory', 'tpl_search'), $arrFilter);
 
         $template_body->assign_vars(
             array(
@@ -268,7 +268,7 @@ switch($op)
             $arrRequest['headingid'] = "headingid={$headingid}";
             $arrRequest['op'] = "op=full";
             $arrRequest['template_moduleid'] = "template_moduleid={$template_moduleid}";
-            if (!empty($_REQUEST['webedit_mode'])) $arrRequest['webedit_mode'] = "webedit_mode={$_REQUEST['webedit_mode']}";
+            if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrRequest['webedit_mode'] = "webedit_mode={$_REQUEST['webedit_mode']}";
 
             // Tableau des rubriques associées au contact
             $arrDirectoryHeadingsLabel = array();
@@ -340,7 +340,7 @@ switch($op)
                 foreach($arrFiles as $intIdFile => $rowFile)
                 {
                     // Découpage du chemin pour modifier le fichier
-                    $arrPath = explode('/', $rowFile['path']);
+                    $arrPath = array_map('ploopi\\str::htmlentities', explode('/', $rowFile['path']));
                     $strFileName = $arrPath[sizeof($arrPath)-1];
                     array_pop($arrPath);
 
@@ -388,7 +388,7 @@ switch($op)
                 $arrRequest[] = "op=contact";
                 $arrRequest[] = "template_moduleid={$template_moduleid}";
                 $arrRequest[] = "directory_contact_id={$row['id']}";
-                if (!empty($_REQUEST['webedit_mode'])) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+                if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
 
                 $template_body->assign_block_vars('directory_switch_contact.contact',
                     array(
@@ -430,7 +430,7 @@ switch($op)
      */
     case 'full':
         // Reset de la recherche
-        unset($_SESSION['directory']['tpl_search']);
+        ploopi\session::del(array('directory', 'tpl_search'));
 
         $intHeadingId = isset($_GET['directory_heading_id']) && is_numeric($_GET['directory_heading_id']) ? $_GET['directory_heading_id'] : 0;
 
@@ -457,7 +457,7 @@ switch($op)
             $arrRequest[] = "headingid={$headingid}";
             $arrRequest[] = "op=full";
             $arrRequest[] = "template_moduleid={$template_moduleid}";
-            if (!empty($_REQUEST['webedit_mode'])) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+            if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
 
             foreach($arrSelectedHeadings as $intId)
             {
@@ -480,7 +480,7 @@ switch($op)
      */
     case 'organigram':
         // Reset de la recherche
-        unset($_SESSION['directory']['tpl_search']);
+        ploopi\session::del(array('directory', 'tpl_search'));
 
         // Récupération des rubriques
         $arrDirectoryHeadings = directory_getheadings();
@@ -495,7 +495,7 @@ switch($op)
      */
     case 'speeddialing':
         // Reset de la recherche
-        unset($_SESSION['directory']['tpl_search']);
+        ploopi\session::del(array('directory', 'tpl_search'));
 
         $template_body->assign_block_vars('directory_switch_speeddialing', array());
 

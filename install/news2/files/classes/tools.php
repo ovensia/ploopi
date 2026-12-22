@@ -54,6 +54,38 @@ abstract class tools
 
 
     /**
+     * Ouvre une news de l'instance, dans un espace visible : même portée que la liste
+     * (getNews). Passage obligé de tout écran ou opération qui reçoit un identifiant.
+     *
+     * @param mixed $mixId identifiant reçu
+     * @param int $moduleid instance courante
+     * @return news2|null news, null si elle n'existe pas ou n'est pas visible
+     */
+    public static function openNews($mixId, $moduleid) {
+        if (empty($mixId) || !is_numeric($mixId)) return null;
+        $news = new news2();
+        if (!$news->open($mixId) || $news->fields['id_module'] != $moduleid) return null;
+
+        return in_array($news->fields['id_workspace'], explode(',', ploopi\system::viewworkspaces($moduleid))) ? $news : null;
+    }
+
+
+    /**
+     * Ouvre une catégorie de l'instance (les catégories n'ont pas de filtre d'espace)
+     *
+     * @param mixed $mixId identifiant reçu
+     * @param int $moduleid instance courante
+     * @return news2cat|null catégorie, null si elle n'existe pas dans l'instance
+     */
+    public static function openCategory($mixId, $moduleid) {
+        if (empty($mixId) || !is_numeric($mixId)) return null;
+        $newscat = new news2cat();
+
+        return $newscat->open($mixId) && $newscat->fields['id_module'] == $moduleid ? $newscat : null;
+    }
+
+
+    /**
      * Liste des catégories de news du module
      */
     public static function getCategories($moduleid) {
@@ -104,7 +136,7 @@ abstract class tools
                 '<div id="'.$pre.$curFld.'_form"><label for="'
                 .$pre.$curFld.'">'.$lab.'<span></span></label>
                 <input type="text" name="'.$pre.$curFld.'" id="'
-                .$pre.$curFld.'" value="'.$field.'" placeholder="Lien interne ou externe" />'
+                .$pre.$curFld.'" value="'.ploopi\str::htmlentities((string)$field).'" placeholder="Lien interne ou externe" />'
                 .'<img src="./modules/news2/img/ico_choose_article.png" '
                 .'style="display:block;float:left;cursor:pointer;margin:2px 4px;" '
                 .'title="Choisir un article ou une rubrique" alt="Choisir" '
@@ -179,6 +211,30 @@ abstract class tools
     private static function jsarg($str)
     {
         return ploopi\str::htmlentities(json_encode((string)$str, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * Arbre d'une instance de webedit proposé pour le lien d'une news. Sans action sur
+     * webedit, il se réduit à ce que le site montre : ni rubrique privée, ni brouillon.
+     *
+     * @param int $intWebeditId instance de webedit
+     * @return array arbre pour skin::display_treeview() ('list' et 'tree')
+     */
+    public static function webeditTree($intWebeditId)
+    {
+        ploopi\module::init('webedit');
+
+        $arrHeadings = webedit_getheadings($intWebeditId);
+        $arrArticles = webedit_getarticles($intWebeditId);
+
+        if (!ploopi\acl::isactionallowed(self::ACTION_ANY, -1, $intWebeditId))
+        {
+            // webedit antérieur à la 2.8.24 : rien à proposer plutôt que l'arbre complet
+            if (!function_exists('webedit_publictree')) return array('list' => array(), 'tree' => array());
+            list($arrHeadings, $arrArticles) = webedit_publictree($arrHeadings, $arrArticles, $intWebeditId);
+        }
+
+        return self::news2_gettreeview($arrHeadings, $arrArticles);
     }
 
     static function news2_gettreeview(

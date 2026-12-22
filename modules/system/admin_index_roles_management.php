@@ -36,7 +36,8 @@
 
 echo ploopi\skin::get()->open_simplebloc();
 
-$parents = str_replace(';',',',$workspace->fields['parents']);
+$parents = implode(',', ploopi\system::parentids($workspace->fields['parents']));
+if ($parents === '') $parents = '0';
 
 // on recherche les rôles des modules de l'espace sélectionné (ou hérités des espaces parents)
 $sql =  "

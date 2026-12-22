@@ -55,7 +55,8 @@ $modules = $workspace->getmodules();
                 if (empty($_GET['roleid']) || !is_numeric($_GET['roleid'])) ploopi\output::redirect('admin.php');
 
                 // ouverture du role
-                $role->open($_GET['roleid']);
+                // Seulement un rôle de cet espace, pour un module de cet espace
+                if (!$role->open($_GET['roleid']) || $role->fields['id_workspace'] != $workspaceid || !isset($modules[$role->fields['id_module']])) ploopi\output::redirect('admin.php');
                 $actions_checked = $role->getactions();
             }
             else

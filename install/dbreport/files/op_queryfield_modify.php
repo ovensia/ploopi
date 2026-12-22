@@ -38,13 +38,13 @@ ploopi\module::init('dbreport');
 include_once './include/classes/form.php';
 include_once './modules/dbreport/classes/class_dbreport_queryfield.php';
 
-$objDbrQueryField = new dbreport_queryfield();
-
-if (isset($_POST['dbreport_queryfield_id']) && is_numeric($_POST['dbreport_queryfield_id']) && $objDbrQueryField->open($_POST['dbreport_queryfield_id']))
+// Champ ouvert et contrôlé par op.php, par sa requête : les identifiants ne sont pas relus ici
+if (isset($objDbreportField) && !is_null($objDbreportField))
 {
+    $objDbrQueryField = $objDbreportField;
     $objForm = new ploopi\form(
         'dbreport_queryfield_modify_form',
-        ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_queryfield_save&dbreport_query_id={$_POST['dbreport_query_id']}&dbreport_queryfield_id={$_POST['dbreport_queryfield_id']}")
+        ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_queryfield_save&dbreport_query_id={$objDbrQueryField->fields['id_query']}&dbreport_queryfield_id={$objDbrQueryField->fields['id']}")
     );
 
     $objForm->addField( new ploopi\form_text('Table/Champ:', "{$objDbrQueryField->fields['tablename']} . {$objDbrQueryField->fields['fieldname']}", null, null, array('style' => 'font-weight:bold;')));

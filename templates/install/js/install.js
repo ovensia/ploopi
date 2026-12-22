@@ -79,8 +79,18 @@
         if (!input) return;
 
         switch (name) {
-            case 'ADMIN_LOGIN':
             case 'ADMIN_PASSWORD':
+                // Facultatif en mode SSO : le compte n'a pas de mot de passe local
+                var mode = el('AUTH_MODE');
+                if (mode && mode.value !== 'local' && input.value.trim() === '') { setState(input, 'ok'); break; }
+                setState(input, input.value.trim() === '' ? 'err' : 'ok');
+                break;
+
+            case 'AUTH_MODE':
+                check('ADMIN_PASSWORD');
+                break;
+
+            case 'ADMIN_LOGIN':
             case 'SECRETKEY':
                 setState(input, input.value.trim() === '' ? 'err' : 'ok');
                 break;

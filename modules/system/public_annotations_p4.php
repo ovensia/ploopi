@@ -113,7 +113,7 @@ echo ui::pagehead(_PLOOPI_LABEL_MYANNOTATIONS, _SYSTEM_MYS_NOTES_SUBTITLE);
         {
             foreach(array_slice($arrNotes, ($intPage - 1) * $intPerPage, $intPerPage, true) as $arrNote)
             {
-                $strScript = str_replace(array('<IDRECORD>', '<IDMODULE>', '<IDWORKSPACE>'), array($arrNote['id_record'], $arrNote['id_module'], $arrNote['id_workspace']), (string) $arrNote['script']);
+                $strScript = ploopi\mb_object::getscript($arrNote['script'], $arrNote['id_record'], $arrNote['id_module'], $arrNote['id_workspace']);
                 $strUrl = ploopi\crypt::urlencode("admin.php?ploopi_mainmenu=1&{$strScript}");
                 $arrDate = ploopi\date::timestamp2local($arrNote['date_annotation']);
                 ?>

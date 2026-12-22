@@ -63,7 +63,7 @@ switch($op)
         $objUser = new ploopi\user();
         $objUser->init_description();
 
-        $arrImport = empty($_SESSION['system']['user_import']) ? array() : $_SESSION['system']['user_import'];
+        $arrImport = system_userimport();
         $arrErrors = array();
         $booCritical = false;
         $arrNeeded = array('login' => false, 'password' => false, 'lastname' => false, 'firstname' => false);

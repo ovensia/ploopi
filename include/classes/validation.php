@@ -82,14 +82,14 @@ class validation extends data_object
 
         $strValidationId = is_null($strForceValidationId) ? self::generateid($id_object, $id_record, $id_module) : $strForceValidationId;
 
-        $_SESSION['ploopi']['validation'][$strValidationId] = array('users_selected' => array(), 'groups_selected' => array());
+        session::set(array('ploopi', 'validation', $strValidationId), array('users_selected' => array(), 'groups_selected' => array()));
 
         $db->query("
             SELECT  id_validation, type_validation
             FROM    ploopi_validation
             WHERE   id_object = {$id_object}
-            AND     id_record = '".addslashes((string) $id_record)."'
-            AND     id_module = '".addslashes($id_module)."'
+            AND     id_record = '".$db->addslashes((string) $id_record)."'
+            AND     id_module = '".$db->addslashes($id_module)."'
         ");
 
         while ($row = $db->fetchrow())
@@ -97,11 +97,11 @@ class validation extends data_object
             switch($row['type_validation'])
             {
                 case 'user':
-                    $_SESSION['ploopi']['validation'][$strValidationId]['users_selected'][$row['id_validation']] = $row['id_validation'];
+                    session::set(array('ploopi', 'validation', $strValidationId, 'users_selected', $row['id_validation']), $row['id_validation']);
                 break;
 
                 case 'group':
-                    $_SESSION['ploopi']['validation'][$strValidationId]['groups_selected'][$row['id_validation']] = $row['id_validation'];
+                    session::set(array('ploopi', 'validation', $strValidationId, 'groups_selected', $row['id_validation']), $row['id_validation']);
                 break;
             }
         }
@@ -193,7 +193,7 @@ class validation extends data_object
             }
         }
 
-        unset($_SESSION['ploopi']['validation'][$strValidationId]);
+        session::del(array('ploopi', 'validation', $strValidationId));
     }
 
     /**
@@ -202,7 +202,9 @@ class validation extends data_object
      * @param int $id_object identifiant de l'objet
      * @param string/array $id_record identifiant de l'enregistrement
      * @param int $id_module identifiant du module
-     * @param int/array $id_val identifiant de l'utilisateur ou du groupe
+     * @param int/array $id_val identifiant de l'utilisateur ou du groupe (omis ou 0 : tous). Une valeur
+     *        vide ('', null, tableau vide), comme l'identifiant d'un visiteur anonyme, ne désigne
+     *        personne : le résultat est vide, et non la liste de tous les validateurs
      * @param string $type_val type de validateur (user/group)
      * @return array validation
      */
@@ -212,6 +214,10 @@ class validation extends data_object
         $db = db::get();
 
         if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
+
+        if ($id_val === '' || $id_val === null || $id_val === array()) return array();
+
+        $id_val = is_array($id_val) ? array_map('intval', $id_val) : (int) $id_val;
 
         $sql =  "SELECT * FROM ploopi_validation WHERE id_module = {$id_module}";
         if ($id_object != 0) $sql .= " AND id_object = {$id_object}";
@@ -277,8 +283,8 @@ class validation extends data_object
         {
             switch($type_val)
             {
-                case 'user' : $sql .= " AND id_validation = {$id_user} AND type_validation = 'user'"; break;
-                case 'group' : $sql .= " AND id_validation = {$id_user} AND type_validation = 'group'"; break;
+                case 'user' : $sql .= " AND id_validation = ".(int) $id_val." AND type_validation = 'user'"; break;
+                case 'group' : $sql .= " AND id_validation = ".(int) $id_val." AND type_validation = 'group'"; break;
             }
         }
 

@@ -259,7 +259,7 @@ if (!$booNew)
 
         if ($workspace->fields['protected']) $strDeleteHint = _SYSTEM_WSF_DELETE_PROTECTED;
         elseif ($intNbChildren) $strDeleteHint = _SYSTEM_WSF_DELETE_CHILDREN;
-        elseif ($intNbUsers) $strDeleteHint = _SYSTEM_WSF_DELETE_USERS;
+        elseif (sizeof($workspace->getusers(true))) $strDeleteHint = _SYSTEM_WSF_DELETE_USERS;
         else $strDeleteHint = '';
 
         $arrDelete = $strDeleteHint == '' ?

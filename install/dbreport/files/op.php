@@ -47,6 +47,11 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
      * n'importe quelle instance ou espace, et une requête verrouillée se modifiait sans
      * l'action de verrouillage. Lecture : requête visible ; écriture : requête modifiable
      * (cf. include/global.php).
+     *
+     * Chaque identifiant est lu une seule fois, dans la source de l'opération (corps POST
+     * pour les fenêtres ouvertes en POST, URL pour les autres), et les objets ouverts ici
+     * sont ceux que les opérations traitent : $objDbreportQuery, $objDbreportField et
+     * $objDbreportTable (cf. dbreport_request_id).
      */
     $arrDbreportOpsLecture = array(
         'dbreport_query_modify', 'dbreport_query_export', 'dbreport_query_exec', 'dbreport_query_clone',
@@ -58,7 +63,16 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
         'dbreport_querytable_save', 'dbreport_querytable_delete', 'dbreport_queryrelation_modify',
     );
 
+    // Fenêtres ouvertes en POST (data-ploopi-method="POST") : identifiants dans le corps
+    $arrDbreportOpsPost = array(
+        'dbreport_query_modify', 'dbreport_query_export', 'dbreport_queryfield_add', 'dbreport_queryfield_modify', 'dbreport_querytable_add',
+    );
+
     $booDbreportEcriture = in_array($ploopi_op, $arrDbreportOpsEcriture, true);
+
+    // Identifiants reçus et objets contrôlés : null pour une opération qui n'en reçoit pas
+    $intDbreportQueryId = $intDbreportFieldId = $intDbreportTableId = null;
+    $objDbreportQuery = $objDbreportField = $objDbreportTable = null;
 
     if ($booDbreportEcriture || in_array($ploopi_op, $arrDbreportOpsLecture, true))
     {
@@ -67,31 +81,45 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
         include_once './modules/dbreport/classes/class_dbreport_queryfield.php';
         include_once './modules/dbreport/classes/class_dbreport_querytable.php';
 
+        $booDbreportPost = in_array($ploopi_op, $arrDbreportOpsPost, true);
+        $intDbreportQueryId = dbreport_request_id('dbreport_query_id', $booDbreportPost);
+        $intDbreportFieldId = dbreport_request_id('dbreport_queryfield_id', $booDbreportPost);
+        $intDbreportTableId = dbreport_request_id('dbreport_querytable_id', $booDbreportPost);
+
+        // Identifiant invalide, ou différent d'une source à l'autre
+        if ($intDbreportQueryId === false || $intDbreportFieldId === false || $intDbreportTableId === false) ploopi\system::kill();
+
         // Requêtes concernées : identifiant direct, ou requête parente d'un champ ou d'une table
         $arrDbreportIds = array();
-        if (isset($_REQUEST['dbreport_query_id']) && $_REQUEST['dbreport_query_id'] !== '') $arrDbreportIds[] = $_REQUEST['dbreport_query_id'];
+        if (!is_null($intDbreportQueryId)) $arrDbreportIds[] = $intDbreportQueryId;
 
-        if (!empty($_REQUEST['dbreport_queryfield_id']))
+        if (!is_null($intDbreportFieldId))
         {
-            $objDbrSub = new dbreport_queryfield();
-            if (!is_numeric($_REQUEST['dbreport_queryfield_id']) || !$objDbrSub->open($_REQUEST['dbreport_queryfield_id'])) ploopi\system::kill();
-            $arrDbreportIds[] = $objDbrSub->fields['id_query'];
+            $objDbreportField = new dbreport_queryfield();
+            if (!$objDbreportField->open($intDbreportFieldId)) ploopi\system::kill();
+            $arrDbreportIds[] = (int) $objDbreportField->fields['id_query'];
         }
 
-        if (!empty($_REQUEST['dbreport_querytable_id']))
+        if (!is_null($intDbreportTableId))
         {
-            $objDbrSub = new dbreport_querytable();
-            if (!is_numeric($_REQUEST['dbreport_querytable_id']) || !$objDbrSub->open($_REQUEST['dbreport_querytable_id'])) ploopi\system::kill();
-            $arrDbreportIds[] = $objDbrSub->fields['id_query'];
+            $objDbreportTable = new dbreport_querytable();
+            if (!$objDbreportTable->open($intDbreportTableId)) ploopi\system::kill();
+            $arrDbreportIds[] = (int) $objDbreportTable->fields['id_query'];
         }
 
-        foreach (array_unique($arrDbreportIds) as $mixDbreportId)
+        // Un champ ou une table se traite dans sa propre requête : celle annoncée doit être la sienne
+        $arrDbreportIds = array_unique($arrDbreportIds);
+        if (!is_null($intDbreportQueryId) && sizeof($arrDbreportIds) > 1) ploopi\system::kill();
+
+        foreach ($arrDbreportIds as $intDbreportId)
         {
             $objDbrCheck = new dbreport_query();
-            if (!is_numeric($mixDbreportId) || !$objDbrCheck->open($mixDbreportId)) ploopi\system::kill();
+            if (!$objDbrCheck->open($intDbreportId)) ploopi\system::kill();
 
             $booDbreportAutorise = $booDbreportEcriture ? dbreport_query_ismodifiable($objDbrCheck->fields) : dbreport_query_isvisible($objDbrCheck->fields);
             if (!$booDbreportAutorise) ploopi\system::kill();
+
+            if ($intDbreportId === $intDbreportQueryId) $objDbreportQuery = $objDbrCheck;
         }
     }
 
@@ -111,15 +139,16 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             $objDbrQuery = new dbreport_query();
             $strUrl = "admin-light.php?ploopi_op=dbreport_query_save";
 
-            if ($ploopi_op == 'dbreport_query_modify' && isset($_POST['dbreport_query_id']) && is_numeric($_POST['dbreport_query_id']) && $objDbrQuery->open($_POST['dbreport_query_id']))
+            if ($ploopi_op == 'dbreport_query_modify' && !is_null($objDbreportQuery))
             {
-                $strUrl .= "&dbreport_query_id={$_POST['dbreport_query_id']}";
+                $objDbrQuery = $objDbreportQuery;
+                $strUrl .= "&dbreport_query_id={$intDbreportQueryId}";
 
                 // Recherche des modules sélectionnés pour la requête
                 $objQuery = new ploopi\query_select();
                 $objQuery->add_select('id_module_type');
                 $objQuery->add_from('ploopi_mod_dbreport_query_module_type');
-                $objQuery->add_where('id_query = %d', $_POST['dbreport_query_id']);
+                $objQuery->add_where('id_query = %d', $intDbreportQueryId);
                 $objRs = $objQuery->execute();
                 $arrModuleSel = $objRs->getarray(true);
 
@@ -128,7 +157,7 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
                 $objQuery->add_select('DISTINCT mbt.id_module_type, 1 as active');
                 $objQuery->add_from('ploopi_mod_dbreport_querytable drt');
                 $objQuery->add_from('ploopi_mb_table mbt');
-                $objQuery->add_where('drt.id_query = %d', $_POST['dbreport_query_id']);
+                $objQuery->add_where('drt.id_query = %d', $intDbreportQueryId);
                 $objQuery->add_where('drt.tablename = mbt.name');
                 $objRs = $objQuery->execute();
                 $arrActiveModuleTypes = $objRs->getarray(true);
@@ -187,7 +216,7 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
                 $objPanel->addField( new ploopi\form_field('input:text', 'IP autorisée:', $objDbrQuery->fields['ws_ip'], 'dbreport_query_ws_ip') );
                 if ($objDbrQuery->fields['ws_id'] != '')
                 {
-                    $strWsUri = $objDbrQuery->getwsuri();
+                    $strWsUri = ploopi\str::htmlentities($objDbrQuery->getwsuri());
                     $objPanel->addField( new ploopi\form_text('URI:', "<a href=\"{$strWsUri}\" target=\"_blank\">{$strWsUri}</a>") );
                 }
             }
@@ -208,12 +237,30 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             include_once './modules/dbreport/classes/class_dbreport_query.php';
             include_once './modules/dbreport/classes/class_dbreport_query_module_type.php';
 
-            // Si pas d'action, interdiction de modifier la valeur
-            if (!ploopi\acl::isactionallowed(dbreport::_ACTION_LOCK)) unset($_POST['dbreport_query_locked']);
+            // Champs de la fenêtre seulement ; le verrou, avec l'action qui le permet
+            $arrDbreportFields = array('label', 'rowlimit', 'ws_activated', 'ws_id', 'ws_code', 'ws_ip');
+            if (ploopi\acl::isactionallowed(dbreport::_ACTION_LOCK)) $arrDbreportFields[] = 'locked';
 
-            $objDbrQuery = new dbreport_query();
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id'])) $objDbrQuery->open($_GET['dbreport_query_id']);
-            $objDbrQuery->setvalues($_POST,'dbreport_query_');
+            // Requête contrôlée plus haut, ou nouvelle requête : setvalues() ne peut pas en changer
+            // l'identifiant, le corps POST ne porte que celui de l'URL (cf. dbreport_request_id)
+            $objDbrQuery = is_null($objDbreportQuery) ? new dbreport_query() : $objDbreportQuery;
+            $strDbreportWsId = isset($objDbrQuery->fields['ws_id']) ? $objDbrQuery->fields['ws_id'] : '';
+            $objDbrQuery->setvalues(dbreport_form_values($_POST, 'dbreport_query_', $arrDbreportFields), 'dbreport_query_');
+
+            // Identifiant de webservice unique sur l'instance de Ploopi (getData refuse le doublon)
+            $strDbreportError = '';
+            if (!empty($objDbrQuery->fields['ws_id']) && $objDbrQuery->fields['ws_id'] !== $strDbreportWsId)
+            {
+                $objCol = new ploopi\data_object_collection('dbreport_query');
+                $objCol->add_where('ws_id = %s', $objDbrQuery->fields['ws_id']);
+                $objCol->add_where('id != %d', $objDbrQuery->isnew() ? 0 : $objDbrQuery->fields['id']);
+                if (sizeof($objCol->get_objects()))
+                {
+                    $objDbrQuery->fields['ws_id'] = $strDbreportWsId;
+                    $strDbreportError = '&dbreport_error=ws_id';
+                }
+            }
+
             if (!isset($_POST['dbreport_query_ws_activated'])) $objDbrQuery->fields['ws_activated'] = 0;
             if (ploopi\acl::isactionallowed(dbreport::_ACTION_LOCK) && !isset($_POST['dbreport_query_locked'])) $objDbrQuery->fields['locked'] = 0;
             $objDbrQuery->setuwm();
@@ -235,7 +282,7 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
                     $objDbrQMT->save();
                 }
             }
-            ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$objDbrQuery->fields['id']}");
+            ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$objDbrQuery->fields['id']}{$strDbreportError}");
         break;
 
         // Suppression d'une requête
@@ -246,8 +293,8 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
 
             include_once './modules/dbreport/classes/class_dbreport_query.php';
 
-            $objDbrQuery = new dbreport_query();
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) && $objDbrQuery->open($_GET['dbreport_query_id'])) $objDbrQuery->delete();
+            // Requête contrôlée plus haut : c'est elle, et elle seule, qui est supprimée
+            if (!is_null($objDbreportQuery)) $objDbreportQuery->delete();
 
             ploopi\output::redirect('admin.php');
         break;
@@ -261,9 +308,10 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
 
             include_once './modules/dbreport/classes/class_dbreport_query.php';
 
-            $objDbrQuery = new dbreport_query();
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id'])) $objDbrQuery->open($_GET['dbreport_query_id']);
-            $objDbrQuery->setvalues($_POST,'dbreport_query_');
+            // Requête contrôlée plus haut, ou nouvelle requête : setvalues() ne peut pas en changer
+            // l'identifiant, le corps POST ne porte que celui de l'URL (cf. dbreport_request_id)
+            $objDbrQuery = is_null($objDbreportQuery) ? new dbreport_query() : $objDbreportQuery;
+            $objDbrQuery->setvalues(dbreport_form_values($_POST, 'dbreport_query_', array('transformation', 'pivot_x', 'pivot_y', 'pivot_val')), 'dbreport_query_');
             if (!isset($_POST['dbreport_query_transformation'])) $objDbrQuery->fields['transformation'] = '';
             $objDbrQuery->setuwm();
             $objDbrQuery->save();
@@ -279,9 +327,11 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
 
             include_once './modules/dbreport/classes/class_dbreport_query.php';
 
-            $objDbrQuery = new dbreport_query();
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id'])) $objDbrQuery->open($_GET['dbreport_query_id']);
-            $objDbrQuery->setvalues($_POST,'dbreport_query_');
+            // Requête contrôlée plus haut, ou nouvelle requête : setvalues() ne peut pas en changer
+            // l'identifiant, le corps POST ne porte que celui de l'URL (cf. dbreport_request_id)
+            $objDbrQuery = is_null($objDbreportQuery) ? new dbreport_query() : $objDbreportQuery;
+            // Réglages du graphique seulement (colonnes chart et chart_*)
+            $objDbrQuery->setvalues(dbreport_form_values($_POST, 'dbreport_query_', array('chart'), 'chart_'), 'dbreport_query_');
             // Traitement des checkboxes
             foreach(array('chart_legend_display', 'chart_indexes_display', 'chart_interlaced_display', 'chart_animation') as $strCheckbox)
                 if (!isset($_POST["dbreport_query_{$strCheckbox}"]))
@@ -299,19 +349,6 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             $objDbrQuery->save();
 
             ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$objDbrQuery->fields['id']}#dbreport_chart");
-        break;
-
-        case 'dbreport_canvas2png':
-            if (!empty($_POST['image'])) {
-                // Extraction des données
-                list($type, $image) = explode(',', $_POST['image']);
-                // Fichier temporaire
-                $strFileName = tempnam(_PLOOPI_PATHDATA, 'dbreport_canvas');
-                file_put_contents($strFileName, base64_decode($image));
-
-                ploopi\fs::downloadfile($strFileName, 'graphique.png', true, true, true);
-            }
-            ploopi\system::kill();
         break;
 
 
@@ -339,10 +376,10 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             include_once './modules/dbreport/classes/class_dbreport_query.php';
             include_once './modules/dbreport/classes/class_dbreport_queryfield.php';
 
-            $objDbrQuery = new dbreport_query();
-
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) && $objDbrQuery->open($_GET['dbreport_query_id']))
+            if (!is_null($objDbreportQuery))
             {
+                $objDbrQuery = $objDbreportQuery;
+
                 if (!empty($_POST['dbreport_fieldnames']) && is_array($_POST['dbreport_fieldnames']))
                 {
                     foreach ($_POST['dbreport_fieldnames'] as $strFieldName)
@@ -360,16 +397,17 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
                         $objDbrQueryField->fields['tablename'] = $key[0];
                         $objDbrQueryField->fields['fieldname'] = $key[1];
                         $objDbrQueryField->fields['label'] = $objMbField->fields['label'];
-                        $objDbrQueryField->fields['id_query'] = $_GET['dbreport_query_id'];
+                        $objDbrQueryField->fields['id_query'] = $objDbrQuery->fields['id'];
                         $objDbrQueryField->fields['visible'] = 1;
                         $objDbrQueryField->save();
                     }
                 }
                 else
                 {
-                    $objDbrQueryField = new dbreport_queryfield();
-                    if (isset($_GET['dbreport_queryfield_id']) && is_numeric($_GET['dbreport_queryfield_id']) && $objDbrQueryField->open($_GET['dbreport_queryfield_id']) && $objDbrQueryField->fields['id_query'] == $objDbrQuery->fields['id'])
+                    if (!is_null($objDbreportField) && $objDbreportField->fields['id_query'] == $objDbrQuery->fields['id'])
                     {
+                        $objDbrQueryField = $objDbreportField;
+
                         // Colonnes du formulaire seulement : table, champ et requête ne se changent pas
                         // (sinon un champ masqué de la métabase, ou une autre requête, était visé)
                         $arrDbreportFieldValues = array();
@@ -395,11 +433,11 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
                         }
                         $objDbrQueryField->setvalues($arrDbreportFieldValues, 'dbreport_queryfield_');
                         $objDbrQueryField->save();
-                        if ($booDbreportRefus) ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$_GET['dbreport_query_id']}&dbreport_function_refused=1#dbreport_fields");
+                        if ($booDbreportRefus) ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$intDbreportQueryId}&dbreport_function_refused=1#dbreport_fields");
                     }
                 }
 
-                ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$_GET['dbreport_query_id']}#dbreport_fields");
+                ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$intDbreportQueryId}#dbreport_fields");
             }
 
             ploopi\output::redirect('admin.php');
@@ -420,14 +458,11 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             if (!ploopi\acl::isactionallowed(dbreport::_ACTION_MANAGE)) ploopi\system::logout();
 
             include_once './modules/dbreport/classes/class_dbreport_queryfield.php';
-            $objDbrQueryField = new dbreport_queryfield();
 
-            if (isset($_GET['dbreport_queryfield_id']) && is_numeric($_GET['dbreport_queryfield_id']) && $objDbrQueryField->open($_GET['dbreport_queryfield_id']))
-            {
-                $objDbrQueryField->delete();
-            }
+            // Champ contrôlé plus haut, par sa requête
+            if (!is_null($objDbreportField)) $objDbreportField->delete();
 
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id'])) ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$_GET['dbreport_query_id']}#dbreport_fields");
+            if (!is_null($intDbreportQueryId)) ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$intDbreportQueryId}#dbreport_fields");
             ploopi\output::redirect('admin.php');
         break;
 
@@ -441,16 +476,17 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             include_once './modules/dbreport/classes/class_dbreport_query.php';
             include_once './modules/dbreport/classes/class_dbreport_queryfield.php';
 
-            $objDbrQueryField = new dbreport_queryfield();
-
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']))
+            if (!is_null($objDbreportQuery))
             {
-                if (isset($_GET['dbreport_fieldposition']) && isset($_GET['dbreport_queryfield_id']) && is_numeric($_GET['dbreport_queryfield_id']) && $objDbrQueryField->open($_GET['dbreport_queryfield_id']))
+                // Champ contrôlé plus haut : c'est un champ de cette requête
+                if (isset($_GET['dbreport_fieldposition']) && !is_null($objDbreportField))
                 {
+                    $objDbrQueryField = $objDbreportField;
+
                     $objQuery = new ploopi\query_select();
                     $objQuery->add_select('MIN(position) AS minposition, MAX(position) as maxposition');
                     $objQuery->add_from('ploopi_mod_dbreport_queryfield');
-                    $objQuery->add_where('id_query = %d', $_GET['dbreport_query_id']);
+                    $objQuery->add_where('id_query = %d', $intDbreportQueryId);
                     $row = $objQuery->execute()->fetchrow();
 
                     if ($_GET['dbreport_fieldposition'] == 'lower')
@@ -470,30 +506,29 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
                         $objQuery = new ploopi\query_update();
                         $objQuery->add_from('ploopi_mod_dbreport_queryfield');
                         $objQuery->add_set('position = 0');
-                        $objQuery->add_where('position = %d AND id_query = %d', array($objDbrQueryField->fields['position'] + $intMove, $_GET['dbreport_query_id']));
+                        $objQuery->add_where('position = %d AND id_query = %d', array($objDbrQueryField->fields['position'] + $intMove, $intDbreportQueryId));
                         $objQuery->execute();
 
                         // on déplace l'élément 2 vers le bas
                         $objQuery = new ploopi\query_update();
                         $objQuery->add_from('ploopi_mod_dbreport_queryfield');
                         $objQuery->add_set('position = %d', $objDbrQueryField->fields['position'] + $intMove);
-                        $objQuery->add_where('position = %d AND id_query = %d', array($objDbrQueryField->fields['position'], $_GET['dbreport_query_id']));
+                        $objQuery->add_where('position = %d AND id_query = %d', array($objDbrQueryField->fields['position'], $intDbreportQueryId));
                         $objQuery->execute();
 
                         // on remet l'élément 1 à la place du 2
                         $objQuery = new ploopi\query_update();
                         $objQuery->add_from('ploopi_mod_dbreport_queryfield');
                         $objQuery->add_set('position = %d', $objDbrQueryField->fields['position']);
-                        $objQuery->add_where('position = 0 AND id_query = %d', $_GET['dbreport_query_id']);
+                        $objQuery->add_where('position = 0 AND id_query = %d', $intDbreportQueryId);
                         $objQuery->execute();
 
                         // Mise à jour de la requête
-                        $objDbrQuery = new dbreport_query();
-                        if ($objDbrQuery->open($_GET['dbreport_query_id'])) $objDbrQuery->save();
+                        $objDbreportQuery->save();
                     }
                 }
 
-                ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$_GET['dbreport_query_id']}#dbreport_fields");
+                ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$intDbreportQueryId}#dbreport_fields");
             }
 
             ploopi\output::redirect('admin.php');
@@ -518,10 +553,10 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             include_once './modules/dbreport/classes/class_dbreport_querytable.php';
             include_once './modules/dbreport/classes/class_dbreport_queryrelation.php';
 
-            $objDbrQuery = new dbreport_query();
-
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) && $objDbrQuery->open($_GET['dbreport_query_id']))
+            if (!is_null($objDbreportQuery))
             {
+                $objDbrQuery = $objDbreportQuery;
+
                 $arrTableNames = !isset($_POST['dbreport_tablenames']) ? array() : (is_array($_POST['dbreport_tablenames']) ? $_POST['dbreport_tablenames'] : array($_POST['dbreport_tablenames']));
 
                 foreach ($arrTableNames as $strTableName)
@@ -575,15 +610,12 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             include_once './modules/dbreport/classes/class_dbreport_query.php';
             include_once './modules/dbreport/classes/class_dbreport_querytable.php';
 
-            $objDbrQuery = new dbreport_query();
-
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) && $objDbrQuery->open($_GET['dbreport_query_id']))
+            if (!is_null($objDbreportQuery))
             {
-                $objDbrQueryTable = new dbreport_querytable();
+                // Table contrôlée plus haut : c'est une table de cette requête
+                if (!is_null($objDbreportTable)) $objDbreportTable->delete();
 
-                if (isset($_GET['dbreport_querytable_id']) && is_numeric($_GET['dbreport_querytable_id']) && $objDbrQueryTable->open($_GET['dbreport_querytable_id'])) $objDbrQueryTable->delete();
-
-                ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$_GET['dbreport_query_id']}");
+                ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$intDbreportQueryId}");
             }
 
             ploopi\output::redirect('admin.php');
@@ -603,18 +635,19 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
             include_once './modules/dbreport/classes/class_dbreport_query.php';
             include_once './modules/dbreport/classes/class_dbreport_queryrelation.php';
 
-            $objDbrQuery = new dbreport_query();
             $objDbrQueryRelation = new dbreport_queryrelation();
 
-
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) && $objDbrQuery->open($_GET['dbreport_query_id']))
+            if (!is_null($objDbreportQuery))
             {
+                $objDbrQuery = $objDbreportQuery;
+
                 if (isset($_GET['dbreport_queryrelation_src']) && isset($_GET['dbreport_queryrelation_dest']))
                 {
                    list($strTableSrc, $strFieldSrc) = explode(',', $_GET['dbreport_queryrelation_src']);
                    list($strTableDest, $strFieldDest) = explode(',', $_GET['dbreport_queryrelation_dest']);
 
-                   if ($objDbrQueryRelation->open($_GET['dbreport_query_id'], $strTableSrc, $strFieldSrc, $strTableDest, $strFieldDest)) {
+                   // Relation de la requête contrôlée : sa clé commence par l'identifiant de la requête
+                   if ($objDbrQueryRelation->open($objDbrQuery->fields['id'], $strTableSrc, $strFieldSrc, $strTableDest, $strFieldDest)) {
                        if (isset($_GET['dbreport_queryrelation_active'])) $objDbrQueryRelation->fields['active'] = empty($_GET['dbreport_queryrelation_active']) ? 0 : 1;
                        if (isset($_GET['dbreport_queryrelation_type_join']) && in_array($_GET['dbreport_queryrelation_type_join'], array('inner', 'left', 'right'), true)) $objDbrQueryRelation->fields['type_join'] = $_GET['dbreport_queryrelation_type_join'];
                        $objDbrQueryRelation->save();
@@ -633,12 +666,10 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
 
             include_once './modules/dbreport/classes/class_dbreport_query.php';
 
-            $objDbrQuery = new dbreport_query();
-
-            if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) && $objDbrQuery->open($_GET['dbreport_query_id']))
+            if (!is_null($objDbreportQuery))
             {
                 // Clonage objet et dépendances
-                $objDbrQueryClone = clone $objDbrQuery;
+                $objDbrQueryClone = clone $objDbreportQuery;
                 ploopi\output::redirect("admin.php?dbreport_op=query_modify&dbreport_query_id={$objDbrQueryClone->fields['id']}");
             }
 
@@ -651,13 +682,12 @@ if (ploopi\acl::ismoduleallowed('dbreport'))
 
             ob_start();
 
-            $objDbrQuery = new dbreport_query();
-
-            if (isset($_POST['dbreport_query_id']) && is_numeric($_POST['dbreport_query_id']) && $objDbrQuery->open($_POST['dbreport_query_id']))
+            if (!is_null($objDbreportQuery))
             {
+                $objDbrQuery = $objDbreportQuery;
                 ?>
                 <div style="padding:2px;">
-                    <form action="<?php echo ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_query_exec&dbreport_query_id={$_POST['dbreport_query_id']}"); ?>" method="post">
+                    <form action="<?php echo ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_query_exec&dbreport_query_id={$intDbreportQueryId}"); ?>" method="post">
                     <?php
                     // Lecture des paramètres de la requête
                     $arrParams = $objDbrQuery->getparams();

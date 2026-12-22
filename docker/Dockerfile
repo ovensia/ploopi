@@ -59,8 +59,11 @@ RUN COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --no-interaction --no-p
 COPY . .
 # Copie de référence des modules versionnés (system) : l'entrée la remet dans le
 # volume modules/ à chaque démarrage, pour qu'une nouvelle image s'applique.
+# doc/ et tools/ ne servent pas l'application ; doc/sso porte le realm Keycloak de développement
+# (secret de client, mots de passe de test). Seul le diagnostic OIDC est gardé.
 RUN cp .htaccess_modele .htaccess \
-    && rm -rf docker tests screenshots .git* .claude .ddev .dockerignore *.md docker-compose*.yml \
+    && rm -rf docker tests screenshots doc .git* .claude .ddev .dockerignore *.md docker-compose*.yml \
+    && find tools -mindepth 1 ! -name test_oidc_live.php -exec rm -rf {} + \
     && cp -a modules /opt/ploopi-modules \
     && chown -R root:root . && chmod -R a+rX,go-w .
 

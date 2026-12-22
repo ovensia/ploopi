@@ -124,7 +124,7 @@ ploopi\system::kill();      // fin propre (flush buffer)
 | `index` | `frontoffice.php` ou `backoffice.php` | Page publique / portail |
 | `admin` | `backoffice.php` | Backoffice complet (menus, blocs, habillage) |
 | `admin-light` / `index-light` | `light.php` | **Rendu sans habillage** : AJAX, popups, `op_*` |
-| `webservice` | `webservice.php` | API : `webservice.php?module=<nom>` |
+| `webservice` | `webservice.php` | API : `webservice.php?module=<nom>&entity=webservice` (autre entité : `ploopi_login` exigé, et une instance du module dans l'espace, sinon 403) |
 | `backend` | `backend.php` | Flux (RSS/Atom) : `modules/<mod>/backend.php` |
 | `quick` | `include/op.php` seul | Opérations rapides sans session complète |
 
@@ -217,7 +217,7 @@ $_SESSION['ploopi']['modules'][$id]      // infos module + TOUS ses paramètres 
 $_SESSION['ploopi']['workspaces'][$id]['modules']   // ids des modules de l'espace
 $_SESSION['ploopi']['actions'][$wid][$mid][$aid]    // ACL résolues
 $_SESSION['ploopi']['template_path']     // ./templates/backoffice/<nom>
-$_SESSION['ploopi']['token'] / ['tokens']
+$_SESSION['ploopi']['token']             // jeton anti-CSRF de la session (['tokens'] : le même, pour compatibilité)
 ```
 
 ---
@@ -289,6 +289,8 @@ mappe `ploopi\news2\controller` → `./modules/news2/classes/controller.php`). S
 
 1. Déduit le nom du module depuis le namespace de la classe appelante
 2. `$this->_booLight = (CLI || script == 'admin-light' || script == 'webservice')`
+   (par `webservice.php`, une requête sans `ploopi_login` n'atteint que l'entité `webservice` ; sinon 403 ;
+   les entités `cli` et `cron` ne répondent qu'en ligne de commande)
 3. `ploopi\module::init($module, !$light, !$light, !$light)` — charge global/lang/head/js/css
 4. Lit `$_REQUEST['entity']` (défaut `home`) et `$_REQUEST['action']` (défaut `default`),
    **nettoyés** par `_cleanParam()` : minuscules, sans accents, seuls `[a-z0-9/_]` conservés
@@ -513,7 +515,7 @@ class news2 extends ploopi\data_object {
 | `open(...$ids)` | Charge un enregistrement (retourne `false` si absent). Positionne `$this->fields`. |
 | `open_row($row)` | Hydrate depuis une ligne de recordset (sans requête) |
 | `init_description()` | Initialise `fields` depuis `DESCRIBE` (valeurs par défaut) — **à faire avant un insert**. La clé auto-incrémentée est laissée à `null`, c'est le serveur qui la renseigne. Un `DESCRIBE` par table et par requête (cache vidé à chaque `ALTER`/`CREATE`/`DROP`/`RENAME`) |
-| `setvalues($array, $prefix = '')` | Alimente depuis `$_POST` avec dépréfixage (`news_title` → `title`) ; une clé hors `[A-Za-z0-9_]` est ignorée |
+| `setvalues($array, $prefix = '')` | Alimente depuis `$_POST` avec dépréfixage (`news_title` → `title`) ; une clé hors `[A-Za-z0-9_]`, ou qui ne diffère d'une colonne que par la casse, est ignorée. Toute autre colonne préfixée est reprise : filtrer `$_POST` par une **liste blanche** |
 | `setuwm()` | Renseigne `id_user`, `id_workspace`, `id_module` depuis la session |
 | `save()` | INSERT ou UPDATE selon `$this->new` ; retourne la clé, ou `false` si l'INSERT échoue (l'objet reste neuf). L'UPDATE n'écrit que les champs modifiés depuis `open()`/`open_row()`/le dernier `save()`, et rien sans modification |
 | `delete()` | DELETE de l'enregistrement **lu** : la clé de `open()` prime sur un champ de clé modifié dans `fields` |
@@ -725,7 +727,7 @@ ploopi\date::open_calendar('mon_champ_id');              // sélecteur de date
 
 // arr
 ploopi\arr::tojson(); ploopi\arr::toxml(); ploopi\arr::tocsv(); ploopi\arr::tohtml();
-ploopi\arr::toxls(); ploopi\arr::toexcel(); ploopi\arr::toods();
+ploopi\arr::toxls(); ploopi\arr::toexcel(); ploopi\arr::toods();   // « =… » reste du texte ; formule voulue : type de colonne 'formula'
 ploopi\arr::getpages($nbRows, $maxLines, $urlMask, $pageSel);
 ```
 
@@ -745,6 +747,29 @@ ploopi\buffer::clean();                  // vide le buffer (rendu nu)
 
 En **mode light**, le contrôleur appelle déjà `buffer::clean()` avant et `system::kill()` après l'action.
 
+`ploopi\session::release()` referme la session et rend son verrou avant une opération longue qui
+n'a plus rien à y écrire (export, envoi de fichier ; `fs::downloadfile()` le fait déjà) : `$_SESSION`
+reste lisible, une écriture ultérieure est reportée en fin de requête (`session::flush()`), perdue
+seulement si les en-têtes HTTP sont déjà partis. `robots.txt`, le rapport CSP,
+`backend.php` et `webservice.php` (client sans cookie ni `ploopi_login`) sont servis sans session
+enregistrée (`loader::_sanssession()`).
+
+**Contexte de requête** (`ploopi\context`) : seule une page (`admin.php`, `index.php`) fixe le
+contexte de la session (`moduleid`, `moduletype`, `action`, `env`…). Un script light, quick,
+webservice ou backend travaille dans le contexte de son `ploopi_env`, remis à celui de la session
+avant l'écriture (sauf changement de menu, d'espace ou d'identité, qui reste acquis ; l'espace par
+défaut imposé à webservice et backend, lui, ne l'est jamais : `context::impose()`). Lecture :
+`ploopi\context::moduleid()`, `workspaceid()`, `userid()`, `moduletype()`, `action()`, `mode()`,
+équivalents des clés de `$_SESSION['ploopi']`.
+
+**Écritures en session** : `ploopi\session::set(array('mod', $id, 'cle'), $valeur)`, `del($chemin)`,
+`get($chemin, $defaut)`, `setvar()`, `local($chemin, $valeur)` (valeur de travail, non enregistrée).
+Un module qui définit `_<MODULE>_SESSION` (`true`) dans son `include/global.php` n'écrit que par
+elles : le socle referme la session avant ses écrans et ses opérations `<module>_…`
+(`session::releasefor()`), qui ne retiennent plus les autres requêtes de l'utilisateur ; la suite 52
+refuse `$_SESSION[…] = …` dans ses sources. Guide complet et mise à niveau d'un module : `doc/sessions.md` ;
+inventaire : `php tools/session_ecritures.php install/<mod>/files`.
+
 ### 7.10 Journalisation et erreurs
 
 ```php
@@ -753,6 +778,9 @@ ploopi\user_action_log::get($id_record, $id_object, $id_action, …);
 ploopi\error::syslog(LOG_INFO, 'message');
 ```
 
+`ploopi\mb_object::getscript($script, $id_record, $id_module, $id_workspace)` compose l'URL d'un objet de la
+métabase (`<IDRECORD>`…) en encodant chaque valeur : ne pas y remplacer les marqueurs à la main.
+
 Tracer systématiquement les créations/modifications/suppressions métier avec `user_action_log::record()`.
 
 ### 7.11 Services transverses
@@ -760,7 +788,7 @@ Tracer systématiquement les créations/modifications/suppressions métier avec 
 | Classe | Usage |
 |---|---|
 | `search_index` | Indexation plein texte : `add($id_object, $id_record, $label, $content, $meta, …)`, `remove()`, `search($keywords, …)`, `remove_index_module()` |
-| `documents` | GED attachée à un objet métier : `insert()`, `savefile()`, `savefolder()`, `getfiles()`, `getfolders()`, `getopenfilejs()`, `getselectfilejs()`, `browser()` |
+| `documents` | GED attachée à un objet métier : `insert()`, `savefile()`, `savefolder()`, `getfiles()`, `getfolders()`, `getopenfilejs()`, `getselectfilejs()`, `browser()` ; les droits passés à `insert()` sont relus par les opérations (`isrightallowed()`) |
 | `annotation` | Notes utilisateurs : `display($id_object, $id_record, $label)`, `getnb()` |
 | `subscription` | Abonnements/notifications : `display()`, `subscribed()`, `getusers()`, `notify()` |
 | `share` | Partage d'un enregistrement : `selectusers()`, `add()`, `get()` |
@@ -1034,16 +1062,19 @@ _PLOOPI_MAXFILESIZE                                  Taille max d'upload
 _PLOOPI_SESSIONTIME / _SESSION_HANDLER               php | db | file | memcached
 _PLOOPI_SESSION_MAXLIFETIME                          Durée absolue d'une session connectée (12 h)
 _PLOOPI_SESSION_REVALIDATE                           Relecture des droits d'une session connectée (60 s)
+_PLOOPI_SESSION_LOCKTIME                             Attente maximale du verrou de session, db et memcached (60 s)
+_PLOOPI_SESSION_RELEASE                              Verrou de session rendu avant le code des modules prêts (true)
 _PLOOPI_MEMCACHED_SERVER / _PORT
 _PLOOPI_ELASTICSEARCH_HOST
 _PLOOPI_DISPLAY_ERRORS / _ERROR_REPORTING / _MAIL_ERRORS / _ADMINMAIL
-_PLOOPI_TOKEN / _TOKENTIME / _TOKENMAX               Jetons anti-CSRF
+_PLOOPI_TOKEN                                        Jeton anti-CSRF (un par session)
 _PLOOPI_FRONTOFFICE / _FRONTOFFICE_REWRITERULE       Frontoffice et règles de rewriting
 _PLOOPI_DEFAULT_TEMPLATE
 _PLOOPI_USE_COMPLEXE_PASSWORD / _COMPLEXE_PASSWORD_MIN_SIZE   Longueur minimale toujours exigée
 _PLOOPI_MAX_CONNECTION_ATTEMPS / _JAILING_TIME       Suspension d'un compte après échecs
 _PLOOPI_MAX_CONNECTION_ATTEMPS_IP                    Échecs admis par adresse (30)
 _PLOOPI_TRUSTED_PROXIES                              Frontaux dont X-Forwarded-For est cru (vide)
+_PLOOPI_TRUSTED_HOSTS                                Hôtes acceptés hors adresse publique et domaines (vide)
 _PLOOPI_ACTIVELOG
 ```
 
@@ -1072,11 +1103,12 @@ tools/lint.sh       # php -l sur tout l'arbre hors vendor/ (n'affiche que les er
 tools/clean.sh      # normalisation des espaces/tabs/lignes vides
 tools/compress.sh   # agrégats js/css + .gz désaccordés (sans minification)
 php tools/ploopi4_icones.php   # sprite d'icônes de ploopi4 (liste : tools/icones/ploopi4.txt)
+php tools/session_ecritures.php install/<mod>/files   # écritures directes en session à convertir (module prêt)
 tests/instance.sh test   # suite complète sur une instance jetable (--navigateur : parcours Playwright)
 tests/docker.sh 8.5      # la même dans Docker, version de PHP au choix (tout : 8.1 à 8.5)
 ```
 
-Guide pratique : `doc/developpement.md` ; déploiement : `doc/deploiement.md` ;
+Guide pratique : `doc/developpement.md` ; sessions et modules prêts : `doc/sessions.md` ; déploiement : `doc/deploiement.md` ;
 licence et composants tiers : `doc/licence.md`.
 
 **Boucle de travail sur un module :**
@@ -1135,6 +1167,9 @@ install/monmodule/
 - [ ] `setBlock()` construit le menu et respecte les ACL
 - [ ] `include/create.php` / `include/delete.php` si l'instance a des données propres
 - [ ] Indexation (`search_index::add/remove`) si le contenu doit être cherchable
+- [ ] Module prêt : `define('_<MODULE>_SESSION', true);` dans `include/global.php`, écritures en session
+      par `ploopi\session::set()` / `del()` (`php tools/session_ecritures.php install/<mod>/files`,
+      cf. `doc/sessions.md`), opérations nommées `<module>_…`
 - [ ] `php -l` propre sur tous les fichiers
 
 ---
@@ -1147,6 +1182,8 @@ install/monmodule/
 | `<cms_object>` dans `description.xml` | Instancie `ploopi\mb_cms_object`, classe inexistante → **fatal**. Déclarer les objets WCE dans `mb.xml`. |
 | Mode light | Pas de `_footer.php`, `system::kill()` implicite en fin d'action : tout code après l'`include` de l'action est ignoré |
 | `$_SESSION['ploopi']['modules'][$id]` | Contient à la fois les colonnes de `ploopi_module` **et** les paramètres du module : attention aux collisions de noms de paramètres (`label`, `active`, `visible`, `public`, `shared`, `viewmode`…) |
+| Contexte d'un appel light | Un script light, quick, webservice ou backend ne change pas le module courant de la session (`ploopi\context`) : une requête light sans `ploopi_env` s'exécute dans le contexte de la dernière **page**, pas de l'appel light précédent. Passer toute URL par `crypt::urlencode()` |
+| Écriture en session d'un module prêt | Un module qui définit `_<MODULE>_SESSION` (`include/global.php`) s'exécute session refermée : écrire par `ploopi\session::set()` / `del()` / `setvar()` (reportées en fin de requête), jamais `$_SESSION[…] = …`, ni un `$_SESSION[…]` passé par référence (`skin::create_tabs($tabs, $_SESSION[…])`) (suite 52). Deux requêtes du même utilisateur peuvent alors s'exécuter en même temps : pas de lecture-modification-écriture d'une même valeur d'une requête à l'autre |
 | Session obsolète | Après modification des paramètres/actions d'un module, ajouter `reloadsession` à l'URL ou se reconnecter |
 | Portée partagée | Le code d'un module s'exécute dans la portée de `include/backoffice.php` (inclusion depuis une méthode) : une variable du module peut écraser une variable du socle encore utilisée après l'appel. Nommer distinctement, ou affecter au gabarit avant l'appel du module |
 | Écrans selon le gabarit | `skin::get()->version() >= 4` sert les écrans refondus de `system` (ploopi4) ; ne pas supposer leur balisage sous ploopi2/ploopi3. Ces écrans se construisent avec `ploopi\system\ui` (HTML échappé) et `modules/system/include/p4.js` (attributs `data-p4-*`, aucun gestionnaire en ligne) ; un écran historique partagé rend ses blocs et tableaux par `system_open_bloc()` / `system_display_array()` (cf. `doc/ploopi4.md` § 5.1) |

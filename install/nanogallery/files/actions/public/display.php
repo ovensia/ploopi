@@ -6,13 +6,9 @@
  * @copyright DSIC-EST
  */
 
-// Id de la galerie obligatoire
-if (empty($_GET['id']) || !is_numeric($_GET['id'])) {
-	ploopi\output::redirect(ploopi\crypt::urlencode('admin.php?entity=error'));
-}
-
-$objGallery = new ploopi\nanogallery\nanogallery();
-if($objGallery->open($_GET['id'])) {
+// Id obligatoire, d'une galerie de l'instance courante
+$objGallery = ploopi\nanogallery\nanogallery::openGallery($_GET['id'] ?? null, $this->getModuleId());
+if (!is_null($objGallery)) {
 		// Onglets
 		?><div class="ploopi_tabs"><?php
 		if (ploopi\acl::isactionallowed(ploopi\nanogallery\nanogallery::ACTION_MODIFY)) {
@@ -27,7 +23,7 @@ if($objGallery->open($_GET['id'])) {
 		</div>
 		<?php
 		// Galerie
-		echo ploopi\skin::get()->open_simplebloc('Affichage de la galerie "'.$objGallery->fields['label'].'"');
+		echo ploopi\skin::get()->open_simplebloc('Affichage de la galerie "'.ploopi\str::htmlentities($objGallery->fields['label']).'"');
 		$objGallery->display();
 		echo ploopi\skin::get()->close_simplebloc();
 } else {

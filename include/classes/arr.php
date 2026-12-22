@@ -181,7 +181,8 @@ abstract class arr
             if ($arrOptions['booClean']) $arrArray = self::map(array(__NAMESPACE__.'\\str', 'iso8859_clean'), $arrArray);
 
             // Formule neutralisée : un tableur n'interprète pas une cellule ouverte par une apostrophe
-            $arrArray = self::map(function($value) { return is_string($value) && !is_numeric($value) && preg_match('/^[=+\-@\t\r]/', $value) ? "'".$value : $value; }, $arrArray);
+            $funcNeutralise = function($value) { return is_string($value) && !is_numeric($value) && preg_match('/^[=+\-@\t\r]/', $value) ? "'".$value : $value; };
+            $arrArray = self::map($funcNeutralise, $arrArray);
 
             // Fonction d'échappement & formatage du contenu
             $funcLineEchap = null;
@@ -197,7 +198,12 @@ abstract class arr
             }
 
             // Ajout de la ligne d'entête
-            if ($arrOptions['booHeader']) $arrCSV[] = implode($arrOptions['strFieldSep'], is_null($funcLineEchap) ? array_keys(reset($arrArray)) : self::map($funcLineEchap, array_keys(reset($arrArray))));
+            if ($arrOptions['booHeader'])
+            {
+                // Intitulés neutralisés aussi : un titre de colonne peut être saisi (champ de formulaire)
+                $arrEntete = self::map($funcNeutralise, array_keys(reset($arrArray)));
+                $arrCSV[] = implode($arrOptions['strFieldSep'], is_null($funcLineEchap) ? $arrEntete : self::map($funcLineEchap, $arrEntete));
+            }
 
             // Traitement des contenus
             foreach($arrArray as $row) $arrCSV[] = implode($arrOptions['strFieldSep'], is_null($funcLineEchap) ? $row : self::map($funcLineEchap, $row));
@@ -531,8 +537,12 @@ abstract class arr
             if ($booHeader)
             {
                 $intCol = 1;
-                foreach(array_keys(reset($arrArray)) as $strKey) $objWorkSheet->setCellValueByColumnAndRow($intCol++, $intLine, $arrDataFormats[$strKey]['title']);
-
+                foreach(array_keys(reset($arrArray)) as $strKey)
+                {
+                    $strTitre = $arrDataFormats[$strKey]['title'];
+                    if (is_string($strTitre) && strncmp($strTitre, '=', 1) === 0) $objWorkSheet->setCellValueExplicitByColumnAndRow($intCol++, $intLine, $strTitre, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                    else $objWorkSheet->setCellValueByColumnAndRow($intCol++, $intLine, $strTitre);
+                }
 
                 $intCol -=2;
 
@@ -570,8 +580,15 @@ abstract class arr
                             $objWorkSheet->setCellValueExplicit("{$chrCol}{$intLine}", $strValue, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
                         break;
 
-                        default:
+                        // Formule voulue par l'appelant, et non par la donnée
+                        case 'formula':
                             $objWorkSheet->setCellValueByColumnAndRow($intCol+1, $intLine, $strValue);
+                        break;
+
+                        default:
+                            // Une donnée commençant par « = » reste un texte
+                            if (is_string($strValue) && strncmp($strValue, '=', 1) === 0) $objWorkSheet->setCellValueExplicit("{$chrCol}{$intLine}", $strValue, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                            else $objWorkSheet->setCellValueByColumnAndRow($intCol+1, $intLine, $strValue);
                         break;
                     }
 

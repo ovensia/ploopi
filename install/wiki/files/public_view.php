@@ -58,8 +58,9 @@ $objWikiPage = new wiki_page();
 $booExists = $objWikiPage->open($strWikiPageId);
 
 // Gestion de l'historique des visites
-if (!isset($_SESSION['wiki']['history'][$_SESSION['ploopi']['moduleid']])) $_SESSION['wiki']['history'][$_SESSION['ploopi']['moduleid']] = array();
-$S = &$_SESSION['wiki']['history'][$_SESSION['ploopi']['moduleid']];
+// Historique lu en session, réécrit en un bloc par ploopi\session::set() s'il change
+$S = ploopi\session::get(array('wiki', 'history', $_SESSION['ploopi']['moduleid']), array());
+if (!is_array($S)) $S = array();
 
 $arrUrlHistory = array();
 foreach($S as $strPageId) $arrUrlHistory[] = "<a href=\"".ploopi\crypt::urlencode_trusted("admin.php?wiki_page_id=".urlencode($strPageId))."\">{$strPageId}</a>";
@@ -70,6 +71,7 @@ if ($booExists)
     {
         array_unshift($S, $strWikiPageId);
         if (sizeof($S) > 5) array_pop($S);
+        ploopi\session::set(array('wiki', 'history', $_SESSION['ploopi']['moduleid']), $S);
     }
 }
 
@@ -149,7 +151,7 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
                         <?php
                     }
                     ?>
-                    <a href="#" data-ploopi-action="wiki_print" data-ploopi-args="<?php echo ploopi\str::htmlentities(json_encode(array(ploopi\crypt::urlencode("admin-light.php?ploopi_op=wiki_page_print&wiki_page_id={$strWikiPageId}")))); ?>">
+                    <a href="#" data-ploopi-action="wiki_print" data-ploopi-args="<?php echo ploopi\str::htmlentities(json_encode(array(ploopi\crypt::urlencode_trusted("admin-light.php?ploopi_op=wiki_page_print&wiki_page_id=".urlencode($strWikiPageId))))); ?>">
                         <img src="./modules/wiki/img/ico_printer.png" /><span>Imprimer</span>
                     </a>
                     <a href="<?php echo ploopi\crypt::urlencode_trusted("admin.php?op=wiki_page_modify&wiki_page_id=".urlencode($strWikiPageId)); ?>" <?php if ($op == 'wiki_page_modify') echo 'style="font-weight:bold;" '; ?>>
@@ -246,8 +248,7 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
         case 'wiki_page_history':
             if (!empty($_GET['wiki_page_revision']) && is_numeric($_GET['wiki_page_revision']))
             {
-                $objWikiPageHistory = new wiki_page_history();
-                if ($objWikiPageHistory->open($strWikiPageId, $_GET['wiki_page_revision']))
+                if ($objWikiPageHistory = $objWikiPage->openRevision($strWikiPageId, $_GET['wiki_page_revision']))
                 {
                     $objUser = new ploopi\user();
                     $strUser = $objUser->open($objWikiPageHistory->fields['id_user']) ? trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}") : '<em>Utilisateur supprimé</em>';
@@ -275,11 +276,12 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
                 // Infos sur la revision "1"
                 if ($_POST['wiki_history_diff1'] != $objWikiPage->fields['revision'])
                 {
-                    $objWikiPageHistory = new wiki_page_history();
-                    if ($objWikiPageHistory->open($strWikiPageId, $_POST['wiki_history_diff1'])) $strContent1 = $objWikiPageHistory->fields['content'];
+                    $objWikiPageHistory = $objWikiPage->openRevision($strWikiPageId, $_POST['wiki_history_diff1']);
+                    if (!$objWikiPageHistory) ploopi\output::redirect_trusted("admin.php?wiki_page_id=".urlencode($strWikiPageId));
+                    $strContent1 = $objWikiPageHistory->fields['content'];
 
                     $objUser = new ploopi\user();
-                    $strUser = $objUser->open($objWikiPageHistory->fields['id_user']) ? trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}") : '<em>Utilisateur supprimé</em>';
+                    $strUser = $objUser->open($objWikiPageHistory->fields['id_user']) ? ploopi\str::htmlentities(trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}")) : '<em>Utilisateur supprimé</em>';
 
                     $strLocalDate = implode(' ', ploopi\date::timestamp2local($objWikiPageHistory->fields['ts_modified']));
 
@@ -290,7 +292,7 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
                     $strContent1 = $objWikiPage->fields['content'];
 
                     $objUser = new ploopi\user();
-                    $strUser = $objUser->open($objWikiPage->fields['id_user']) ? trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}") : '<em>Utilisateur supprimé</em>';
+                    $strUser = $objUser->open($objWikiPage->fields['id_user']) ? ploopi\str::htmlentities(trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}")) : '<em>Utilisateur supprimé</em>';
 
                     $strLocalDate = implode(' ', ploopi\date::timestamp2local($objWikiPage->fields['ts_modified']));
 
@@ -302,11 +304,12 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
                 // Infos sur la revision "2"
                 if ($_POST['wiki_history_diff2'] != $objWikiPage->fields['revision'])
                 {
-                    $objWikiPageHistory = new wiki_page_history();
-                    if ($objWikiPageHistory->open($strWikiPageId, $_POST['wiki_history_diff2'])) $strContent2 = $objWikiPageHistory->fields['content'];
+                    $objWikiPageHistory = $objWikiPage->openRevision($strWikiPageId, $_POST['wiki_history_diff2']);
+                    if (!$objWikiPageHistory) ploopi\output::redirect_trusted("admin.php?wiki_page_id=".urlencode($strWikiPageId));
+                    $strContent2 = $objWikiPageHistory->fields['content'];
 
                     $objUser = new ploopi\user();
-                    $strUser = $objUser->open($objWikiPageHistory->fields['id_user']) ? trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}") : '<em>Utilisateur supprimé</em>';
+                    $strUser = $objUser->open($objWikiPageHistory->fields['id_user']) ? ploopi\str::htmlentities(trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}")) : '<em>Utilisateur supprimé</em>';
 
                     $strLocalDate = implode(' ', ploopi\date::timestamp2local($objWikiPageHistory->fields['ts_modified']));
 
@@ -317,7 +320,7 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
                     $strContent2 = $objWikiPage->fields['content'];
 
                     $objUser = new ploopi\user();
-                    $strUser = $objUser->open($objWikiPage->fields['id_user']) ? trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}") : '<em>Utilisateur supprimé</em>';
+                    $strUser = $objUser->open($objWikiPage->fields['id_user']) ? ploopi\str::htmlentities(trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}")) : '<em>Utilisateur supprimé</em>';
 
                     $strLocalDate = implode(' ', ploopi\date::timestamp2local($objWikiPage->fields['ts_modified']));
 
@@ -336,7 +339,7 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
                 include_once "Horde/Text/Diff/Renderer.php";
                 include_once "Horde/Text/Diff/Renderer/Inline.php";
 
-                if ($strContent1 == $strContent2) $strDiff = $strContent1;
+                if ($strContent1 == $strContent2) $strDiff = ploopi\str::htmlentities($strContent1);
                 else
                 {
                     $objTextDiff = new Horde_Text_Diff('auto', array(explode("\n", $strContent2), explode("\n", $strContent1)));
@@ -406,7 +409,7 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
                             'label' => '&nbsp;'
                         ),
                         'user' => array(
-                            'label' => $objUser->open($objWikiPage->fields['id_user']) ? trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}") : '<em>Utilisateur supprimé</em>'
+                            'label' => $objUser->open($objWikiPage->fields['id_user']) ? ploopi\str::htmlentities(trim("{$objUser->fields['lastname']} {$objUser->fields['firstname']}")) : '<em>Utilisateur supprimé</em>'
                         ),
                         'ts_modified' => array(
                             'label' => implode(' ', $arrLocalDate)
@@ -469,8 +472,8 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($strWikiPageId
                 // Récupération du contenu d'une révision particulière (si demandé)
                 if (!empty($_GET['wiki_page_revision']) && is_numeric($_GET['wiki_page_revision']))
                 {
-                    $objWikiPageHistory = new wiki_page_history();
-                    if ($objWikiPageHistory->open($strWikiPageId, $_GET['wiki_page_revision'])) $strPageContent = $objWikiPageHistory->fields['content'];
+                    $objWikiPageHistory = $objWikiPage->openRevision($strWikiPageId, $_GET['wiki_page_revision']);
+                    if ($objWikiPageHistory) $strPageContent = $objWikiPageHistory->fields['content'];
                 }
                 ?>
                 <div id="wiki_modify">

@@ -142,11 +142,15 @@ function bk_reinitialiser()
     db()->query('DELETE FROM ploopi_mod_booking_subresource');
     db()->query('DELETE FROM ploopi_mod_booking_event');
     db()->query('DELETE FROM ploopi_mod_booking_event_detail');
+    db()->query('DELETE FROM ploopi_mod_booking_event_subresource');
+    db()->query('DELETE FROM ploopi_mod_booking_resource_workspace');
 
     db()->query("INSERT INTO ploopi_mod_booking_resourcetype (id, name, active, id_user, id_workspace, id_module)
                  VALUES (".BK_TYPE.", 'TYPETEMOIN', 1, 2, 2, {$intModule})");
     db()->query("INSERT INTO ploopi_mod_booking_resource (id, name, reference, color, active, id_resourcetype, id_user, id_workspace, id_module)
                  VALUES (".BK_RES.", 'RESSOURCETEMOIN', '', '#ccc', 1, ".BK_TYPE.", 2, 2, {$intModule})");
+    // Espace gestionnaire de la ressource : une demande ne se traite que depuis l'un d'eux
+    db()->query("INSERT INTO ploopi_mod_booking_resource_workspace (id_resource, id_workspace) VALUES (".BK_RES.", 2)");
     db()->query("INSERT INTO ploopi_mod_booking_subresource (id, name, reference, active, id_resource, id_user, id_workspace, id_module)
                  VALUES (".BK_SUBRES.", 'SOUSRESSOURCETEMOIN', '', 1, ".BK_RES.", 2, 2, {$intModule})");
     db()->query("INSERT INTO ploopi_mod_booking_event (id, id_resource, object, periodicity, comment, managed, timestp_request, id_user, id_workspace, id_module)
@@ -388,6 +392,12 @@ $funcAdmin = function($strEnv, $strOnglet = '') {
 $strPage = $funcAdmin(bk_session('admin'));
 T::vrai('témoin : l\'administrateur voit les trois onglets', strpos($strPage, 'Types de ressources') !== false && strpos($strPage, 'Sous-Ressources') !== false);
 T::contient('témoin : et les types de ressources', 'TYPETEMOIN', $strPage);
+
+// Module prêt : l'onglet choisi, écrit session refermée, est retrouvé à la page suivante
+T::contientpas('témoin : l\'onglet par défaut ne liste pas les ressources', 'RESSOURCETEMOIN', $strPage);
+$funcAdmin(bk_session('admin'), 'resource');
+$arrRep = H::req('/admin.php?ploopi_env='.urlencode(H::env()));
+T::contient('module prêt : l\'onglet choisi est retrouvé à la page suivante', 'RESSOURCETEMOIN', $arrRep['body']);
 
 $strPage = $funcAdmin(bk_session('sans'));
 T::contientpas('sans droit : pas d\'écran d\'administration', 'Types de ressources', $strPage);

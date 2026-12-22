@@ -84,7 +84,7 @@ else
 
         foreach($arrModList as $idm)
         {
-            $mod = &$_SESSION['ploopi']['modules'][$idm];
+            $mod = $_SESSION['ploopi']['modules'][$idm];
 
             if (empty($idmodule)) $idmodule = $idm;
             ?>

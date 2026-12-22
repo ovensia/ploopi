@@ -47,6 +47,8 @@ foreach ($arrRealm['clients'] as $arrClient) if ($arrClient['clientId'] == 'APP-
 $strProviders = "define ('_PLOOPI_AUTH_PROVIDERS', ".var_export(array(
     'keycloak' => array(
         'label'          => 'Keycloak de développement',
+        // Les quatre entrées désignent le même realm : un seul portail pour l'appariement des comptes
+        'portail'        => 'keycloak',
         'discovery'      => rtrim($strKeycloak, '/').'/realms/ploopi/.well-known/openid-configuration',
         'client_id'      => 'APP-PLOOPI',
         'client_secret'  => $strSecret,
@@ -59,6 +61,7 @@ $strProviders = "define ('_PLOOPI_AUTH_PROVIDERS', ".var_export(array(
     // l'acr est publié par le mappeur « acr » du client, dans le jeton d'identité)
     'keycloak_mfa' => array(
         'label'          => 'Keycloak, double authentification exigée',
+        'portail'        => 'keycloak',
         'discovery'      => rtrim($strKeycloak, '/').'/realms/ploopi/.well-known/openid-configuration',
         'client_id'      => 'APP-PLOOPI',
         'client_secret'  => $strSecret,
@@ -70,6 +73,7 @@ $strProviders = "define ('_PLOOPI_AUTH_PROVIDERS', ".var_export(array(
     // Niveau 1 exigé : celui d'une authentification fraîche par Keycloak, accepté
     'keycloak_acr' => array(
         'label'          => 'Keycloak, niveau 1 exigé',
+        'portail'        => 'keycloak',
         'discovery'      => rtrim($strKeycloak, '/').'/realms/ploopi/.well-known/openid-configuration',
         'client_id'      => 'APP-PLOOPI',
         'client_secret'  => $strSecret,
@@ -81,6 +85,7 @@ $strProviders = "define ('_PLOOPI_AUTH_PROVIDERS', ".var_export(array(
     // Comme ProConnect : identifiant dans l'objet custom, rattachement déduit de idp_id
     'keycloak_proconnect' => array(
         'label'            => 'Keycloak, réglages ProConnect',
+        'portail'          => 'keycloak',
         'discovery'        => rtrim($strKeycloak, '/').'/realms/ploopi/.well-known/openid-configuration',
         'client_id'        => 'APP-PLOOPI',
         'client_secret'    => $strSecret,

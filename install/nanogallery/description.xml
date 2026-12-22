@@ -2,9 +2,9 @@
 <ploopi>
 	<moduletype>
 		<label>nanogallery</label>
-		<version>1.6.9</version>
+		<version>1.6.11</version>
 		<author>JPP</author>
-		<date>20261017000000</date>
+		<date>20261221000000</date>
 		<description>Galeries d'images</description>
 		<paramtype>
 			<name>nbimgs</name>

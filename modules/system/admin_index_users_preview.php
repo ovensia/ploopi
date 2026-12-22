@@ -32,8 +32,9 @@
  */
 
 
-// ploopi\output::print_r($_SESSION['system']['user_import']);
 
+
+$arrSystemUserImport = system_userimport();
 
 $objUser = new ploopi\user();
 $objUser->init_description();
@@ -51,14 +52,14 @@ $arrValidFields = array_keys($objUser->fields);
 
 $booCriticalError = false;
 
-if (empty($_SESSION['system']['user_import']) || empty($_SESSION['system']['user_import'][0]))
+if (empty($arrSystemUserImport) || empty($arrSystemUserImport[0]))
 {
     $arrErrors[] = 'Fichier invalide';
     $booCriticalError = true;
 }
 
 // Analyse de la ligne de titre (ligne 0)
-foreach($_SESSION['system']['user_import'][0] as $strFieldName)
+foreach($arrSystemUserImport[0] as $strFieldName)
 {
     if (!in_array($strFieldName, $arrValidFields) || $strFieldName == 'id')
     {
@@ -78,9 +79,9 @@ foreach($arrNeededFields as $strFieldName => $booFound)
     }
 }
 
-for ($intI = 1; $intI < count($_SESSION['system']['user_import']); $intI++)
+for ($intI = 1; $intI < count($arrSystemUserImport); $intI++)
 {
-    if (count($_SESSION['system']['user_import'][$intI]) != count($_SESSION['system']['user_import'][0])) $arrErrors[] = "Taille de l'enregistrement n° {$intI} invalide";
+    if (count($arrSystemUserImport[$intI]) != count($arrSystemUserImport[0])) $arrErrors[] = "Taille de l'enregistrement n° {$intI} invalide";
 }
 
 if ($booCriticalError) $arrErrors[] = "Erreur critique, impossible d'importer le fichier";
@@ -113,7 +114,7 @@ if (!$booCriticalError)
     $columns = array();
     $values = array();
     
-    foreach($_SESSION['system']['user_import'][0] as $strFieldName)
+    foreach($arrSystemUserImport[0] as $strFieldName)
     {
         $columns['left'][$strFieldName] =
             array(
@@ -125,12 +126,12 @@ if (!$booCriticalError)
     
     $intC = 0;
     
-    for ($intI = 1; $intI < count($_SESSION['system']['user_import']); $intI++)
+    for ($intI = 1; $intI < count($arrSystemUserImport); $intI++)
     {
         $intJ = 0;
-        foreach($_SESSION['system']['user_import'][0] as $strFieldName)
+        foreach($arrSystemUserImport[0] as $strFieldName)
         {
-            if (isset($_SESSION['system']['user_import'][$intI][$intJ])) $values[$intC]['values'][$strFieldName] = array('label' => ploopi\str::htmlentities($_SESSION['system']['user_import'][$intI][$intJ]));
+            if (isset($arrSystemUserImport[$intI][$intJ])) $values[$intC]['values'][$strFieldName] = array('label' => ploopi\str::htmlentities($arrSystemUserImport[$intI][$intJ]));
             $intJ++;
         }   
         $intC++;

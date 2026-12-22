@@ -43,7 +43,7 @@ use ploopi\system\ui;
 $objSkin = ploopi\skin::get();
 $db = ploopi\db::get();
 
-if (!in_array($_SESSION['system']['roleTabItem'], array('tabRoleManagement', 'tabRoleAdd', 'tabRoleUsers'))) $_SESSION['system']['roleTabItem'] = 'tabRoleManagement';
+if (!in_array($_SESSION['system']['roleTabItem'], array('tabRoleManagement', 'tabRoleAdd', 'tabRoleUsers'))) ploopi\session::set(array('system', 'roleTabItem'), 'tabRoleManagement');
 $strRoleTab = $_SESSION['system']['roleTabItem'];
 
 $arrModules = $workspace->getmodules();

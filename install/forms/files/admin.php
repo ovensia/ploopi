@@ -58,8 +58,8 @@ if (ploopi\acl::isactionallowed(_FORMS_ACTION_ADMIN))
 
     $op = (empty($_REQUEST['op'])) ? '' : $_REQUEST['op'];
 
-    if (!empty($_GET['formsTabItem'])) $_SESSION['forms']['formsTabItem'] = $_GET['formsTabItem'];
-    if (!isset($_SESSION['forms']['formsTabItem'])) $_SESSION['forms']['formsTabItem'] = '';
+    if (!empty($_GET['formsTabItem'])) ploopi\session::set(array('forms', 'formsTabItem'), $_GET['formsTabItem']);
+    if (!isset($_SESSION['forms']['formsTabItem'])) ploopi\session::set(array('forms', 'formsTabItem'), '');
 
     $sqllimitgroup = ' AND ploopi_mod_forms_form.id_workspace IN ('.ploopi\system::viewworkspaces($_SESSION['ploopi']['moduleid']).')';
 
@@ -76,7 +76,10 @@ if (ploopi\acl::isactionallowed(_FORMS_ACTION_ADMIN))
         );
 
     echo ploopi\skin::get()->create_pagetitle(ploopi\str::htmlentities($_SESSION['ploopi']['modulelabel']));
-    echo ploopi\skin::get()->create_tabs($tabs, $_SESSION['forms']['formsTabItem']);
+    // Onglet choisi, corrigé par create_tabs() (passage par référence) : réécrit par ploopi\session::set()
+    $strFormsSel = isset($_SESSION['forms']['formsTabItem']) ? $_SESSION['forms']['formsTabItem'] : null;
+    echo ploopi\skin::get()->create_tabs($tabs, $strFormsSel);
+    if (!isset($_SESSION['forms']['formsTabItem']) || $_SESSION['forms']['formsTabItem'] !== $strFormsSel) ploopi\session::set(array('forms', 'formsTabItem'), $strFormsSel);
 
 
     switch($_SESSION['forms']['formsTabItem'])

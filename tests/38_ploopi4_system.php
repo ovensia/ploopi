@@ -206,6 +206,21 @@ T::eq('ligne : identifiant de l\'utilisateur', P4_TEST_PREFIXE.'util_a', isset($
 T::vrai('ligne : actions chiffrées (crypt::urlencode)', isset($arrLigne['edit']) && strpos($arrLigne['edit'], 'ploopi_url=') !== false);
 
 /**
+ * Module prêt (_SYSTEM_SESSION) : l'écran s'exécute session refermée. L'onglet choisi,
+ * écrit par ploopi\session::set(), est retrouvé à la page suivante.
+ */
+T::section('Module prêt : onglet retrouvé à la page suivante');
+
+$funcOngletActif = function($strBody) {
+    return preg_match('@<a class="p4-tab p4-active"[^>]*>(.*?)</a>@s', $strBody, $arrM) ? trim(preg_replace('/\s+/', ' ', strip_tags($arrM[1]))) : '';
+};
+$strOngletUtilisateurs = $funcOngletActif(p4_page('system_level=work&workspaceid=2&wspToolbarItem=tabUsers')['body']);
+$strOngletParametres = $funcOngletActif(p4_page('system_level=work&workspaceid=2&wspToolbarItem=tabParams')['body']);
+T::vrai('témoin : deux onglets distincts', $strOngletUtilisateurs !== '' && $strOngletParametres !== '' && $strOngletUtilisateurs !== $strOngletParametres, "{$strOngletUtilisateurs} / {$strOngletParametres}");
+T::eq('module prêt : l\'onglet choisi est retrouvé à la page suivante', $strOngletParametres, $funcOngletActif(p4_page('system_level=work&workspaceid=2')['body']));
+p4_page('system_level=work&workspaceid=2&wspToolbarItem=tabUsers');
+
+/**
  * Préférences d'affichage : paramètres utilisateur du module system
  */
 T::section('Préférences d\'affichage (system_display_prefs_save)');

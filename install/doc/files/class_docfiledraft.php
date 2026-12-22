@@ -99,6 +99,8 @@ class docfiledraft extends ploopi\data_object
 
         if (!isset($this->oldname)) $this->oldname = '';
 
+        if (isset($this->fields['name'])) $this->fields['name'] = doc_cleanfilename($this->fields['name']);
+
         if ($this->new) // insert
         {
             if ($this->tmpfile == 'none' && $this->sharedfile == null) $error = _DOC_ERROR_EMPTYFILE;
@@ -166,11 +168,16 @@ class docfiledraft extends ploopi\data_object
 
     function getfilepath()
     {
-        return($this->getbasepath()._PLOOPI_SEP."{$this->fields['id']}.{$this->fields['extension']}");
+        return doc_diskpath($this->getbasepath()._PLOOPI_SEP.$this->fields['id'], $this->fields['extension']);
     }
 
     /**
-     * Publie un brouillon de document et supprime le brouillon
+     * Publie un brouillon de document et supprime le brouillon.
+     *
+     * Un brouillon rattaché à un document (id_docfile) en devient la nouvelle version, sous
+     * le même identifiant public. Si ce document a été supprimé, ou déplacé dans un dossier
+     * dont le validateur du brouillon ne répond pas, le brouillon se publie comme un
+     * nouveau document.
      *
      * @see docfile
      */
@@ -181,34 +188,34 @@ class docfiledraft extends ploopi\data_object
 
         $docfile = new docfile();
 
-        if ($this->fields['id_docfile'])
+        if ($this->fields['id_docfile'] && $docfile->open($this->fields['id_docfile'])
+            && $docfile->fields['id_folder'] == $this->fields['id_folder'] && $docfile->fields['id_module'] == $this->fields['id_module'])
         {
-            if ($docfile->open($this->fields['id_docfile']))
-            {
-                $docfile->createhistory();
-                $docfile->fields['md5id'] = $this->fields['md5id'];
-                $docfile->fields['name'] = $this->fields['name'];
-                $docfile->fields['size'] = $this->fields['size'];
-                $docfile->fields['description'] = $this->fields['description'];
-                $docfile->fields['extension'] = $this->fields['extension'];
-                $docfile->fields['id_user_modify'] = $this->fields['id_user_modify'];
-                $docfile->fields['timestp_modify'] = $this->fields['timestp_create'];
-                $docfile->draftfile = $this->getfilepath();
-                $docfile->save();
-            }
+            $docfile->createhistory();
+            $docfile->fields['name'] = $this->fields['name'];
+            $docfile->fields['size'] = $this->fields['size'];
+            $docfile->fields['description'] = $this->fields['description'];
+            $docfile->fields['readonly'] = $this->fields['readonly'];
+            $docfile->fields['extension'] = $this->fields['extension'];
+            $docfile->fields['id_user_modify'] = $this->fields['id_user_modify'];
+            $docfile->fields['timestp_modify'] = $this->fields['timestp_create'];
+            $docfile->draftfile = $this->getfilepath();
+            $error = $docfile->save();
         }
         else
         {
+            $docfile = new docfile();
             $docfile->fields = $this->fields;
             unset($docfile->fields['id']);
             unset($docfile->fields['id_docfile']);
             $docfile->fields['timestp_modify'] = $docfile->fields['timestp_create'];
             $docfile->fields['version'] = 1;
             $docfile->draftfile = $this->getfilepath();
-            $docfile->save();
+            $error = $docfile->save();
         }
 
-        $this->delete();
+        // Le brouillon porte le seul exemplaire du contenu tant qu'il n'est pas publié
+        if (!$error) $this->delete();
     }
 
 }

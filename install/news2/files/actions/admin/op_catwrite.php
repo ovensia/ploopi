@@ -7,17 +7,16 @@ use ploopi\news2;
 
 if (ploopi\acl::isactionallowed(news2\tools::ACTION_MANAGECAT)) {
 
-	$newscat = new news2\news2cat();
     if (!empty($_GET['id'])) {
-    	if (!is_numeric($_GET['id'])) 
-			ploopi\output::redirect(crypt::urlencode("admin.php?entity=error"));
-		if (!$newscat->open($_GET['id']) || $newscat->fields['id_module'] != $this->getModuleId()) 
+		$newscat = news2\tools::openCategory($_GET['id'], $this->getModuleId());
+		if (is_null($newscat)) 
 			ploopi\output::redirect(crypt::urlencode("admin.php?entity=error"));
     } else {
+		$newscat = new news2\news2cat();
 		$newscat->setuwm();
 	}
-    // Propriétaire et cloisonnement ne viennent pas du formulaire
-    $newscat->setvalues(array_diff_key($_POST, array_flip(array('newscat_id', 'newscat_id_module', 'newscat_id_workspace', 'newscat_id_user'))), 'newscat_');
+    // Seuls les champs du formulaire : propriétaire et cloisonnement n'en viennent pas
+    $newscat->setvalues(array_filter(array_intersect_key($_POST, array_flip(array('newscat_title', 'newscat_description'))), 'is_string'), 'newscat_');
 	if (empty($newscat->fields['title'])) {
 		echo "<script nonce=\"".ploopi\csp::nonce()."\">
 		alert('La catégorie ne comporte pas de titre !');

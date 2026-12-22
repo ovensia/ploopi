@@ -3126,6 +3126,14 @@
         <id_module_type>1</id_module_type>
     </row>
     <row>
+        <tablename>ploopi_user</tablename>
+        <name>sso_provider</name>
+        <label>sso_provider</label>
+        <type>varchar(64)</type>
+        <visible>1</visible>
+        <id_module_type>1</id_module_type>
+    </row>
+    <row>
         <tablename>ploopi_user_action_log</tablename>
         <name>id_user</name>
         <label>id_user</label>

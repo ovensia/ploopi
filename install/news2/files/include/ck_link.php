@@ -22,13 +22,8 @@ foreach($_SESSION['ploopi']['workspaces'][$_SESSION['ploopi']['workspaceid']]['m
 }
 
 if ($webedit_idm) {
-    ploopi\module::init('webedit');
-
 	// Chargement des rubriques et articles
-	$treeview = ploopi\news2\tools::news2_gettreeview(
-		webedit_getheadings($webedit_idm), 
-		webedit_getarticles($webedit_idm)
-	);
+	$treeview = ploopi\news2\tools::webeditTree($webedit_idm);
 
 	echo ploopi\skin::get()->display_treeview(
 		$treeview['list'], 

@@ -197,6 +197,57 @@ function wiki_make_links($strContent)
 }
 
 /**
+ * Purifie le HTML produit par Textile.
+ *
+ * Textile produit du HTML à partir de son propre balisage : le résultat est purifié à son tour.
+ *
+ * La configuration diffère de celle de str::htmlpurifier() sur ce que Textile produit
+ * légitimement : identifiants (ancres, notes de bas de page), numéro de départ des listes,
+ * alignement des images, styles posés par {…}, hôtes internes comportant un souligné.
+ *
+ * @param string $strContent HTML produit par Textile
+ * @return string HTML sûr
+ *
+ * @see wiki_render
+ *
+ * @copyright Ovensia
+ * @license GNU General Public License (GPL)
+ * @author Ovensia
+ */
+function wiki_purify_output($strContent)
+{
+    static $objPurifier = null;
+
+    if (is_null($objPurifier))
+    {
+        $strCachePath = _PLOOPI_PATHDATA._PLOOPI_SEP.'cache';
+        if (!file_exists($strCachePath)) ploopi\fs::makedir($strCachePath);
+
+        $objConfig = \HTMLPurifier_Config::createDefault();
+        $objConfig->set('Cache.SerializerPath', $strCachePath);
+        $objConfig->set('Core.EscapeNonASCIICharacters', true);
+        $objConfig->set('Core.AllowHostnameUnderscore', true);
+        $objConfig->set('HTML.Doctype', 'XHTML 1.0 Transitional');
+        $objConfig->set('HTML.TidyLevel', 'none');
+        $objConfig->set('Attr.EnableID', true);
+        $objConfig->set('Attr.ID.HTML5', true);
+        $objConfig->set('CSS.AllowTricky', true);
+        $objConfig->set('CSS.Proprietary', true);
+
+        $objPurifier = new \HTMLPurifier($objConfig);
+    }
+
+    $strContent = $objPurifier->purify($strContent);
+
+    /**
+     * Les traitements qui suivent remplacent [[…]] et {{{…}}} par du HTML :
+     */
+    return preg_replace_callback('/<[^>]+>/', function($arrMatches) {
+        return str_replace(array('[[', ']]', '{{{'), array('&#91;&#91;', '&#93;&#93;', '&#123;&#123;&#123;'), $arrMatches[0]);
+    }, $strContent);
+}
+
+/**
  * Rendu de la page via le moteur de rendu Textile
  *
  * @param string $strContent chaîne brute utilisant la syntaxe Wiki Textile
@@ -209,13 +260,12 @@ function wiki_render($strContent, $cbInternalLinks = 'wiki_internal_links')
 {
     /**
      * Le contenu d'une page est saisi sous le préfixe fck_, qui l'exempte du filtre
-     * d'entrée (@see security::filtervar), et il est enregistré sans purification. Le
-     * moteur Textile, lui, laisse passer le HTML brut : sans ce traitement, un rédacteur
-     * place un <script> dans une page et il s'exécute chez tous ses lecteurs, frontoffice
-     * compris.
+     * d'entrée (@see security::filtervar). Le moteur Textile, lui, laisse passer le HTML
+     * brut : la page est donc purifiée pour tous ses lecteurs, frontoffice compris.
      *
-     * La purification porte sur la source, avant Textile : le balisage Textile est du texte
-     * et la traverse sans changement. Elle couvre ainsi les pages déjà enregistrées.
+     * Première purification, sur la source : le balisage Textile est du texte et la
+     * traverse sans changement. Elle couvre ainsi les pages déjà enregistrées. La seconde
+     * porte sur le HTML que Textile produit (@see wiki_purify_output).
      *
      * @see str::htmlpurifier
      */
@@ -243,6 +293,9 @@ function wiki_render($strContent, $cbInternalLinks = 'wiki_internal_links')
 
     // Renderer textile
     $strTextile = mb_convert_encoding($objTextile->parse(mb_convert_encoding($strContent, 'UTF-8', 'ISO-8859-1')), 'ISO-8859-1', 'UTF-8');
+
+    // Avant les liens et la coloration, que le module produit lui-même
+    $strTextile = wiki_purify_output($strTextile);
 
     // Traitement des liens externes
     $strTextile = preg_replace_callback ('/<a[^>]*href="(.*)"[^>]*>(.*)<\/a>/i', 'wiki_links', $strTextile);
@@ -365,3 +418,10 @@ function wiki_object_searchresult($template_body, $rowResult, $objArticle, $arrH
  * Écrans prêts pour la Content-Security-Policy stricte (ploopi\csp::moduleready)
  */
 define('_WIKI_CSP', true);
+
+/**
+ * Le module n'écrit en session que par l'API du socle (ploopi\session::set() / del() /
+ * setvar()) : ses écrans et ses opérations s'exécutent sans tenir le verrou de session
+ * (ploopi\session::moduleready, cf. doc/developpement.md)
+ */
+define('_WIKI_SESSION', true);

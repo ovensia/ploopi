@@ -1,3 +1,19 @@
+1.4.16 - 21/12/2026
+Sécurité : le HTML produit par Textile est purifié à son tour ; noms d'utilisateurs et liens
+échappés.
+Une page verrouillée ne se supprime plus et ne se renomme plus. Le renommage réécrit les
+liens vers la page renommée, sauf dans les pages verrouillées.
+L'historique d'une page supprimée n'est lisible qu'avec le droit de supprimer, y compris
+quand une page est recréée ou renommée sous le même nom.
+Comparaison de deux révisions identiques corrigée. Réindexation réservée aux
+administrateurs système, comme son entrée de menu.
+
+1.4.15 - 18/12/2026
+Le module se déclare prêt pour la libération anticipée du verrou de session
+(_WIKI_SESSION) : ses écrans et ses opérations ne retiennent plus les autres
+requêtes de l'utilisateur. L'historique de navigation est écrit en session par
+ploopi\session::set().
+
 1.4.14 - 21/10/2026
 Événements métier transactionnels (création, modification, suppression), relayés vers RabbitMQ.
 

@@ -128,6 +128,10 @@ switch($ploopi_op)
     case 'tickets_new':
         if (!$_SESSION['ploopi']['connected']) ploopi\system::kill();
 
+        // Destinataire proposé d'office : l'un de ceux de la recherche, sauf depuis l'annuaire (module directory)
+        $intTicketUserId = empty($_GET['ploopi_tickets_id_user']) || !is_numeric($_GET['ploopi_tickets_id_user']) ? null : (int) $_GET['ploopi_tickets_id_user'];
+        if (!is_null($intTicketUserId) && ploopi\context::moduletype() != 'directory' && !ploopi\ticket::isrecipientallowed($intTicketUserId)) $intTicketUserId = null;
+
         if ($booTicketsP4)
         {
             $arrHidden = array('ploopi_tickets_reload' => empty($_GET['ploopi_tickets_reload']) ? '' : $_GET['ploopi_tickets_reload']);
@@ -141,7 +145,7 @@ switch($ploopi_op)
                 'op' => 'tickets_send',
                 'hidden' => $arrHidden,
                 'recipients' => true,
-                'id_user' => (empty($_GET['ploopi_tickets_id_user']) || !is_numeric($_GET['ploopi_tickets_id_user'])) ? null : (int) $_GET['ploopi_tickets_id_user'],
+                'id_user' => $intTicketUserId,
                 'object_label' => isset($_GET['ploopi_tickets_object_label']) ? $_GET['ploopi_tickets_object_label'] : ''
             ));
             $content = ob_get_contents();
@@ -211,7 +215,7 @@ switch($ploopi_op)
 
             <div style="padding:8px 4px;margin:4px 0;background-color:#f0f0f0;border:1px solid #c0c0c0;">
                 <?php
-                ploopi\ticket::selectusers((empty($_GET['ploopi_tickets_id_user'])) ? null : $_GET['ploopi_tickets_id_user']);
+                ploopi\ticket::selectusers($intTicketUserId);
                 ?>
             </div>
             <div style="text-align:right;">
@@ -315,7 +319,7 @@ switch($ploopi_op)
                 <div><input type="text" name="ticket_title" class="text" value="<?php echo ploopi\str::htmlentities($ticket->fields['title']); ?>" style="width:98%"></div>
                 <div style="font-weight:bold;"><?php echo _PLOOPI_LABEL_TICKET_MESSAGE; ?></div>
                 <div>
-                    <textarea id="fck_ticket_message" name="fck_ticket_message" data-ploopi-editor="simple"><?php echo $ticket->fields['message']; ?></textarea>
+                    <textarea id="fck_ticket_message" name="fck_ticket_message" data-ploopi-editor="simple"><?php echo ploopi\str::htmlentities($ticket->fields['message']); ?></textarea>
                 </div>
 
                 <div style="text-align:right;">
@@ -422,16 +426,15 @@ switch($ploopi_op)
     case 'tickets_select_user':
         if (!$_SESSION['ploopi']['connected']) ploopi\system::kill();
 
-        if (isset($_GET['user_id']) && is_numeric($_GET['user_id'])) $_SESSION['ploopi']['tickets']['users_selected'][$_GET['user_id']] = $_GET['user_id'];
-        if (isset($_GET['group_id']) && is_numeric($_GET['group_id']))
+        if (isset($_GET['user_id']) && ploopi\ticket::isrecipientallowed($_GET['user_id'])) ploopi\session::set(array('ploopi', 'tickets', 'users_selected', (int) $_GET['user_id']), (int) $_GET['user_id']);
+        if (isset($_GET['group_id']) && is_numeric($_GET['group_id']) && array_key_exists((int) $_GET['group_id'], ploopi\ticket::getgroupsallowed()))
         {
             $objGroup = new ploopi\group();
-            $objGroup->fields['id'] = $_GET['group_id'];
-            $arrUsers = $objGroup->getusers();
+            $objGroup->fields['id'] = (int) $_GET['group_id'];
 
-            foreach($objGroup->getusers() as $user_id => $arrUser) $_SESSION['ploopi']['tickets']['users_selected'][$user_id] = $user_id;
+            foreach($objGroup->getusers() as $user_id => $arrUser) ploopi\session::set(array('ploopi', 'tickets', 'users_selected', $user_id), $user_id);
         }
-        if (isset($_GET['remove_user_id'])) unset($_SESSION['ploopi']['tickets']['users_selected'][$_GET['remove_user_id']]);
+        if (isset($_GET['remove_user_id'])) ploopi\session::del(array('ploopi', 'tickets', 'users_selected', $_GET['remove_user_id']));
 
         ploopi\ticket::displayusers();
 

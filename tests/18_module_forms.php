@@ -440,6 +440,17 @@ forms_op('forms_reply_save', "&forms_id={$intFormA}&forms_record_id=1", "field_{
 $arrReponses = forms_reponses($intFormA, $intModA);
 T::eq('l\'administrateur modifie une réponse', 'MODIFIE PAR ADMIN', $arrReponses[1]['champ_1'] ?? null);
 
+/**
+ * Module prêt (_FORMS_SESSION) : écrans et opérations s'exécutent session refermée. L'état
+ * du bloc de filtre, écrit par ploopi\session::set(), est retrouvé à la page suivante.
+ */
+$arrRep = forms_vue('forms_viewreplies', "&forms_id={$intFormA}");
+T::vrai('témoin : bloc de filtre replié', preg_match('/id="forms_filter_box"\s+style="display:none;"/', $arrRep['body']) === 1);
+forms_op('forms_xml_switchdisplay', '&switch=forms_filter_box&display=block');
+$arrRep = forms_vue('forms_viewreplies', "&forms_id={$intFormA}");
+T::vrai('module prêt : l\'état du bloc de filtre est retrouvé à la page suivante', preg_match('/id="forms_filter_box"\s+style="display:block;"/', $arrRep['body']) === 1);
+forms_op('forms_xml_switchdisplay', '&switch=forms_filter_box&display=none');
+
 forms_reinitialiser($intFormA, $intModA);
 forms_op('forms_reply_save', "&forms_id={$intFormA}", "field_{$intFieldA}=".urlencode('SAISIE PAR ADMIN'));
 T::eq('l\'administrateur saisit une réponse', 2, sizeof(forms_reponses($intFormA, $intModA)));

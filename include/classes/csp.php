@@ -25,7 +25,7 @@ namespace ploopi;
 use ploopi;
 
 /**
- * Content-Security-Policy (décision D6, puis § 3.32 de la feuille de route).
+ * Content-Security-Policy (politique de base et politique stricte).
  *
  * Trois politiques :
  * - de base, appliquée partout : ce qu'aucun écran n'emploie (plugins, <base>
@@ -82,7 +82,7 @@ abstract class csp
 
         if (session_status() === PHP_SESSION_ACTIVE && isset($_SESSION['ploopi']) && is_array($_SESSION['ploopi']))
         {
-            if (empty($_SESSION['ploopi']['csp_nonce'])) $_SESSION['ploopi']['csp_nonce'] = security::generatetoken(16);
+            if (empty($_SESSION['ploopi']['csp_nonce'])) session::set(array('ploopi', 'csp_nonce'), security::generatetoken(16));
             self::$strNonce = $_SESSION['ploopi']['csp_nonce'];
         }
         else self::$strNonce = security::generatetoken(16);
@@ -240,7 +240,7 @@ abstract class csp
 
         if ($strExtrait !== '')
         {
-            $strMessage = 'CSP stricte appliquée malgré un script en ligne sur '.(isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '?').' : '.$strExtrait;
+            $strMessage = 'CSP stricte appliquée malgré un script en ligne sur '.(isset($_SERVER['REQUEST_URI']) ? strtok($_SERVER['REQUEST_URI'], '?') : '?').' : '.$strExtrait;
             if (class_exists('ploopi\error', false)) error::syslog(LOG_INFO, $strMessage);
             if (defined('_PLOOPI_LOG_ERRORS') && _PLOOPI_LOG_ERRORS && defined('_PLOOPI_LOG_ERRORS_FILE') && _PLOOPI_LOG_ERRORS_FILE != '')
             {

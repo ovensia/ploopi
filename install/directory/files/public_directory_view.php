@@ -44,7 +44,12 @@ if (!empty($_GET['directory_id_contact']))
     include_once './modules/directory/class_directory_contact.php';
 
     $usr = new directory_contact();
-    $usr->open($_GET['directory_id_contact']);
+    // Un contact personnel ne se consulte que par son propriétaire, quel que soit l'appelant de cette fiche
+    if (!$usr->open($_GET['directory_id_contact']) || !directory_contact_isreadable($usr->fields))
+    {
+        ob_end_clean();
+        return;
+    }
     $popup_title = _DIRECTORY_VIEWCONTACT;
     $booContact = true;
 }
@@ -322,7 +327,7 @@ $strName = trim($usr->fields['lastname'].' '.$usr->fields['firstname']);
                             foreach($arrFiles as $intIdFile => $rowFile)
                             {
                                 // Découpage du chemin pour modifier le fichier
-                                $arrPath = explode('/', $rowFile['path']);
+                                $arrPath = array_map('ploopi\\str::htmlentities', explode('/', $rowFile['path']));
 
                                 // On ajoute un lien sur le fichier
                                 $arrPath[sizeof($arrPath)-1] = '<a title="Télécharger le fichier" href="'.$rowFile['file']->geturl().'">'.$arrPath[sizeof($arrPath)-1].'</a>';

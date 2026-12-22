@@ -40,6 +40,8 @@ $objGroup = new formsGroup();
 
 if (!empty($_GET['forms_group_id']) && is_numeric($_GET['forms_group_id']) && $objGroup->open($_GET['forms_group_id']))
 {
+    // Le groupe doit appartenir au formulaire ouvert par admin_forms_modify.php
+    if ($objGroup->fields['id_form'] != $objForm->fields['id']) ploopi\output::redirect('admin.php');
     $strTitle = _FORMS_GROUPMODIFICATION;
 }
 else

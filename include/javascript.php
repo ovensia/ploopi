@@ -34,9 +34,13 @@
 
 ?>
 
-_PLOOPI_ENV = '<?php echo $_SESSION['ploopi']['env']; ?>';
-_PLOOPI_BASEPATH = '<?php echo _PLOOPI_BASEPATH; ?>';
-_PLOOPI_DATEFORMAT = '<?php echo _PLOOPI_DATEFORMAT; ?>';
+<?php
+// Littéraux JSON : _PLOOPI_BASEPATH dérive de la requête
+$intPloopiJsFlags = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+?>
+_PLOOPI_ENV = <?php echo json_encode(isset($_SESSION['ploopi']['env']) ? (string) $_SESSION['ploopi']['env'] : '', $intPloopiJsFlags); ?>;
+_PLOOPI_BASEPATH = <?php echo json_encode(_PLOOPI_BASEPATH, $intPloopiJsFlags); ?>;
+_PLOOPI_DATEFORMAT = <?php echo json_encode(_PLOOPI_DATEFORMAT, $intPloopiJsFlags); ?>;
 
 var lstmsg = new Array();
 lstmsg[0] = "<?php echo _PLOOPI_JS_EMAIL_ERROR ?>";

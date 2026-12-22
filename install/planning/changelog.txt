@@ -1,3 +1,23 @@
+== Module PLANNING - version 1.0.13 ====================================================
+
+2026-12-21  Ovensia
+
+* Sécurité : consultation, recherche, modification et suppression d'un événement portent
+  sur l'instance courante et sur les espaces que le planning affiche.
+* La création n'enregistre que les champs saisis ; un événement ne désigne que des
+  ressources proposées par le planning, l'impression aussi.
+* Un événement périodique de plus de 1000 occurrences est refusé avec un message ;
+  rien n'est enregistré.
+* Couleurs et noms échappés dans le planning, l'événement, la recherche et l'impression.
+
+== Module PLANNING - version 1.0.12 ====================================================
+
+2026-12-18  Ovensia
+
+* Le module se déclare prêt pour la libération anticipée du verrou de session
+  (_PLANNING_SESSION) : ses écrans et ses opérations ne retiennent plus les autres
+  requêtes de l'utilisateur. Il n'écrivait déjà rien directement en session.
+
 == Module PLANNING - version 1.0.11 ====================================================
 
 2026-10-12  Ovensia <stephane@ovensia.fr>

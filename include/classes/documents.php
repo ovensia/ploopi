@@ -56,6 +56,47 @@ abstract class documents {
     }
 
     /**
+     * Indique si un fichier ou un dossier de la GED appartient au contexte GED ouvert $documents_id
+     * (même triplet id_module / id_object / id_record).
+     *
+     * Les opérations "documents_*" reçoivent un contexte et un md5id : l'objet désigné doit
+     * appartenir à ce contexte.
+     *
+     * @param object $objRecord fichier (documentsfile) ou dossier (documentsfolder) ouvert
+     * @param string $documents_id identifiant du contexte GED
+     * @return boolean true si l'enregistrement appartient au contexte
+     */
+
+    public static function incontext($objRecord, $documents_id)
+    {
+        if (!isset($_SESSION['documents'][$documents_id]) || empty($objRecord->fields['id'])) return false;
+
+        $arrContexte = $_SESSION['documents'][$documents_id];
+        foreach(array('id_module', 'id_object', 'id_record') as $strChamp)
+        {
+            if (!isset($objRecord->fields[$strChamp]) || (string) $objRecord->fields[$strChamp] !== (string) $arrContexte[$strChamp]) return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Indique si le contexte GED ouvert par le module accorde un droit.
+     *
+     * Les droits passés à self::insert() valent pour les boutons et pour les opérations
+     * "documents_*", qui les relisent.
+     *
+     * @param string $documents_id identifiant du contexte GED
+     * @param string $strRight DOCUMENT_CREATE, DOCUMENT_MODIFY, DOCUMENT_DELETE, FOLDER_CREATE, FOLDER_MODIFY ou FOLDER_DELETE
+     * @return boolean true si le contexte existe et accorde ce droit
+     */
+
+    public static function isrightallowed($documents_id, $strRight)
+    {
+        return is_string($documents_id) && !empty($_SESSION['documents'][$documents_id]['rights'][$strRight]);
+    }
+
+    /**
      * Indique si l'utilisateur courant a le droit d'accéder à un fichier ou à un dossier de la GED.
      *
      * Les opérations "documents_*" désignent un fichier ou un dossier par son identifiant MD5.
@@ -106,11 +147,17 @@ abstract class documents {
 
         /**
          * 2. À défaut : l'utilisateur doit être membre de l'espace propriétaire.
-         * $_SESSION['ploopi']['workspaces'] ne contient que les espaces de l'utilisateur
-         * (@see loader::start), contrairement à $_SESSION['ploopi']['modules'] qui contient
-         * toutes les instances de la plateforme et ne constitue donc pas un contrôle d'accès.
+         * $_SESSION['ploopi']['workspaces'] contient aussi les espaces du domaine auxquels il
+         * n'est pas rattaché : seuls les siens ont un niveau (« adminlevel », @see loader::start).
+         * Un espace qui n'est servi qu'en frontoffice n'y a jamais de niveau : le rattachement est
+         * alors relu en base.
          */
         if (empty($intWorkspaceId) || !isset($_SESSION['ploopi']['workspaces'][$intWorkspaceId])) return false;
+        if (empty($_SESSION['ploopi']['workspaces'][$intWorkspaceId]['adminlevel']))
+        {
+            $objUser = new user();
+            if (empty($_SESSION['ploopi']['userid']) || !$objUser->open((int) $_SESSION['ploopi']['userid']) || !isset($objUser->getworkspaces(true)[$intWorkspaceId])) return false;
+        }
 
         // Administrateur système de l'espace propriétaire
         if (acl::isadmin($intWorkspaceId)) return true;
@@ -288,7 +335,7 @@ abstract class documents {
         if (empty($params['NEW_FILES'])) $params['NEW_FILES'] = 'Ajouter plusieurs Fichiers';
         if (empty($params['NEW_FILES_IMG'])) $params['NEW_FILES_IMG'] = $_SESSION['ploopi']['template_path'] . '/img/documents/ico_newfiles.png';
 
-        $_SESSION['documents'][$documents_id] = array (
+        session::set(array('documents', $documents_id), array (
             'id_object'     => $id_object,
             'id_record'     => $id_record,
             'id_user'       => $id_user,
@@ -318,10 +365,12 @@ abstract class documents {
             // Pour le sélecteur de fichier
             'mode'          => $params['MODE'], // peut valoir 'selectfile'
             'target'        => $params['TARGET'], // id de champ ou fonction de callback
-        );
+        ));
 
         // on va chercher la racine
-        $db->query("SELECT md5id, id FROM ploopi_documents_folder WHERE id_folder = 0 AND id_object = '{$_SESSION['documents'][$documents_id]['id_object']}' AND id_module = '{$_SESSION['documents'][$documents_id]['id_module']}' AND id_record = '".addslashes((string) $_SESSION['documents'][$documents_id]['id_record'])."'");
+        // Contexte passé par le code du module : typé quand même
+        $strContexte = 'id_object = '.((int) $id_object).' AND id_module = '.((int) $id_module).' AND id_record = \''.$db->addslashes((string) $id_record).'\'';
+        $db->query("SELECT md5id, id FROM ploopi_documents_folder WHERE id_folder = 0 AND {$strContexte}");
 
         if ($row = $db->fetchrow()) {
             $currentfolder = $row['md5id'];
@@ -349,10 +398,8 @@ abstract class documents {
             $rs = $db->query("
                 SELECT  name
                 FROM    ploopi_documents_folder
-                WHERE   id_folder = {$id}
-                AND     id_object = '{$_SESSION['documents'][$documents_id]['id_object']}'
-                AND     id_module = '{$_SESSION['documents'][$documents_id]['id_module']}'
-                AND     id_record = '".addslashes((string) $_SESSION['documents'][$documents_id]['id_record'])."'
+                WHERE   id_folder = ".((int) $id)."
+                AND     {$strContexte}
                 AND     system = 1
             ");
 
@@ -375,7 +422,7 @@ abstract class documents {
             }
         }
 
-        $_SESSION['documents'][$documents_id]['currentfolder'] = $currentfolder;
+        session::set(array('documents', $documents_id, 'currentfolder'), $currentfolder);
 
         if ($load_doc)
         {
@@ -422,6 +469,7 @@ abstract class documents {
     {
         $db = db::get();
 
+        $id_folder = (int) $id_folder;
         $c = 0;
 
         $db->query("SELECT count(id) as c FROM ploopi_documents_folder WHERE id_folder = {$id_folder}");
@@ -450,6 +498,11 @@ abstract class documents {
 
         if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
+        $id_module = (int) $id_module;
+        $id_object = (int) $id_object;
+        $id_folder = (int) $id_folder;
+        $id_record = $db->addslashes((string) $id_record);
+
         $files = array();
 
         if ($id_folder == 0) $db->query("SELECT * FROM ploopi_documents_file WHERE id_module = {$id_module} AND id_object = '{$id_object}' AND id_record = '{$id_record}' ORDER BY name");
@@ -474,6 +527,10 @@ abstract class documents {
         $db = db::get();
 
         if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
+
+        $id_module = (int) $id_module;
+        $id_object = (int) $id_object;
+        $id_record = $db->addslashes((string) $id_record);
 
         $folders = array();
 
@@ -636,6 +693,14 @@ abstract class documents {
         // Vérification paramètres
         if (!isset($_SESSION['documents'][$documents_id])) return;
 
+        // Dossier affiché : celui demandé s'il appartient au contexte, sinon la racine du contexte
+        $documentsfolder = new documentsfolder();
+        if (empty($currentfolder) || !$documentsfolder->openmd5($currentfolder) || !self::incontext($documentsfolder, $documents_id))
+        {
+            $currentfolder = $_SESSION['documents'][$documents_id]['currentfolder'];
+            if (empty($currentfolder) || !$documentsfolder->openmd5($currentfolder)) return;
+        }
+
         $db = db::get();
         $skin = skin::get();
 
@@ -668,10 +733,10 @@ abstract class documents {
 
                 <div>Emplacement :</div>
                 <?php
-                $documentsfolder = new documentsfolder();
-                if (!empty($currentfolder) && $documentsfolder->openmd5($currentfolder))
+                if (!empty($documentsfolder->fields['id']))
                 {
-                    $db->query("SELECT id, md5id, name, id_folder FROM ploopi_documents_folder WHERE id in ({$documentsfolder->fields['parents']},{$documentsfolder->fields['id']}) ORDER by id");
+                    $strFolderParents = implode(',', system::parentids($documentsfolder->fields['parents']));
+                    $db->query("SELECT id, md5id, name, id_folder FROM ploopi_documents_folder WHERE id in (".($strFolderParents !== '' ? $strFolderParents.',' : '').(int) $documentsfolder->fields['id'].") ORDER by id");
 
                     while ($row = $db->fetchrow())
                     {
@@ -784,7 +849,7 @@ abstract class documents {
                     array(
                         'name' =>
                             array(
-                                'label' => "<img src=\"{$_SESSION['ploopi']['template_path']}/img/documents/folder".($row['system'] ? '_locked' : '').".svg\" style=\"width:16px;height:16px;\" /><span>&nbsp;{$row['name']}</span>",
+                                'label' => "<img src=\"{$_SESSION['ploopi']['template_path']}/img/documents/folder".($row['system'] ? '_locked' : '').".svg\" style=\"width:16px;height:16px;\" /><span>&nbsp;".str::htmlentities($row['name'])."</span>",
                                 'sort_label' => '1_'.$row['name']
                             ),
                         'type' =>

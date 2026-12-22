@@ -39,12 +39,16 @@
 if ($_SESSION['ploopi']['connected'])
 {
     /**
+     * Dossier courant : un entier, sans exception.
+     */
+    $currentfolder = (isset($_REQUEST['currentfolder']) && is_numeric($_REQUEST['currentfolder'])) ? (int) $_REQUEST['currentfolder'] : 0;
+
+    /**
      * On vérifie qu'on est bien dans le module DOC.
      * Ces opérations ne peuvent être effectuées que depuis le module DOC.
      */
     if (ploopi\acl::ismoduleallowed('doc'))
     {
-        $currentfolder = (isset($_REQUEST['currentfolder'])) ? $_REQUEST['currentfolder'] : 0;
 
         switch($ploopi_op)
         {
@@ -68,7 +72,8 @@ if ($_SESSION['ploopi']['connected'])
                     $arrExcludes = array();
                     if (!empty($_GET['doc_excludes']) && is_numeric($_GET['doc_excludes'])) $arrExcludes = explode(',', $_GET['doc_excludes']);
 
-                    $strPrefix = isset($_GET['doc_prefix']) ? $_GET['doc_prefix'] : '';
+                    // Repris dans les identifiants et les liens de l'arbre
+                    $strPrefix = isset($_GET['doc_prefix']) && is_string($_GET['doc_prefix']) && preg_match('/^[a-z0-9_]*$/iD', $_GET['doc_prefix']) ? $_GET['doc_prefix'] : '';
 
                     // Récupération de la structure du treeview
                     $arrTreeview = doc_gettreeview(doc_getfolders(), $strPrefix, $arrExcludes);
@@ -97,11 +102,19 @@ if ($_SESSION['ploopi']['connected'])
                 $newfile = empty($_REQUEST['docfile_md5id']);
 
                 // Le currentfolder peut changer en fonction du dossier de destination (cas d'un déplacement)
-                if (!empty($_REQUEST['docfile_id_folder'])) $currentfolder = $_REQUEST['docfile_id_folder'];
+                // L'identifiant entre dans des requêtes (doc_countelements, validation) : entier, sans exception
+                // (0 = racine : le formulaire de modification poste toujours le dossier du fichier)
+                $booDestination = !$newfile && isset($_POST['docfile_id_folder']) && $_POST['docfile_id_folder'] !== '';
+                if ($booDestination)
+                {
+                    if (!is_numeric($_POST['docfile_id_folder'])) ploopi\output::redirect('admin.php');
+                    $currentfolder = (int) $_POST['docfile_id_folder'];
+                }
 
                 $docfolder = new docfolder();
                 $docfolder->init_description();
-                if ($currentfolder) $docfolder->open($currentfolder);
+                // Dossier inexistant : aucune écriture
+                if ($currentfolder && !$docfolder->open($currentfolder)) ploopi\output::redirect('admin.php');
 
 
                 // Vérification des droits de l'utilisateur
@@ -121,6 +134,16 @@ if ($_SESSION['ploopi']['connected'])
                     if (empty($_GET['docfile_md5id']) || !$docfile->openmd5($_GET['docfile_md5id'])) ploopi\output::redirect('admin.php');
 
                     $readonly = doc_file_isreadonly($docfile->fields, _DOC_ACTION_MODIFYFILE);
+
+                    /**
+                     * Déplacement : le droit de modifier le fichier ne dit rien du dossier
+                     * d'arrivée. Il doit appartenir à l'instance, être visible de
+                     * l'utilisateur et ouvert en écriture, comme pour un dépôt.
+                     */
+                    if (!$readonly && $booDestination && $currentfolder != $docfile->fields['id_folder'])
+                    {
+                        $readonly = doc_folder_contentisreadonly($docfolder->fields, _DOC_ACTION_ADDFILE);
+                    }
                 }
 
 
@@ -129,33 +152,10 @@ if ($_SESSION['ploopi']['connected'])
 
                 // WORKFLOW
 
-                // on recherche s'il existe des validateurs pour ce dossier
-                $arrWfUsers = array('group' => array(), 'user' => array());
-                $arrWfUsersOnly = array(); // utilisateurs uniquement (groupes compris)
-
-                $objUser = new ploopi\user();
-                $objUser->open($_SESSION['ploopi']['userid']);
-                $arrGroups = $objUser->getgroups(true);
-
-                $booWfVal = false;
-                foreach(ploopi\validation::get(_DOC_OBJECT_FOLDER, $currentfolder) as $value)
-                {
-                    if ($value['type_validation'] == 'user' && $value['id_validation'] == $_SESSION['ploopi']['userid']) $booWfVal = true;
-                    if ($value['type_validation'] == 'group' && isset($arrGroups[$value['id_validation']])) $booWfVal = true;
-
-                    $arrWfUsers[$value['type_validation']][] = $value['id_validation'];
-
-                    if ($value['type_validation'] == 'user') $arrWfUsersOnly[] = $value['id_validation'];
-                    if ($value['type_validation'] == 'group')
-                    {
-                        $objGroup = new ploopi\group();
-                        if ($objGroup->open($value['id_validation'])) $arrWfUsersOnly = array_merge($arrWfUsersOnly, array_keys($objGroup->getusers()));
-                    }
-                }
-
-
                 // on crée des documents "draft" s'il existe des validateurs et que l'utilisateur courant n'en fait pas partie
-                $draft = ((!empty($arrWfUsers['user']) || !empty($arrWfUsers['group'])) && !$booWfVal);
+                // Sans dossier de destination, un document existant reste dans le sien : c'est lui qui compte, pas le dossier annoncé
+                $arrWorkflow = doc_getworkflow($newfile || $booDestination ? $currentfolder : $docfile->fields['id_folder']);
+                $draft = $arrWorkflow['draft'];
 
                 if ($newfile)
                 {
@@ -192,19 +192,13 @@ if ($_SESSION['ploopi']['connected'])
                             case 'server':
                                 if (!empty($_REQUEST["docfile_file_{$i}"]))
                                 {
-                                    $file = _PLOOPI_PATHSHARED.$_REQUEST["docfile_file_{$i}"];
-
                                     /**
                                      * Le chemin est fourni par la requête : il doit désigner un
-                                     * fichier situé réellement sous le dossier partagé, sans quoi
-                                     * « ../ » ferait copier dans la GED n'importe quel fichier
-                                     * lisible par le serveur web.
+                                     * fichier situé réellement sous le dossier partagé
+                                     * (doc_sharedfile_realpath).
                                      */
-                                    $strRacine = realpath(_PLOOPI_PATHSHARED);
-                                    $strReel = realpath($file);
-                                    $error = $strRacine === false || $strReel === false || !is_file($strReel)
-                                        || strpos($strReel, rtrim($strRacine, '/').'/') !== 0;
-                                    if (!$error) $file = $strReel;
+                                    $file = doc_sharedfile_realpath($_REQUEST["docfile_file_{$i}"]);
+                                    $error = ($file === false);
                                     if (!$error)
                                     {
                                         $tmpfile = $file;
@@ -223,11 +217,10 @@ if ($_SESSION['ploopi']['connected'])
                             {
                                 $arrListFic[] = array(
                                     'name'        => $filename,
-                                    'file'        => $filename,
+                                    'path'        => $tmpfile,
                                     'size'        => $filesize,
                                     'description' => ((empty($_REQUEST["docfile_description_{$i}"])) ? '' : $_REQUEST["docfile_description_{$i}"]),
-                                    'readonly'    => ((empty($_REQUEST["docfile_readonly_{$i}"])) ? 0 : 1),
-                                    'uncompress'  => false
+                                    'readonly'    => ((empty($_REQUEST["docfile_readonly_{$i}"])) ? 0 : 1)
                                 );
                             }
                             elseif(!empty($_REQUEST["docfile_decompress_{$i}"])) // Si c'est un fichier à décompresser
@@ -239,32 +232,15 @@ if ($_SESSION['ploopi']['connected'])
 
                                 if (is_writeable($uncompress_path))
                                 {
-                                    switch (pathinfo($filename,PATHINFO_EXTENSION))
-                                    {
-                                        default:
-                                        case 'zip':
-                                            $zip = new ZipArchive;
-                                            if ($zip->open($tmpfile)===true && $zip->extractTo($uncompress_path))
-                                            {
-                                                for ($numFicZip=0; $numFicZip<$zip->numFiles;$numFicZip++)
-                                                {
-                                                    $arrInfoFicUnzip = $zip->statIndex($numFicZip);
-                                                    if($arrInfoFicUnzip['size'])
-                                                    {
-                                                        $arrName = explode(_PLOOPI_SEP,$arrInfoFicUnzip['name']);
+                                    // Archive envoyée par le navigateur : plafonnée. Une archive du dossier partagé est déposée par l'exploitant
+                                    $intMaxFile = $_REQUEST['doc_mode'] == 'server' ? 0 : _PLOOPI_MAXFILESIZE;
 
-                                                        $arrListFic[] = array(
-                                                            'name'        => $arrName[count($arrName)-1],
-                                                            'file'        => $arrInfoFicUnzip['name'],
-                                                            'size'        => $arrInfoFicUnzip['size'],
-                                                            'description' => ((empty($_REQUEST["docfile_description_{$i}"])) ? '' : $_REQUEST["docfile_description_{$i}"]),
-                                                            'readonly'    => ((empty($_REQUEST["docfile_readonly_{$i}"])) ? 0 : 1),
-                                                            'uncompress'  => true
-                                                        );
-                                                    }
-                                                }
-                                            }
-                                        break;
+                                    foreach (doc_unzip($tmpfile, $uncompress_path, $intMaxFile, $intMaxFile * _DOC_UNZIP_MAXFILES) as $arrFic)
+                                    {
+                                        $arrListFic[] = $arrFic + array(
+                                            'description' => ((empty($_REQUEST["docfile_description_{$i}"])) ? '' : $_REQUEST["docfile_description_{$i}"]),
+                                            'readonly'    => ((empty($_REQUEST["docfile_readonly_{$i}"])) ? 0 : 1)
+                                        );
                                     }
                                 }
                             }
@@ -283,16 +259,8 @@ if ($_SESSION['ploopi']['connected'])
                                     $docfile->fields['id_user_modify'] = $_SESSION['ploopi']['userid'];
 
                                     // si le fichier vient d'un dossier partagé, il ne faut pas le déplacer mais le copier
-                                    if($fic['uncompress'])
-                                    {
-                                        if ($_REQUEST['doc_mode'] == 'server') $docfile->sharedfile = $uncompress_path._PLOOPI_SEP.$fic['file'];
-                                        else $docfile->tmpfile = $uncompress_path._PLOOPI_SEP.$fic['file'];
-                                    }
-                                    else
-                                    {
-                                        if ($_REQUEST['doc_mode'] == 'server') $docfile->sharedfile = $tmpfile;
-                                        else $docfile->tmpfile = $tmpfile;
-                                    }
+                                    if ($_REQUEST['doc_mode'] == 'server') $docfile->sharedfile = $fic['path'];
+                                    else $docfile->tmpfile = $fic['path'];
 
                                     $docfile->fields['name'] = $fic['name'];
                                     $docfile->fields['size'] = $fic['size'];
@@ -301,19 +269,7 @@ if ($_SESSION['ploopi']['connected'])
 
                                     if (!$error)
                                     {
-                                        if ($draft)
-                                        {
-                                            $_SESSION['ploopi']['tickets']['users_selected'] = $arrWfUsersOnly;
-                                            ploopi\ticket::send(
-                                                "Demande de validation du document <strong>\"{$docfile->fields['name']}\"</strong> (module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']})",
-                                                "Ceci est un message automatique envoyé suite à une demande de validation du document \"{$docfile->fields['name']}\" du module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']}<br /><br />Vous pouvez accéder à ce document pour le valider en cliquant sur le lien ci-dessous.",
-                                                true,
-                                                0,
-                                                _DOC_OBJECT_FILEDRAFT,
-                                                $docfile->fields['md5id'],
-                                                $docfile->fields['name']
-                                            );
-                                        }
+                                        if ($draft) doc_sendvalidation('document', $docfile->fields['name'], $docfile->fields['md5id'], $arrWorkflow['users']);
 
                                         if (!$draft && $currentfolder != 0)
                                         {
@@ -321,7 +277,7 @@ if ($_SESSION['ploopi']['connected'])
                                             $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_ADDFILE, _DOC_ACTION_MODIFYFILE));
 
                                             // on envoie le ticket de notification d'action sur l'objet
-                                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FILE, $docfile->fields['md5id'], _DOC_ACTION_ADDFILE, $docfile->fields['name'], array_keys($arrSubscribers), 'Cet objet à été créé');
+                                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FILE, $docfile->fields['md5id'], _DOC_ACTION_ADDFILE, doc_ticketname($docfile->fields['name']), array_keys($arrSubscribers), 'Cet objet à été créé');
                                         }
 
                                         ploopi\user_action_log::record(_DOC_ACTION_ADDFILE, $docfile->fields['id']);
@@ -342,9 +298,11 @@ if ($_SESSION['ploopi']['connected'])
                     // Ouverture du fichier
                     if (empty($_GET['docfile_md5id']) || !$docfile->openmd5($_GET['docfile_md5id'])) ploopi\output::redirect('admin.php');
                     $docfile_id = $docfile->fields['id'];
+                    // Dossier du document, si la requête n'en désigne pas un autre
+                    if (!$booDestination) $currentfolder = (int) $docfile->fields['id_folder'];
 
                     // On va d'abord vérifier si le fichier est déplacé
-                    $booMoved = !empty($_POST['docfile_id_folder']) && $_POST['docfile_id_folder'] != $docfile->fields['id_folder'];
+                    $booMoved = $booDestination && $currentfolder != $docfile->fields['id_folder'];
 
 
 
@@ -378,9 +336,12 @@ if ($_SESSION['ploopi']['connected'])
                         case 'server':
                             if (!empty($_POST["_docfile_file_server"]))
                             {
-                                $file = _PLOOPI_PATHSHARED.$_POST["_docfile_file_server"];
+                                /**
+                                 * Même contrôle qu'à la création (doc_sharedfile_realpath).
+                                 */
+                                $file = doc_sharedfile_realpath($_POST["_docfile_file_server"]);
 
-                                $error = !file_exists($file);
+                                $error = ($file === false);
                                 if (!$error)
                                 {
                                     $tmpfile = $file;
@@ -396,11 +357,32 @@ if ($_SESSION['ploopi']['connected'])
 
 
 
+                    /**
+                     * Nouveau contenu dans un dossier à validateurs : il attend sa validation dans
+                     * un brouillon rattaché au document, qui reste inchangé et publié jusque-là.
+                     */
+                    $booNewVersion = $draft && !$booMoved && !$error;
+                    if ($booNewVersion)
+                    {
+                        $docfileorigin = $docfile;
+
+                        $docfile = new docfiledraft();
+                        $docfile->setuwm();
+                        $docfile->fields['id_docfile'] = $docfile_id;
+                        $docfile->fields['description'] = $docfileorigin->fields['description'];
+                        $docfile->fields['id_folder'] = $currentfolder;
+                    }
+
                     // Attention on déplace un fichier dans un dossier nécessitant validation !
 
-                    $docfile->setvalues($_POST,'docfile_');
+                    /**
+                     * Seuls les champs du formulaire sont repris.
+                     */
+                    if (isset($_POST['docfile_name']) && is_string($_POST['docfile_name']) && trim($_POST['docfile_name']) !== '') $docfile->fields['name'] = $_POST['docfile_name'];
+                    if (isset($_POST['docfile_description']) && is_string($_POST['docfile_description'])) $docfile->fields['description'] = $_POST['docfile_description'];
+                    if ($booDestination) $docfile->fields['id_folder'] = $currentfolder;
 
-                    if (empty($_POST['docfile_readonly'])) $docfile->fields['readonly'] = 0;
+                    $docfile->fields['readonly'] = empty($_POST['docfile_readonly']) ? 0 : 1;
 
                     if (!$error)
                     {
@@ -426,7 +408,7 @@ if ($_SESSION['ploopi']['connected'])
                             $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_MODIFYFILE, _DOC_ACTION_DELETEFILE));
 
                             // on envoie le ticket de notification d'action sur l'objet
-                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FILE, $docfile->fields['md5id'], _DOC_ACTION_DELETEFILE, $docfile->fields['name'], array_keys($arrSubscribers), 'Cet objet à été supprimé');
+                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FILE, $docfile->fields['md5id'], _DOC_ACTION_DELETEFILE, doc_ticketname($docfile->fields['name']), array_keys($arrSubscribers), 'Cet objet à été supprimé');
                         }
 
                         ploopi\user_action_log::record(_DOC_ACTION_DELETEFILE, $docfile->fields['id']);
@@ -439,20 +421,11 @@ if ($_SESSION['ploopi']['connected'])
 
                     if (!$error)
                     {
-                        if ($draft)
-                        {
-                            $_SESSION['ploopi']['tickets']['users_selected'] = $arrWfUsersOnly;
-                            ploopi\ticket::send(
-                                "Demande de validation du document <strong>\"{$docfile->fields['name']}\"</strong> (module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']})",
-                                "Ceci est un message automatique envoyé suite à une demande de validation du document \"{$docfile->fields['name']}\" du module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']}<br /><br />Vous pouvez accéder à ce document pour le valider en cliquant sur le lien ci-dessous.",
-                                true,
-                                0,
-                                _DOC_OBJECT_FILEDRAFT,
-                                $docfile->fields['md5id'],
-                                $docfile->fields['name']
-                            );
-                        }
-                        if (!$draft && $currentfolder != 0)
+                        // Nom, description ou protection seuls : enregistrés directement, il n'y a pas de brouillon à valider
+                        $booDraft = $booMoved && $draft || $booNewVersion;
+
+                        if ($booDraft) doc_sendvalidation('document', $docfile->fields['name'], $docfile->fields['md5id'], $arrWorkflow['users']);
+                        if (!$booDraft && $currentfolder != 0)
                         {
                             $docfolder = new docfolder();
                             $docfolder->open($docfile->fields['id_folder']);
@@ -461,7 +434,7 @@ if ($_SESSION['ploopi']['connected'])
                             $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_MODIFYFILE));
 
                             // on envoie le ticket de notification d'action sur l'objet
-                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FILE, $docfile->fields['md5id'], _DOC_ACTION_MODIFYFILE, $docfile->fields['name'], array_keys($arrSubscribers), 'Cet objet à été modifié');
+                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FILE, $docfile->fields['md5id'], _DOC_ACTION_MODIFYFILE, doc_ticketname($docfile->fields['name']), array_keys($arrSubscribers), 'Cet objet à été modifié');
                         }
                         ploopi\user_action_log::record(_DOC_ACTION_MODIFYFILE, $docfile_id);
                     }
@@ -488,6 +461,12 @@ if ($_SESSION['ploopi']['connected'])
                     $error = ($docfile->openmd5($_GET['docfiledraft_md5id']) === false);
                 }
 
+                /**
+                 * L'archive révèle le contenu du document : même contrôle de visibilité que
+                 * doc_filedownload.
+                 */
+                if (!$error) $error = empty($_GET['docfiledraft_md5id']) ? !doc_file_isreadable($docfile->fields) : !doc_draft_isreadable($docfile->fields);
+
                 if (!$error)
                 {
                     // Création d'un dossier de travail temporaire
@@ -497,17 +476,19 @@ if ($_SESSION['ploopi']['connected'])
 
                     if (file_exists($docfile->getfilepath()) && is_writeable($zip_path))
                     {
-                        $zip_filename = $docfile->fields['name'].'.zip';
+                        $zip_filename = doc_cleanfilename($docfile->fields['name']).'.zip';
 
                         $objZip = new ZipArchive();
-                        if ($objZip->open($zip_path._PLOOPI_SEP.$zip_filename, ZIPARCHIVE::CREATE) === TRUE)
+                        // Nom fixe sur le disque : celui du document vient de son auteur et ne compose pas un chemin
+                        $zip_filepath = $zip_path._PLOOPI_SEP.'archive.zip';
+                        if ($objZip->open($zip_filepath, ZIPARCHIVE::CREATE) === TRUE)
                         {
-                            $objZip->addFile($docfile->getfilepath(), '/'.$docfile->fields['name']);
+                            $objZip->addFile($docfile->getfilepath(), '/'.doc_cleanfilename($docfile->fields['name']));
                             $objZip->close();
                         }
 
                         // Téléchargement du fichier zip
-                        ploopi\fs::downloadfile($zip_path._PLOOPI_SEP.$zip_filename, $zip_filename, true, true, false);
+                        ploopi\fs::downloadfile($zip_filepath, $zip_filename, true, true, false);
 
                         // Suppression du dossier temporaire
                         if(isset($zip_path) && is_dir($zip_path)) ploopi\fs::deletedir($zip_path);
@@ -533,10 +514,10 @@ if ($_SESSION['ploopi']['connected'])
                     /**
                      * Le téléchargement révèle le contenu du document : il est soumis au même
                      * contrôle de visibilité que le dossier qui le porte (doc_isfolderallowed).
+                     * doc_file_isreadable() y ajoute le propriétaire et les gestionnaires de
+                     * l'instance, seuls concernés par un fichier de la racine.
                      */
-                    if ($docfile->openmd5($_GET['docfile_md5id'])
-                        && $docfolder->open($docfile->fields['id_folder'])
-                        && doc_isfolderallowed($docfolder->fields))
+                    if ($docfile->openmd5($_GET['docfile_md5id']) && doc_file_isreadable($docfile->fields))
                     {
                     if (!empty($_GET['version']))
                     {
@@ -579,12 +560,11 @@ if ($_SESSION['ploopi']['connected'])
 
                     /**
                      * Même contrôle pour un brouillon : le téléchargement révèle le contenu.
-                     * Un brouillon n'est lisible que de son propriétaire et des gestionnaires
-                     * du dossier (doc_file_isreadonly), jamais d'un utilisateur quelconque.
+                     * Un brouillon n'est lisible que de son propriétaire, des validateurs du
+                     * dossier et des gestionnaires de l'instance (doc_draft_isreadable), y
+                     * compris à la racine.
                      */
-                    if ($docfiledraft->openmd5($_GET['docfiledraft_md5id'])
-                        && $docfolderdraft->open($docfiledraft->fields['id_folder'])
-                        && doc_isfolderallowed($docfolderdraft->fields))
+                    if ($docfiledraft->openmd5($_GET['docfiledraft_md5id']) && doc_draft_isreadable($docfiledraft->fields))
                     {
                         if (file_exists($docfiledraft->getfilepath())) ploopi\fs::downloadfile($docfiledraft->getfilepath(),$docfiledraft->fields['name']);
                     }
@@ -637,7 +617,7 @@ if ($_SESSION['ploopi']['connected'])
                                 $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_MODIFYFILE, _DOC_ACTION_DELETEFILE));
 
                                 // on envoie le ticket de notification d'action sur l'objet
-                                if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FILE, $docfile->fields['md5id'], _DOC_ACTION_DELETEFILE, $docfile->fields['name'], array_keys($arrSubscribers), 'Cet objet à été supprimé');
+                                if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FILE, $docfile->fields['md5id'], _DOC_ACTION_DELETEFILE, doc_ticketname($docfile->fields['name']), array_keys($arrSubscribers), 'Cet objet à été supprimé');
                             }
 
                             ploopi\user_action_log::record(_DOC_ACTION_DELETEFILE, $docfile->fields['id']);
@@ -655,13 +635,14 @@ if ($_SESSION['ploopi']['connected'])
                     ploopi\module::init('doc');
                     include_once './modules/doc/class_docfile.php';
                     $docfile = new docfile();
-                    if ($docfile->openmd5($_GET['docfile_md5id']))
+                    // La réindexation réécrit le fichier : réservée à qui peut le modifier
+                    if ($docfile->openmd5($_GET['docfile_md5id']) && !doc_file_isreadonly($docfile->fields, _DOC_ACTION_MODIFYFILE))
                     {
                         $docfile->parse();
                         $docfile->save();
                     }
                 }
-                ploopi\output::redirect("admin.php?op=doc_fileform&currentfolder={$currentfolder}&docfile_md5id={$_GET['docfile_md5id']}");
+                ploopi\output::redirect("admin.php?op=doc_fileform&currentfolder={$currentfolder}&docfile_md5id=".(isset($_GET['docfile_md5id']) && is_string($_GET['docfile_md5id']) ? urlencode($_GET['docfile_md5id']) : ''));
             break;
 
             case 'doc_filepublish':
@@ -671,35 +652,45 @@ if ($_SESSION['ploopi']['connected'])
                     include_once './modules/doc/class_docfiledraft.php';
                     doc_getvalidation();
 
-                    if (in_array($currentfolder, $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['validation']['folders']));
+                    /**
+                     * Publication réservée aux validateurs du dossier du brouillon et aux
+                     * gestionnaires de l'instance, comme le lien « Publier » de l'explorateur.
+                     */
+                    $docfiledraft = new docfiledraft();
+                    if ($docfiledraft->openmd5($_GET['docfiledraft_md5id'])
+                        && doc_incontext($docfiledraft->fields)
+                        && (ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN) || in_array($docfiledraft->fields['id_folder'], $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['validation']['folders'])))
                     {
-                        $docfiledraft = new docfiledraft();
-                        if ($docfiledraft->openmd5($_GET['docfiledraft_md5id'])) $docfiledraft->publish();
+                        $docfiledraft->publish();
                     }
                 }
                 ploopi\output::redirect("admin.php?op=doc_browser&currentfolder={$currentfolder}");
             break;
 
             case 'doc_folderpublish':
-                if (!empty($_GET['docfolder_id']))
+                if (!empty($_GET['docfolder_id']) && is_numeric($_GET['docfolder_id']))
                 {
                     ploopi\module::init('doc');
                     doc_getvalidation();
 
-                    if (in_array($currentfolder, $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['validation']['folders']));
+                    include_once './modules/doc/class_docfolder.php';
+                    $docfolder = new docfolder();
+
+                    /**
+                     * Même règle que pour un brouillon : validateurs du dossier parent (celui
+                     * où le dossier attend sa publication) et gestionnaires de l'instance.
+                     */
+                    if ($docfolder->open((int) $_GET['docfolder_id'])
+                        && doc_incontext($docfolder->fields)
+                        && (ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN) || in_array($docfolder->fields['id_folder'], $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['validation']['folders'])))
                     {
-                        include_once './modules/doc/class_docfolder.php';
-                        $docfolder = new docfolder();
-                        if ($docfolder->open($_GET['docfolder_id']))
-                        {
-                            $docfolder->publish();
+                        $docfolder->publish();
 
-                            // On va chercher les abonnés
-                            $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_MODIFYFOLDER));
+                        // On va chercher les abonnés
+                        $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_MODIFYFOLDER));
 
-                            // on envoie le ticket de notification d'action sur l'objet
-                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], _DOC_ACTION_MODIFYFOLDER, $docfolder->fields['name'], array_keys($arrSubscribers), 'Cet objet à été publié');
-                        }
+                        // on envoie le ticket de notification d'action sur l'objet
+                        if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], _DOC_ACTION_MODIFYFOLDER, doc_ticketname($docfolder->fields['name']), array_keys($arrSubscribers), 'Cet objet à été publié');
                     }
                 }
 
@@ -709,12 +700,12 @@ if ($_SESSION['ploopi']['connected'])
             case 'doc_folderdelete':
                 ploopi\module::init('doc');
 
-                if (!empty($_GET['docfolder_id']))
+                if (!empty($_GET['docfolder_id']) && is_numeric($_GET['docfolder_id']))
                 {
                     include_once './modules/doc/class_docfolder.php';
 
                     $docfolder = new docfolder();
-                    if ($docfolder->open($_GET['docfolder_id']))
+                    if ($docfolder->open((int) $_GET['docfolder_id']))
                     {
 
                         $currentfolder = $docfolder->fields['id_folder'];
@@ -725,7 +716,7 @@ if ($_SESSION['ploopi']['connected'])
                             $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_DELETEFOLDER, _DOC_ACTION_MODIFYFOLDER));
 
                             // on envoie le ticket de notification d'action sur l'objet
-                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], _DOC_ACTION_DELETEFOLDER, $docfolder->fields['name'], array_keys($arrSubscribers), 'Cet objet à été supprimé');
+                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], _DOC_ACTION_DELETEFOLDER, doc_ticketname($docfolder->fields['name']), array_keys($arrSubscribers), 'Cet objet à été supprimé');
 
                             $docfolder->delete();
                             ploopi\user_action_log::record(_DOC_ACTION_DELETEFOLDER, $docfolder->fields['id']);
@@ -745,40 +736,42 @@ if ($_SESSION['ploopi']['connected'])
                 if (isset($_POST['docfolder_id_folder']) && isset($_GET['docfolder_id']) && $_POST['docfolder_id_folder'] == $_GET['docfolder_id'])  ploopi\system::kill();
 
 
-                if (isset($_POST['docfolder_id_folder'])) $currentfolder = $_POST['docfolder_id_folder'];
-
-                // on recherche s'il existe des validateurs pour ce dossier
-                $arrWfUsers = array('group' => array(), 'user' => array());
-                $arrWfUsersOnly = array(); // utilisateurs uniquement (groupes compris)
-
-                $objUser = new ploopi\user();
-                $objUser->open($_SESSION['ploopi']['userid']);
-                $arrGroups = $objUser->getgroups(true);
-
-                $booWfVal = false;
-                foreach(ploopi\validation::get(_DOC_OBJECT_FOLDER, $currentfolder) as $value)
+                // L'identifiant du dossier parent entre dans des requêtes (doc_countelements, validation) : entier, sans exception
+                if (isset($_POST['docfolder_id_folder']))
                 {
-                    if ($value['type_validation'] == 'user' && $value['id_validation'] == $_SESSION['ploopi']['userid']) $booWfVal = true;
-                    if ($value['type_validation'] == 'group' && isset($arrGroups[$value['id_validation']])) $booWfVal = true;
-
-                    $arrWfUsers[$value['type_validation']][] = $value['id_validation'];
-
-                    if ($value['type_validation'] == 'user') $arrWfUsersOnly[] = $value['id_validation'];
-                    if ($value['type_validation'] == 'group')
-                    {
-                        $objGroup = new ploopi\group();
-                        if ($objGroup->open($value['id_validation'])) $arrWfUsersOnly = array_merge($arrWfUsersOnly, array_keys($objGroup->getusers()));
-                    }
+                    if (!is_numeric($_POST['docfolder_id_folder'])) ploopi\system::kill();
+                    $currentfolder = (int) $_POST['docfolder_id_folder'];
+                }
+                // Dossier existant, parent non posté : son parent réel, pas le dossier annoncé par la requête
+                elseif (!empty($_GET['docfolder_id']) && is_numeric($_GET['docfolder_id']))
+                {
+                    $docfolder = new docfolder();
+                    if ($docfolder->open((int) $_GET['docfolder_id'])) $currentfolder = (int) $docfolder->fields['id_folder'];
                 }
 
-                // Brouillon ?
-                $draft = (!empty($arrWfUsers['user']) || !empty($arrWfUsers['group'])) && !$booWfVal;
+                /**
+                 * Seuls les champs du formulaire sont repris.
+                 * Le dossier parent est traité à part, après contrôle.
+                 */
+                $arrDocFolderValues = array();
+                foreach (array('name', 'description') as $strChamp)
+                {
+                    if (isset($_POST["docfolder_{$strChamp}"]) && is_string($_POST["docfolder_{$strChamp}"])) $arrDocFolderValues[$strChamp] = $_POST["docfolder_{$strChamp}"];
+                }
+                if (isset($_POST['docfolder_foldertype']) && in_array($_POST['docfolder_foldertype'], array('private', 'shared', 'public'), true)) $arrDocFolderValues['foldertype'] = $_POST['docfolder_foldertype'];
+                $arrDocFolderValues['readonly'] = empty($_POST['docfolder_readonly']) ? 0 : 1;
+                $arrDocFolderValues['allow_feeds'] = empty($_POST['docfolder_allow_feeds']) ? 0 : 1;
+
+                // Validateurs du dossier parent : le dossier attend-il leur accord ?
+                $arrWorkflow = doc_getworkflow($currentfolder);
+                $draft = $arrWorkflow['draft'];
 
                 $docfolder = new docfolder();
 
                 $parentfolder = new docfolder();
                 $parentfolder->init_description();
-                if ($currentfolder) $parentfolder->open($currentfolder);
+                // Dossier parent inexistant : aucune écriture
+                if ($currentfolder && !$parentfolder->open($currentfolder)) ploopi\system::kill();
 
                 /**
                  * Modification dossier existant
@@ -787,22 +780,24 @@ if ($_SESSION['ploopi']['connected'])
                 if (!empty($_GET['docfolder_id']) && is_numeric($_GET['docfolder_id']))
                 {
                     // L'utilisateur peut il modifier ce dossier ?
-                    if ($docfolder->open($_GET['docfolder_id']) && !doc_folder_isreadonly($docfolder->fields, _DOC_ACTION_MODIFYFOLDER))
+                    if ($docfolder->open((int) $_GET['docfolder_id']) && !doc_folder_isreadonly($docfolder->fields, _DOC_ACTION_MODIFYFOLDER))
                     {
                         // L'utilisateur peut-il écrire dans ce dossier ? (si changement de dossier)
-                        if (!isset($_POST['docfolder_id_folder']) || $_POST['docfolder_id_folder'] == $docfolder->fields['id_folder'] || !doc_folder_contentisreadonly($parentfolder->fields, _DOC_ACTION_ADDFOLDER))
-                        {
-                            $docfolder->setvalues($_POST,'docfolder_');
+                        // Un dossier ne se range ni dans lui-même ni dans l'un de ses descendants
+                        $booParentOk = !isset($_POST['docfolder_id_folder']) || $currentfolder == $docfolder->fields['id_folder']
+                            || (!doc_folder_contentisreadonly($parentfolder->fields, _DOC_ACTION_ADDFOLDER)
+                                && !in_array((string) $docfolder->fields['id'], explode(',', (string) $parentfolder->fields['parents']), true));
 
-                            if (empty($_POST['docfolder_readonly'])) $docfolder->fields['readonly'] = 0;
-                            if (empty($_POST['docfolder_allow_feeds'])) $docfolder->fields['allow_feeds'] = 0;
+                        if ($booParentOk)
+                        {
+                            foreach ($arrDocFolderValues as $strChamp => $mixValeur) $docfolder->fields[$strChamp] = $mixValeur;
+                            if (isset($_POST['docfolder_id_folder'])) $docfolder->fields['id_folder'] = $currentfolder;
 
                             if ($draft)
                             {
                                 $docfolder->fields['published'] = 0;
 
-                                $_SESSION['ploopi']['tickets']['users_selected'] = $arrWfUsersOnly;
-                                ploopi\ticket::send("Demande de validation du dossier <strong>\"{$docfolder->fields['name']}\"</strong> (module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']})", "Ceci est un message automatique envoyé suite à une demande de validation du dossier \"{$docfolder->fields['name']}\" du module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']}<br /><br />Vous pouvez accéder à ce dossier pour le valider en cliquant sur le lien ci-dessous.", true, 0, _DOC_OBJECT_FILEDRAFT, $currentfolder, $docfolder->fields['name']);
+                                doc_sendvalidation('dossier', $docfolder->fields['name'], $currentfolder, $arrWorkflow['users']);
                             }
                             else
                             {
@@ -819,14 +814,15 @@ if ($_SESSION['ploopi']['connected'])
                             $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_MODIFYFOLDER));
 
                             // on envoie le ticket de notification d'action sur l'objet
-                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], _DOC_ACTION_MODIFYFOLDER, $docfolder->fields['name'], array_keys($arrSubscribers), 'Cet objet à été modifié');
+                            if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], _DOC_ACTION_MODIFYFOLDER, doc_ticketname($docfolder->fields['name']), array_keys($arrSubscribers), 'Cet objet à été modifié');
 
                             // SHARES
                             ploopi\share::add(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], -1, 'doc_share_folder');
                             doc_resetshare();
 
                             // WORKFLOW
-                            ploopi\validation::add(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], -1, 'doc_validation_folder');
+                            // Même droit que pour le formulaire : validation::add() remplace la liste
+                            if (ploopi\acl::isactionallowed(_DOC_ACTION_WORKFLOW_MANAGE)) ploopi\validation::add(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], -1, 'doc_validation_folder');
                             doc_resetvalidation();
 
                             // LOG
@@ -839,8 +835,7 @@ if ($_SESSION['ploopi']['connected'])
                     // L'utilisateur peut-il écrire dans ce dossier ? (si changement de dossier)
                     if (!doc_folder_contentisreadonly($parentfolder->fields, _DOC_ACTION_ADDFOLDER))
                     {
-                        $docfolder->setvalues($_POST,'docfolder_');
-                        if (empty($_POST['docfolder_readonly'])) $docfolder->fields['readonly'] = 0;
+                        foreach ($arrDocFolderValues as $strChamp => $mixValeur) $docfolder->fields[$strChamp] = $mixValeur;
 
                         $docfolder->fields['id_folder'] = $currentfolder;
                         $docfolder->setuwm();
@@ -849,8 +844,7 @@ if ($_SESSION['ploopi']['connected'])
                         {
                             $docfolder->fields['published'] = 0;
 
-                            $_SESSION['ploopi']['tickets']['users_selected'] = $arrWfUsersOnly;
-                            ploopi\ticket::send("Demande de validation du dossier <strong>\"{$docfolder->fields['name']}\"</strong> (module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']})", "Ceci est un message automatique envoyé suite à une demande de validation du dossier \"{$docfolder->fields['name']}\" du module {$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label']}<br /><br />Vous pouvez accéder à ce dossier pour le valider en cliquant sur le lien ci-dessous.", true, 0, _DOC_OBJECT_FILEDRAFT, $currentfolder, $docfolder->fields['name']);
+                            doc_sendvalidation('dossier', $docfolder->fields['name'], $currentfolder, $arrWorkflow['users']);
                         }
                         else
                         {
@@ -868,14 +862,15 @@ if ($_SESSION['ploopi']['connected'])
                         $arrSubscribers = $docfolder->getSubscribers(array(_DOC_ACTION_ADDFOLDER, _DOC_ACTION_MODIFYFOLDER));
 
                         // on envoie le ticket de notification d'action sur l'objet
-                        if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], _DOC_ACTION_ADDFOLDER, $docfolder->fields['name'], array_keys($arrSubscribers), 'Cet objet à été créé');
+                        if (!empty($arrSubscribers)) ploopi\subscription::notify(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], _DOC_ACTION_ADDFOLDER, doc_ticketname($docfolder->fields['name']), array_keys($arrSubscribers), 'Cet objet à été créé');
 
                         // SHARES
                         ploopi\share::add(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], -1, 'doc_share_folder');
                         doc_resetshare();
 
                         // WORKFLOW
-                        ploopi\validation::add(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], -1, 'doc_validation_folder');
+                        // Même droit que pour le formulaire : validation::add() remplace la liste
+                        if (ploopi\acl::isactionallowed(_DOC_ACTION_WORKFLOW_MANAGE)) ploopi\validation::add(_DOC_OBJECT_FOLDER, $docfolder->fields['id'], -1, 'doc_validation_folder');
                         doc_resetvalidation();
 
                         // LOG
@@ -894,7 +889,7 @@ if ($_SESSION['ploopi']['connected'])
                 $arrExcludes = array();
                 if (!empty($_GET['doc_excludes']) && is_numeric($_GET['doc_excludes'])) $arrExcludes = explode(',', $_GET['doc_excludes']);
 
-                $currentfolder = isset($_GET['doc_id_folder']) && is_numeric($_GET['doc_id_folder']) ? $_GET['doc_id_folder'] : 0;
+                $currentfolder = isset($_GET['doc_id_folder']) && is_numeric($_GET['doc_id_folder']) ? (int) $_GET['doc_id_folder'] : 0;
 
                 ?>
                 <div style="padding:4px;height:350px;overflow:auto;">
@@ -946,8 +941,10 @@ if ($_SESSION['ploopi']['connected'])
 
                 $arrModules = ploopi\module::getid('doc', false);
                 $arrFiles = array();
+                $arrFolder = doc_folder_getrow($_GET['idfolder']);
 
-                if (!empty($arrModules))
+                // Dossier publié d'un espace visible, comme le lien public de ses documents
+                if (!empty($arrModules) && !empty($arrFolder) && in_array($arrFolder['id_module'], $arrModules) && doc_ispublicfolder($arrFolder))
                 {
                     // exec requete + encodage JSON
                     ploopi\db::get()->query("
@@ -957,12 +954,7 @@ if ($_SESSION['ploopi']['connected'])
 
                         FROM        ploopi_mod_doc_file doc
 
-                        INNER JOIN  ploopi_mod_doc_folder folder
-                        ON          folder.id = doc.id_folder
-
-                        WHERE       doc.id_folder = {$_GET['idfolder']}
-                        AND         folder.id_module IN (".implode(',', $arrModules).")
-                        AND         folder.foldertype = 'public'
+                        WHERE       doc.id_folder = {$arrFolder['id']}
 
                         ORDER BY    doc.name
                     ");
@@ -986,7 +978,7 @@ if ($_SESSION['ploopi']['connected'])
                     }
                 }
 
-                echo json_encode($arrFiles);
+                ploopi\str::print_json($arrFiles);
             }
 
             ploopi\system::kill();
@@ -1020,6 +1012,12 @@ if ($_SESSION['ploopi']['connected'])
         break;
 
         case 'doc_explorer':
+            /**
+             * L'explorateur lit le module courant de la session : l'opération n'a de sens
+             * que depuis une instance de la GED.
+             */
+            if (!ploopi\acl::ismoduleallowed('doc')) ploopi\system::kill();
+
             ploopi\module::init('doc');
 
             include_once './modules/doc/class_docfolder.php';
@@ -1028,8 +1026,17 @@ if ($_SESSION['ploopi']['connected'])
 
             if (!empty($currentfolder))
             {
-                $docfolder = new docfolder();
-                if ($docfolder->open($currentfolder)) $docfolder_readonly_content = doc_folder_contentisreadonly($docfolder->fields);
+                /**
+                 * Même garde que public.php : un dossier inexistant, d'une autre instance
+                 * ou invisible de l'utilisateur ramène à la racine.
+                 *
+                 * $objFolder est le nom qu'attendent public_explorer.php et
+                 * public_folder_actions.php (abonnements, annotations) : l'opération ne
+                 * le définissait pas, et le bloc d'actions lisait un objet absent.
+                 */
+                $objFolder = new docfolder();
+                if ($objFolder->open($currentfolder) && $objFolder->isEnabled()) $docfolder_readonly_content = doc_folder_contentisreadonly($objFolder->fields);
+                else $currentfolder = 0;
             }
 
             include_once './modules/doc/public_explorer.php';
@@ -1047,40 +1054,44 @@ switch($ploopi_op)
     case 'doc_getthumbnail':
     case 'doc_image_get':
 
-        if (isset($_GET['docfile_md5id']))
+        if (isset($_GET['docfile_md5id']) && is_string($_GET['docfile_md5id']))
         {
             $intTimeCache = 2592000; // 30 jours
 
-            $width = (!empty($_GET['width']) && is_numeric($_GET['width'])) ? $_GET['width'] : 111;
-            $height = (!empty($_GET['height']) && is_numeric($_GET['height'])) ? $_GET['height'] : 90;
+            $width = (!empty($_GET['width']) && is_numeric($_GET['width'])) ? (int) $_GET['width'] : 111;
+            $height = (!empty($_GET['height']) && is_numeric($_GET['height'])) ? (int) $_GET['height'] : 90;
 
             ploopi\buffer::clean();
 
-            $objCache = new ploopi\cache(md5('doc_thumb_'.$_GET['docfile_md5id'].'_'.$_GET['version']), $intTimeCache); // Attribution d'un groupe spécifique pour le cache pour permettre un clean précis
+            ploopi\module::init('doc', false, false, false);
+
+            // Dimensions bornées
+            $width = min(max($width, 1), _DOC_THUMBNAIL_MAXSIZE);
+            $height = min(max($height, 1), _DOC_THUMBNAIL_MAXSIZE);
+
+            include_once './modules/doc/class_docfile.php';
+            include_once './modules/doc/class_docfolder.php';
+
+            /**
+             * La vignette révèle le contenu du document : elle est soumise au même
+             * contrôle de visibilité que son téléchargement (doc_file_isreadable), avant
+             * la lecture du cache.
+             */
+            $objDoc = new docfile();
+            if (!$objDoc->openmd5($_GET['docfile_md5id']) || !doc_file_isreadable($objDoc->fields)) ploopi\system::kill();
+
+            // Une page de l'explorateur demande ses vignettes en parallèle : la session est
+            // refermée dès le contrôle d'accès, pour qu'elles ne se suivent pas une à une
+            ploopi\session::release();
+
+            $objCache = new ploopi\cache(md5('doc_thumb_'.$objDoc->fields['md5id'].'_'.$objDoc->fields['version'].'_'.$width.'_'.$height), $intTimeCache); // Attribution d'un groupe spécifique pour le cache pour permettre un clean précis
             $objCache->set_groupe('module_doc_'.$_SESSION['ploopi']['workspaceid'].'_'.$_SESSION['ploopi']['moduleid']);
 
             if(!$objCache->start()) // si pas de cache on le crée
             {
-                ploopi\module::init('doc', false, false, false);
-
-                include_once './modules/doc/class_docfile.php';
-
-                include_once './modules/doc/class_docfolder.php';
-
-                $objDoc = new docfile();
-                $objFolder = new docfolder();
                 $objThumb = new ploopi\mimethumb($width, $height, 0, 'png', 'transparent');
-
-                /**
-                 * La vignette révèle le contenu du document : elle est soumise au même
-                 * contrôle de visibilité que le dossier qui le porte. L'opération n'en
-                 * appliquait aucun — ni dossier, ni espace.
-                 */
-                if($objDoc->openmd5($_GET['docfile_md5id'])
-                   && $objFolder->open($objDoc->fields['id_folder'])
-                   && doc_isfolderallowed($objFolder->fields))
-                    $objThumb->getThumbnail($objDoc->getfilepath(),$objDoc->fields['extension']);
-                if(isset($objCache)) $objCache->end();
+                $objThumb->getThumbnail($objDoc->getfilepath(),$objDoc->fields['extension']);
+                $objCache->end();
             }
             else
             {

@@ -65,20 +65,24 @@ if ($webedit_idm)
     include_once './modules/webedit/class_heading.php';
 
     /**
-     * Chargement des rubriques et articles
+     * Chargement des rubriques et articles. L'éditeur des autres modules ouvre cette fenêtre
+     * à des utilisateurs sans aucun rôle ici : ils ne voient que ce que le site leur montre.
      */
+    $arrHeadings = webedit_getheadings($webedit_idm);
+    $arrArticles = webedit_getarticles($webedit_idm);
+    if (!ploopi\acl::isactionallowed(-1, -1, $webedit_idm)) list($arrHeadings, $arrArticles) = webedit_publictree($arrHeadings, $arrArticles, $webedit_idm);
 
     switch($ploopi_op)
     {
         case 'webedit_detail_heading':
             $option = (empty($_GET['option'])) ? '' : $_GET['option'];
-            $treeview = webedit_gettreeview(webedit_getheadings($webedit_idm), webedit_getarticles($webedit_idm), $option);
+            $treeview = webedit_gettreeview($arrHeadings, $arrArticles, $option);
             echo ploopi\skin::get()->display_treeview($treeview['list'], $treeview['tree'], null, $_GET['hid']);
             ploopi\system::kill();
         break;
 
         case 'webedit_selectlink':
-            $treeview = webedit_gettreeview(webedit_getheadings($webedit_idm), webedit_getarticles($webedit_idm), 'selectlink');
+            $treeview = webedit_gettreeview($arrHeadings, $arrArticles, 'selectlink');
             echo ploopi\skin::get()->display_treeview($treeview['list'], $treeview['tree']);
         break;
     }

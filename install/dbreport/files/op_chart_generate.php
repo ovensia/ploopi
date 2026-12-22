@@ -4,8 +4,9 @@ ploopi\module::init('dbreport',false, false, false);
 
 include_once './modules/dbreport/classes/class_dbreport_query.php';
 
-$objDbrQuery = new dbreport_query();
-if (!isset($_GET['dbreport_query_id']) || !is_numeric($_GET['dbreport_query_id']) || !$objDbrQuery->open($_GET['dbreport_query_id'])) ploopi\system::kill();
+// Requête ouverte et contrôlée par op.php : l'identifiant n'est pas relu ici
+if (!isset($objDbreportQuery) || is_null($objDbreportQuery)) ploopi\system::kill();
+$objDbrQuery = $objDbreportQuery;
 
 header('Content-type: text/html; charset=utf-8');
 ploopi\buffer::clean();

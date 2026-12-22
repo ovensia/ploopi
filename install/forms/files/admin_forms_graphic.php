@@ -46,6 +46,8 @@ $objGraphic = new formsGraphic();
 
 if (!empty($_GET['forms_graphic_id']) && is_numeric($_GET['forms_graphic_id']) && $objGraphic->open($_GET['forms_graphic_id']))
 {
+    // Le graphique doit appartenir au formulaire ouvert par admin_forms_modify.php
+    if ($objGraphic->fields['id_form'] != $objForm->fields['id']) ploopi\output::redirect('admin.php');
     $strTitle = _FORMS_GRAPHICMODIFICATION;
 }
 else

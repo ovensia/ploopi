@@ -92,8 +92,7 @@ echo ploopi\skin::get()->close_simplebloc();
 /**
  * Modification d'une catégorie
  */
-$newscat = new news2\news2cat();
-if (!empty($_GET['id']) && is_numeric($_GET['id']) && $newscat->open($_GET['id'])) {
+if (!is_null(tools::openCategory($_GET['id'] ?? null, $this->getModuleId()))) {
     include_once 'catwrite.php';
 }
 

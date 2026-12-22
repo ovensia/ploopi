@@ -71,6 +71,10 @@ class group extends data_object
             $delete = "DELETE FROM ploopi_group_user WHERE id_group = {$this->fields['id']}";
             $db->query($delete);
 
+            // et ses rattachements aux espaces, rôles compris
+            $db->query("DELETE FROM ploopi_workspace_group WHERE id_group = {$this->fields['id']}");
+            $db->query("DELETE FROM ploopi_workspace_group_role WHERE id_group = {$this->fields['id']}");
+
             parent::delete();
         }
     }
@@ -85,7 +89,9 @@ class group extends data_object
     {
         $db = db::get();
 
-        $rs = $db->query("SELECT id FROM ploopi_group WHERE system = 0 AND parents = '{$this->fields['parents']};{$this->fields['id']}' OR parents LIKE '{$this->fields['parents']};{$this->fields['id']};%'");
+        $strParents = implode(';', system::parentids($this->fields['parents']));
+        $intId = (int) $this->fields['id'];
+        $rs = $db->query("SELECT id FROM ploopi_group WHERE system = 0 AND parents = '{$strParents};{$intId}' OR parents LIKE '{$strParents};{$intId};%'");
 
         return $db->getarray($rs, true);
     }
@@ -103,8 +109,8 @@ class group extends data_object
         $rs = $db->query("
             SELECT  id
             FROM    ploopi_group
-            WHERE   id_group = {$this->fields['id_group']}
-            AND     id <> {$this->fields['id']}
+            WHERE   id_group = ".(int) $this->fields['id_group']."
+            AND     id <> ".(int) $this->fields['id']."
         ");
 
         return $db->getarray($rs, true);
@@ -239,6 +245,12 @@ class group extends data_object
                     WHERE       ploopi_workspace_group_role.id_role = ploopi_role.id
                     AND         ploopi_role.id = ploopi_role_action.id_role
                     AND         ploopi_workspace_group_role.id_group = {$this->fields['id']}
+                    AND         EXISTS (
+                                    SELECT  1
+                                    FROM    ploopi_workspace_group
+                                    WHERE   ploopi_workspace_group.id_group = ploopi_workspace_group_role.id_group
+                                    AND     ploopi_workspace_group.id_workspace = ploopi_workspace_group_role.id_workspace
+                                )
                     ";
 
         $result = $db->query($select);

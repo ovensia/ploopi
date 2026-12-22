@@ -366,6 +366,14 @@ $arrRep = H::req('/admin.php?directoryTabItem=tabMycontacts&ploopi_env='.urlenco
 T::contient('témoin : formulaire de nouveau contact présent', 'Ajouter un nouveau contact', $arrRep['body']);
 T::contientpas('pas de documents pour un contact non enregistré', 'Documents liés au contact', $arrRep['body']);
 T::eq('aucun dossier créé pour un contact sans identifiant', 0, (int)db()->query("SELECT COUNT(*) FROM ploopi_documents_folder WHERE id_module = ".(int)$intModule." AND id_record = ''")->fetch_row()[0]);
+/**
+ * Module prêt (_DIRECTORY_SESSION) : l'écran s'exécute session refermée. L'onglet et les
+ * critères de recherche, écrits par ploopi\session::set(), sont retrouvés à la page suivante.
+ */
+H::req('/admin.php?directoryTabItem=tabSearch&op=search&ploopi_env='.urlencode($strEnv), 'lastname=CRITERE23');
+$arrRep = H::req('/admin.php?ploopi_env='.urlencode($strEnv));
+T::contient('module prêt : onglet et critère de recherche retrouvés à la page suivante', 'value="CRITERE23"', $arrRep['body']);
+H::req('/admin.php?directoryTabItem=tabMycontacts&ploopi_env='.urlencode($strEnv));
 // Fenêtre de modification, appelée comme par le navigateur (admin-light charge la langue)
 $arrRep = H::req('/admin-light.php?ploopi_op=directory_modify&directory_id_contact='.DIR_PERSO.'&ploopi_env='.urlencode($strEnv));
 T::contient('témoin : documents d\'un contact existant toujours proposés', 'Documents liés au contact', $arrRep['body']);

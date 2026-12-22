@@ -34,8 +34,9 @@ switch($ploopi_op) {
             $objQuery->add_from('ploopi_mod_planning_event_detail detail');
             $objQuery->add_from('ploopi_mod_planning_event_detail_resource resource');
 
-            // Les événements de l'instance courante seulement, comme l'affichage du planning
+            // Les événements de l'instance courante et des espaces affichés, comme le planning
             $objQuery->add_where('event.id_module = %d', $_SESSION['ploopi']['moduleid']);
+            $objQuery->add_where('event.id_workspace IN ('.ploopi\system::viewworkspaces().')');
             $objQuery->add_where('event.id = detail.id_event');
             $objQuery->add_where('detail.id = resource.id_event_detail');
 
@@ -106,7 +107,7 @@ switch($ploopi_op) {
                         $objUser = new ploopi\user();
                         if($objUser->open($intIdUser))
                         {
-                            $strColor = !empty($objUser->fields['color']) ? "background:{$objUser->fields['color']}" : '';
+                            $strColor = !empty($objUser->fields['color']) ? 'background:'.ploopi\str::htmlentities($objUser->fields['color']) : '';
                             $arrWho[] = '<img src="./modules/planning/img/ico_user.png" style="'.$strColor.';">';
                             $arrWho[] = ploopi\str::htmlentities(sprintf("%s %s",$objUser->fields['firstname'],$objUser->fields['lastname']));
                         }

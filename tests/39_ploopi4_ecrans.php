@@ -378,7 +378,7 @@ H::reset();
 H::req('/admin.php', 'ploopi_login='.E4_PREFIXE.'incomplet&ploopi_password='.urlencode(E4_MDP));
 $arrRep = H::req('/admin.php');
 T::contientpas('profil incomplet : pas de fenêtre historique', 'system_popup_update_profile', $arrRep['body']);
-T::vrai('profil incomplet : première page servie, environnement compris', $arrRep['code'] === 200 && (bool)preg_match("/_PLOOPI_ENV *= *'[^']+'/", $arrRep['body']), "HTTP {$arrRep['code']}");
+T::vrai('profil incomplet : première page servie, environnement compris', $arrRep['code'] === 200 && (bool)preg_match('/_PLOOPI_ENV *= *"[^"]+"/', $arrRep['body']), "HTTP {$arrRep['code']}");
 T::vrai('profil incomplet : le shell est invité à ouvrir Mon profil', (bool)preg_match('/<a[^>]*id="tpl_profile"[^>]*data-p4-profile-required="1"/', $arrRep['body']));
 preg_match('/<a[^>]*id="tpl_profile"[^>]*href="([^"]+)"/', $arrRep['body'], $arrLien);
 $arrRep = H::req('/'.html_entity_decode($arrLien[1] ?? ''));
@@ -463,6 +463,23 @@ e4_page("wspToolbarItem=tabUsers&usrTabItem=tabUserList&op=save_user&user_id={$i
 T::eq('enregistrement de la fiche', 'Modifie', e4_val("SELECT lastname FROM ploopi_user WHERE id = {$intUtil}"));
 T::eq('empreinte du mot de passe : pas reprise du formulaire', $strHash, e4_val("SELECT password FROM ploopi_user WHERE id = {$intUtil}"));
 T::eq('date d\'expiration vide : 0 (mode SQL strict)', '0', e4_val("SELECT date_expire FROM ploopi_user WHERE id = {$intUtil}"));
+
+/**
+ * Adresse de courriel : une adresse mal formée est refusée aussi côté serveur et la fiche n'est pas enregistrée.
+ */
+T::section('Fiche d\'un utilisateur : adresse de courriel mal formée refusée');
+
+$strCourriel = e4_val("SELECT email FROM ploopi_user WHERE id = {$intUtil}");
+$arrRep = e4_page("wspToolbarItem=tabUsers&usrTabItem=tabUserList&op=save_user&user_id={$intUtil}", 'user_lastname=PasEnregistre&user_firstname=Test&user_email='.urlencode('pas une adresse@').'&user_date_expire=&usernewpass=&usernewpass_confirm=');
+T::eq('adresse mal formée : adresse enregistrée conservée', $strCourriel, e4_val("SELECT email FROM ploopi_user WHERE id = {$intUtil}"));
+T::eq('adresse mal formée : aucun autre champ enregistré', 'Modifie', e4_val("SELECT lastname FROM ploopi_user WHERE id = {$intUtil}"));
+// Première ligne de _SYSTEM_MSG_EMAILERROR (modules/system/lang/french.php)
+preg_match('/_SYSTEM_MSG_EMAILERROR\', "([^\\\\]+)\\\\n/', file_get_contents(PLOOPI_ROOT.'/modules/system/lang/french.php'), $arrMsgCourriel);
+T::contient('adresse mal formée : message d\'erreur sur la fiche', ploopi\str::htmlentities(isset($arrMsgCourriel[1]) ? $arrMsgCourriel[1] : '(message introuvable)'), $arrRep['body']);
+e4_page("wspToolbarItem=tabUsers&usrTabItem=tabUserList&op=save_user&user_id={$intUtil}", 'user_lastname=Modifie&user_firstname=Test&user_email=&user_date_expire=&usernewpass=&usernewpass_confirm=');
+T::eq('adresse vide : acceptée (champ facultatif)', '', e4_val("SELECT email FROM ploopi_user WHERE id = {$intUtil}"));
+e4_page("wspToolbarItem=tabUsers&usrTabItem=tabUserList&op=save_user&user_id={$intUtil}", 'user_lastname=Modifie&user_firstname=Test&user_email='.urlencode('  '.$strCourriel.' ').'&user_date_expire=&usernewpass=&usernewpass_confirm=');
+T::eq('adresse bien formée : enregistrée, espaces autour retirés', $strCourriel, e4_val("SELECT email FROM ploopi_user WHERE id = {$intUtil}"));
 
 /**
  * Création d'un utilisateur (op=save_user, admin_index_users.php) : le compte n'était créé

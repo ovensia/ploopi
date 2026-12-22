@@ -87,6 +87,11 @@ function field_control($field, $value) {
         break;
 
         case 'ADMIN_PASSWORD':
+            // En mode SSO, le compte n'a pas de mot de passe local
+            if (!empty($_REQUEST['AUTH_MODE']) && $_REQUEST['AUTH_MODE'] != 'local') return 'ok';
+            if (trim($value) != '') return 'ok';
+        break;
+
         case 'ADMIN_LOGIN':
         case 'SECRETKEY':
             if (trim($value) != '') return 'ok';
@@ -250,7 +255,19 @@ if (!empty($_POST)) {
         $mysqli->multi_query(file_get_contents($sql));
         while ($mysqli->more_results()) $mysqli->next_result();
 
-        switch($S['saved']['HASH_ALGO']) {
+        /**
+         * Site raccordé à un SSO : aucun mot de passe local n'est enregistré, mais une valeur
+         * qu'aucune vérification n'accepte. Un retour ultérieur au mode
+         * local, volontaire ou par erreur de configuration, ne rouvre donc pas l'accès par un
+         * mot de passe choisi à l'installation : il exigera de définir un mot de passe.
+         */
+        $strAlgoAdmin = ($S['saved']['AUTH_MODE'] != 'local') ? 'sso' : $S['saved']['HASH_ALGO'];
+
+        switch($strAlgoAdmin) {
+            case 'sso':
+                $hash = '!sso';
+            break;
+
             case 'bcrypt':
                 // Même entrée que user::generate_hash() : bcrypt ne lit que 72 octets
                 $hash = password_hash(ploopi\user::bcrypt_input($S['saved']['ADMIN_PASSWORD'], $S['saved']['ADMIN_LOGIN'], $S['saved']['SECRETKEY']), PASSWORD_BCRYPT, array('cost' => ploopi\user::BCRYPT_COST));
@@ -298,7 +315,7 @@ $arrVariables = [
         ],
         'ADMIN_PASSWORD' => [
             'Mot de passe',
-            'Proposé au hasard : notez-le, il ne sera plus affiché',
+            "Proposé au hasard : notez-le, il ne sera plus affiché.\nIgnoré en mode SSO : le compte administrateur n'a alors pas de mot de passe local (un retour au mode classique exigera d'en définir un).",
             $S['password']
         ],
         'ADMIN_SSO_UID' => [

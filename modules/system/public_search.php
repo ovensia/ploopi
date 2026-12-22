@@ -34,22 +34,22 @@
  * Récupération des paramètres de recherche
  */
 
-if (isset($_REQUEST['system_search_keywords']))     $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_keywords'] = $_REQUEST['system_search_keywords'];
-if (isset($_REQUEST['system_search_workspace']))    $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_workspace'] = $_REQUEST['system_search_workspace'];
+if (isset($_REQUEST['system_search_keywords']))     ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_keywords'), $_REQUEST['system_search_keywords']);
+if (isset($_REQUEST['system_search_workspace']))    ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_workspace'), $_REQUEST['system_search_workspace']);
 // Identifiant d'instance (entier) ou vide : il entre dans la requête de recherche
-if (isset($_REQUEST['system_search_module']))       $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_module'] = is_numeric($_REQUEST['system_search_module']) ? (int) $_REQUEST['system_search_module'] : '';
-if (isset($_REQUEST['system_search_date1']))    $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_date1'] = $_REQUEST['system_search_date1'];
-if (isset($_REQUEST['system_search_date2']))    $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_date2'] = $_REQUEST['system_search_date2'];
+if (isset($_REQUEST['system_search_module']))       ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_module'), is_numeric($_REQUEST['system_search_module']) ? (int) $_REQUEST['system_search_module'] : '');
+if (isset($_REQUEST['system_search_date1']))    ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_date1'), $_REQUEST['system_search_date1']);
+if (isset($_REQUEST['system_search_date2']))    ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_date2'), $_REQUEST['system_search_date2']);
 
 /**
  * Initialisation de la session
  */
 
-if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_keywords'])) $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_keywords'] = '';
-if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_workspace'])) $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_workspace'] = '';
-if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_module'])) $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_module'] = '';
-if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_date1'])) $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_date1'] = '';
-if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_date2'])) $_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_date2'] = '';
+if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_keywords'])) ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_keywords'), '');
+if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_workspace'])) ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_workspace'), '');
+if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_module'])) ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_module'), '');
+if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_date1'])) ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_date1'), '');
+if (!isset($_SESSION['ploopi'][_PLOOPI_MODULE_SYSTEM]['search_date2'])) ploopi\session::set(array('ploopi', _PLOOPI_MODULE_SYSTEM, 'search_date2'), '');
 
 // Gabarits de génération 4 : formulaire et résultats refondus (envoi classique, sans rechargement partiel)
 if (ploopi\skin::get()->version() >= 4)
@@ -92,7 +92,7 @@ echo ploopi\skin::get()->open_simplebloc('Formulaire de recherche');
     $arrAvailableModules = array();
     foreach ($_SESSION['ploopi']['workspaces'][$_SESSION['ploopi']['workspaceid']]['modules'] as $modid)
     {
-        $arrMod = &$_SESSION['ploopi']['modules'][$modid];
+        $arrMod = $_SESSION['ploopi']['modules'][$modid];
         if ($arrMod['active'])
         {
             $arrAvailableModules[] = $modid;

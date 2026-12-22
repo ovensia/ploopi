@@ -58,7 +58,7 @@ if (!isset($arrFilter['ploopi_email'])) $arrFilter['ploopi_email'] = '';
 if (!isset($arrFilter['ploopi_last_connection_1'])) $arrFilter['ploopi_last_connection_1'] = '';
 if (!isset($arrFilter['ploopi_last_connection_2'])) $arrFilter['ploopi_last_connection_2'] = '';
 
-$_SESSION['system']['directoryform'] = $arrFilter;
+ploopi\session::set(array('system', 'directoryform'), $arrFilter);
 
 
 // construction du tableau de filtrage pour recherche les utilisateurs
@@ -139,7 +139,7 @@ else
 
                 FROM        ploopi_user u
 
-                WHERE       u.id NOT IN (SELECT distinct(id_user) FROM ploopi_group_user gu)
+                WHERE       ".system_attach_orphansql()."
             ");
 
             $fields = ploopi\db::get()->fetchrow();
@@ -260,7 +260,7 @@ if ($_SESSION['system']['level'] == _SYSTEM_GROUPS)
 
         FROM        ploopi_user u
 
-        WHERE       u.id NOT IN (SELECT distinct(id_user) FROM ploopi_group_user gu)
+        WHERE       ".system_attach_orphansql()."
 
         {$strWhereName}
 

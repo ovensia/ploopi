@@ -39,7 +39,9 @@
 ploopi\module::init('dbreport', false, false, false);
 
 $strDbreportWsId = empty($_REQUEST['dbreport_ws_id']) ? '' : $_REQUEST['dbreport_ws_id'];
-$strDbreportFormat = empty($_REQUEST['format']) ? 'xml' : strtolower($_REQUEST['format']);
+// Formats admis
+$strDbreportFormat = empty($_REQUEST['format']) ? 'xml' : (is_string($_REQUEST['format']) ? strtolower($_REQUEST['format']) : '');
+if (!in_array($strDbreportFormat, array('sql', 'html', 'xls', 'xlsx', 'sxc', 'ods', 'pdf', 'csv', 'json', 'json_opt', 'xml', 'ser', 'raw', 'txt'), true)) ploopi\system::kill('Format inconnu');
 $strDbreportCode = empty($_REQUEST['code']) ? '' : $_REQUEST['code'];
 $strError = '';
 
@@ -50,7 +52,8 @@ ploopi\buffer::clean();
 echo dbreport::getData($strDbreportWsId, $_REQUEST, $strDbreportFormat, $strDbreportCode);
 
 
-header('Content-Type: ' . ploopi\fs::getmimetype($strFileName).'; charset=iso-8859-1');
+header('Content-Type: ' . dbreport_query::getmimetype($strDbreportFormat).'; charset=iso-8859-1');
+header('X-Content-Type-Options: nosniff');
 header('Content-Disposition: inline; Filename="'.$strFileName.'"');
 header('Cache-Control: private');
 header('Pragma: private');

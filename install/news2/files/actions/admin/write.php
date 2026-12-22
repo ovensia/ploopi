@@ -4,20 +4,23 @@ use ploopi\form_button;
 use ploopi\str;
 use ploopi\news2;
 
-// Autorisation
-if (!ploopi\acl::isactionallowed(news2\tools::ACTION_WRITE)) {
+// News visée : de l'instance courante et dans un espace visible, sinon saisie d'une nouvelle
+$news = news2\tools::openNews($_GET['id'] ?? null, $this->getModuleId());
+
+// Autorisation : « Rédiger » crée une news, « Modifier » est exigé pour une news existante
+if (!ploopi\acl::isactionallowed(is_null($news) ? news2\tools::ACTION_WRITE : news2\tools::ACTION_MODIFY)) {
     ploopi\output::redirect(ploopi\crypt::urlencode('admin.php?entity=forbidden'));
 }
 
 $arrCateg = news2\tools::getCategoriesArray($this->getModuleid());
 $arrHot = [ 0 => _PLOOPI_NO, 1 => _PLOOPI_YES];
-$news = new news2\news2();
 
 // Affichage du titre en fonction du type d'opération (ajout/modif)
-if (!empty($_GET['id']) && is_numeric($_GET['id']) && $news->open($_GET['id'])) {
+if (!is_null($news)) {
     echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities(str_replace("LABEL",$news->fields['title'],'Modifier la news \'LABEL\'')));
 } else {
     echo ploopi\skin::get()->open_simplebloc('Rédiger une News');
+    $news = new news2\news2();
     $news->init_description();
 }
 $localdate = (!empty($news->fields['date_publish']))

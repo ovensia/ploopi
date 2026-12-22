@@ -78,7 +78,7 @@ foreach($arrFichiers as $strFichier)
 {
     $strSortie = array();
     $intCode = 0;
-    exec('php -d short_open_tag=On -l '.escapeshellarg($strFichier).' 2>&1', $strSortie, $intCode);
+    exec('php -d short_open_tag=Off -l '.escapeshellarg($strFichier).' 2>&1', $strSortie, $intCode);
     if ($intCode !== 0) $arrErreurs[$strFichier] = implode(' ', $strSortie);
 }
 

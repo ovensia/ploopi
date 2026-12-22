@@ -207,19 +207,7 @@ switch($op)
                 $annotation = current($arrAnnotations);
                 for  ($i=0; $i<$nb_anno_page && !empty($annotation); $i++)
                 {
-                    $object_script = str_replace(
-                                                    array(
-                                                        '<IDRECORD>',
-                                                        '<IDMODULE>',
-                                                        '<IDWORKSPACE>'
-                                                    ),
-                                                    array(
-                                                        $annotation['id_record'],
-                                                        $annotation['id_module'],
-                                                        $annotation['id_workspace']
-                                                    ),
-                                                    $annotation['script']
-                                        );
+                    $object_script = ploopi\mb_object::getscript($annotation['script'], $annotation['id_record'], $annotation['id_module'], $annotation['id_workspace']);
                     $ldate = ploopi\date::timestamp2local($annotation['date_annotation']);
                     $color = (!isset($color) || $color == ploopi\skin::get()->values['bgline2']) ? ploopi\skin::get()->values['bgline1'] : ploopi\skin::get()->values['bgline2'];
                     ?>

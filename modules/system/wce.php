@@ -72,12 +72,10 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
     if (isset($_POST['system_phone']) && !preg_match($pattern, $_POST['system_phone'])) $arrFilter['system_phone'] = $_POST['system_phone'];
     if (isset($_POST['system_fax']) && !preg_match($pattern, $_POST['system_fax'])) $arrFilter['system_fax'] = $_POST['system_fax'];
     if (isset($_POST['system_mobile']) && !preg_match($pattern, $_POST['system_mobile'])) $arrFilter['system_mobile'] = $_POST['system_mobile'];
-    if (isset($_POST['system_login']) && !preg_match($pattern, $_POST['system_login'])) $arrFilter['system_login'] = $_POST['system_login'];
     if (isset($_POST['system_email']) && !preg_match($pattern, $_POST['system_email'])) $arrFilter['system_email'] = $_POST['system_email'];
     if (isset($_POST['system_workspace']) && !preg_match($pattern, $_POST['system_workspace'])) $arrFilter['system_workspace'] = $_POST['system_workspace'];
     if (isset($_POST['system_user']) && !preg_match($pattern, $_POST['system_user'])) $arrFilter['system_user'] = $_POST['system_user'];
     if (isset($_POST['system_office']) && !preg_match($pattern, $_POST['system_office'])) $arrFilter['system_office'] = $_POST['system_office'];
-    if (isset($_POST['system_comments']) && !preg_match($pattern, $_POST['system_comments'])) $arrFilter['system_comments'] = $_POST['system_comments'];
     if (isset($_POST['system_function']) && !preg_match($pattern, $_POST['system_function'])) $arrFilter['system_function'] = $_POST['system_function'];
     if (isset($_POST['system_number']) && !preg_match($pattern, $_POST['system_number'])) $arrFilter['system_number'] = $_POST['system_number'];
     if (isset($_POST['system_rank']) && !preg_match($pattern, $_POST['system_rank'])) $arrFilter['system_rank'] = $_POST['system_rank'];
@@ -96,12 +94,12 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
     if (!isset($arrFilter['system_phone'])) $arrFilter['system_phone'] = '';
     if (!isset($arrFilter['system_fax'])) $arrFilter['system_fax'] = '';
     if (!isset($arrFilter['system_mobile'])) $arrFilter['system_mobile'] = '';
-    if (!isset($arrFilter['system_login'])) $arrFilter['system_login'] = '';
+    $arrFilter['system_login'] = '';
     if (!isset($arrFilter['system_email'])) $arrFilter['system_email'] = '';
     if (!isset($arrFilter['system_workspace'])) $arrFilter['system_workspace'] = '';
     if (!isset($arrFilter['system_user'])) $arrFilter['system_user'] = '';
     if (!isset($arrFilter['system_office'])) $arrFilter['system_office'] = '';
-    if (!isset($arrFilter['system_comments'])) $arrFilter['system_comments'] = '';
+    $arrFilter['system_comments'] = '';
     if (!isset($arrFilter['system_function'])) $arrFilter['system_function'] = '';
     if (!isset($arrFilter['system_number'])) $arrFilter['system_number'] = '';
     if (!isset($arrFilter['system_rank'])) $arrFilter['system_rank'] = '';
@@ -112,7 +110,7 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
     if (!isset($arrFilter['system_postalcode'])) $arrFilter['system_postalcode'] = '';
 
     // Enregistrement SESSION
-    $_SESSION['system']['wce_search'] = $arrFilter;
+    ploopi\session::set(array('system', 'wce_search'), $arrFilter);
 
     /**
      * Construction de l'url de validation du formulaire de recherche
@@ -121,16 +119,16 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
     $arrFormActionParams = array();
 
     $arrFormActionParams[] = "op=search";
-    if (!empty($_REQUEST['headingid'])) $arrFormActionParams[] = "headingid={$_REQUEST['headingid']}";
-    if (!empty($_REQUEST['articleid'])) $arrFormActionParams[] = "articleid={$_REQUEST['articleid']}";
-    if (!empty($_REQUEST['webedit_mode'])) $arrFormActionParams[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+    if (!empty($_REQUEST['headingid']) && is_numeric($_REQUEST['headingid'])) $arrFormActionParams[] = 'headingid='.((int) $_REQUEST['headingid']);
+    if (!empty($_REQUEST['articleid']) && is_numeric($_REQUEST['articleid'])) $arrFormActionParams[] = 'articleid='.((int) $_REQUEST['articleid']);
+    if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrFormActionParams[] = "webedit_mode={$_REQUEST['webedit_mode']}";
 
     $strFormActionParams = (!empty($arrFormActionParams)) ? 'index.php?'.implode('&',$arrFormActionParams) : 'index.php';
 
     $objTplDirectory->assign_vars(
         array(
-            'SYSTEM_TROMBI_HEADINGID' => (empty($_REQUEST['headingid'])) ? '' : $_REQUEST['headingid'],
-            'SYSTEM_TROMBI_ARTICLEID' => (empty($_REQUEST['articleid'])) ? '' : $_REQUEST['articleid'],
+            'SYSTEM_TROMBI_HEADINGID' => (empty($_REQUEST['headingid']) || !is_numeric($_REQUEST['headingid'])) ? '' : (int) $_REQUEST['headingid'],
+            'SYSTEM_TROMBI_ARTICLEID' => (empty($_REQUEST['articleid']) || !is_numeric($_REQUEST['articleid'])) ? '' : (int) $_REQUEST['articleid'],
             'SYSTEM_TROMBI_FORMACTION' => ploopi\crypt::urlencode($strFormActionParams)
         )
     );
@@ -163,7 +161,7 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
                 $objTplDirectory->assign_block_vars('system_trombi_workspace',
                     array(
                         'ID' => $id,
-                        'LABEL' => $arrWorkspace['list'][$id]['label'],
+                        'LABEL' => ploopi\str::htmlentities((string) $arrWorkspace['list'][$id]['label']),
                         'DEPTH' => $depth,
                         'GAP' => $depth > 1 ? str_repeat('&nbsp;|&nbsp;', $depth-1).'&nbsp;' : '',
                         'SELECTED' => $id == $arrFilter['system_workspace'] ? 'selected="selected"' : ''
@@ -177,15 +175,18 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
 
     $funcWorkspaces($arrWorkspace, $objTplDirectory);
 
+    // Comptes actifs : ni désactivés, ni expirés
+    $strActive = "u.disabled = 0 AND (u.date_expire = 0 OR u.date_expire > '".date('YmdHis')."')";
+
     // Construction de la liste des noms
-    ploopi\db::get()->query("SELECT lastname, firstname FROM ploopi_user GROUP BY lastname, firstname ORDER BY lastname, firstname");
+    ploopi\db::get()->query("SELECT lastname, firstname FROM ploopi_user u WHERE {$strActive} GROUP BY lastname, firstname ORDER BY lastname, firstname");
     while ($row = ploopi\db::get()->fetchrow())
     {
         $strUserName = sprintf("%s %s", $row['lastname'], $row['firstname']);
 
         $objTplDirectory->assign_block_vars('system_trombi_user',
             array(
-                'ID' => $strUserName,
+                'ID' => ploopi\str::htmlentities($strUserName),
                 'LABEL' => ploopi\str::htmlentities(ucfirst($strUserName)),
                 'SELECTED' => $strUserName == $arrFilter['system_user'] ? 'selected="selected"' : ''
             )
@@ -193,19 +194,19 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
     }
 
     // Construction de la liste des données brutes pour traitement via JS
-    $rs = ploopi\db::get()->query("SELECT service, service2, office, function, number, rank, building, floor, country, city, postalcode FROM ploopi_user");
+    $rs = ploopi\db::get()->query("SELECT service, service2, office, function, number, rank, building, floor, country, city, postalcode FROM ploopi_user u WHERE {$strActive}");
     $objTplDirectory->assign_var('SYSTEM_TROMBI_JSDATA', json_encode(ploopi\arr::map('ploopi\str::utf8encode', ploopi\arr::map('ucfirst', ploopi\db::get()->getarray()))));
 
     // Construction des autres listes génériques
-    foreach(array('service', 'service2', 'login', 'email', 'office', 'function', 'number', 'rank', 'building', 'floor', 'country', 'city', 'postalcode') as $strField)
+    foreach(array('service', 'service2', 'email', 'office', 'function', 'number', 'rank', 'building', 'floor', 'country', 'city', 'postalcode') as $strField)
     {
         // Construction de la liste des services
-        ploopi\db::get()->query("SELECT `{$strField}` FROM ploopi_user WHERE `{$strField}` <> '' GROUP BY `{$strField}` ORDER BY `{$strField}`");
+        ploopi\db::get()->query("SELECT `{$strField}` FROM ploopi_user u WHERE {$strActive} AND `{$strField}` <> '' GROUP BY `{$strField}` ORDER BY `{$strField}`");
         while ($row = ploopi\db::get()->fetchrow())
         {
             $objTplDirectory->assign_block_vars("system_trombi_{$strField}",
                 array(
-                    'ID' => $row[$strField],
+                    'ID' => ploopi\str::htmlentities($row[$strField]),
                     'LABEL' => ploopi\str::htmlentities(ucfirst($row[$strField])),
                     'SELECTED' => $row[$strField] == $arrFilter["system_{$strField}"] ? 'selected="selected"' : ''
                 )
@@ -231,7 +232,7 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
                     'SYSTEM_TROMBI_MOBILE' => ploopi\str::htmlentities($arrFilter['system_mobile']),
                     'SYSTEM_TROMBI_LOGIN' => ploopi\str::htmlentities($arrFilter['system_login']),
                     'SYSTEM_TROMBI_EMAIL' => ploopi\str::htmlentities($arrFilter['system_email']),
-                    'SYSTEM_TROMBI_WORKSPACE' => $arrFilter['system_workspace'],
+                    'SYSTEM_TROMBI_WORKSPACE' => ploopi\str::htmlentities($arrFilter['system_workspace']),
                     'SYSTEM_TROMBI_OFFICE' => ploopi\str::htmlentities($arrFilter['system_office']),
                     'SYSTEM_TROMBI_COMMENTS' => ploopi\str::htmlentities($arrFilter['system_comments']),
                     'SYSTEM_TROMBI_FUNCTION' => ploopi\str::htmlentities($arrFilter['system_function']),
@@ -272,8 +273,9 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
             );
 
             // Construction de la requête de recherche
+            // Seulement les comptes actifs, sur les seuls champs affichés
             $arrWhere = array();
-            $arrWhere[] = '1';
+            $arrWhere[] = $strActive;
 
             if (!empty($arrFilter['system_lastname'])) $arrWhere[] = "u.lastname LIKE '".ploopi\db::get()->addslashes($arrFilter['system_lastname'])."%'";
             if (!empty($arrFilter['system_firstname'])) $arrWhere[] = "u.firstname LIKE '".ploopi\db::get()->addslashes($arrFilter['system_firstname'])."%'";
@@ -283,10 +285,8 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
             if (!empty($arrFilter['system_phone'])) $arrWhere[] = "u.phone LIKE '".ploopi\db::get()->addslashes($arrFilter['system_phone'])."%'";
             if (!empty($arrFilter['system_fax'])) $arrWhere[] = "u.fax LIKE '".ploopi\db::get()->addslashes($arrFilter['system_fax'])."%'";
             if (!empty($arrFilter['system_mobile'])) $arrWhere[] = "u.mobile LIKE '".ploopi\db::get()->addslashes($arrFilter['system_mobile'])."%'";
-            if (!empty($arrFilter['system_login'])) $arrWhere[] = "u.login LIKE '".ploopi\db::get()->addslashes($arrFilter['system_login'])."%'";
             if (!empty($arrFilter['system_email'])) $arrWhere[] = "u.email LIKE '%".ploopi\db::get()->addslashes($arrFilter['system_email'])."%'";
             if (!empty($arrFilter['system_office'])) $arrWhere[] = "u.office LIKE '".ploopi\db::get()->addslashes($arrFilter['system_office'])."%'";
-            if (!empty($arrFilter['system_comments'])) $arrWhere[] = "u.comments LIKE '%".ploopi\db::get()->addslashes($arrFilter['system_comments'])."%'";
             if (!empty($arrFilter['system_function'])) $arrWhere[] = "u.function LIKE '".ploopi\db::get()->addslashes($arrFilter['system_function'])."%'";
             if (!empty($arrFilter['system_number'])) $arrWhere[] = "u.number LIKE '".ploopi\db::get()->addslashes($arrFilter['system_number'])."%'";
             if (!empty($arrFilter['system_rank'])) $arrWhere[] = "u.rank LIKE '".ploopi\db::get()->addslashes($arrFilter['system_rank'])."%'";
@@ -506,7 +506,7 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
                     $arrUrlParams[] = "op=search";
                     if (!empty($_REQUEST['headingid'])) $arrUrlParams[] = "headingid={$_REQUEST['headingid']}";
                     if (!empty($_REQUEST['articleid'])) $arrUrlParams[] = "articleid={$_REQUEST['articleid']}";
-                    if (!empty($_REQUEST['webedit_mode'])) $arrUrlParams[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+                    if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrUrlParams[] = "webedit_mode={$_REQUEST['webedit_mode']}";
 
                     $objTplDirectory->assign_block_vars('system_trombi_switch_result.switch_index', array());
 
@@ -547,8 +547,8 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
                                 'MOBILE' => ploopi\str::htmlentities($row['mobile']),
                                 'SERVICE' => ploopi\str::htmlentities($row['service']),
                                 'SERVICE2' => ploopi\str::htmlentities($row['service2']),
-                                'WORKSPACES' => implode('<br />', $row['workspaces']),
-                                'GROUPS' => implode('<br />', $row['groups']),
+                                'WORKSPACES' => implode('<br />', array_map(array('ploopi\str', 'htmlentities'), $row['workspaces'])),
+                                'GROUPS' => implode('<br />', array_map(array('ploopi\str', 'htmlentities'), $row['groups'])),
                                 'ROLES' => implode('<br />', $row['roles']),
                                 'FUNCTION' => ploopi\str::htmlentities($row['function']),
                                 'RANK' => ploopi\str::htmlentities($row['rank']),
@@ -587,8 +587,8 @@ if (file_exists("./templates/frontoffice/{$template_name}/system_trombi.tpl"))
                                 array_pop($arrPath);
 
                                 $objTplDirectory->assign_block_vars('system_trombi_switch_result.user.switch_files.file', array(
-                                    'FILENAME' => $strFileName,
-                                    'PATH' => implode(' &raquo; ', $arrPath),
+                                    'FILENAME' => ploopi\str::htmlentities($strFileName),
+                                    'PATH' => implode(' &raquo; ', array_map('ploopi\str::htmlentities', $arrPath)),
                                     'URL' => $rowFile['file']->geturl()
                                 ));
                             }

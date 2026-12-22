@@ -56,8 +56,11 @@ switch($_REQUEST['ploopi_op'])
             $element_array = preg_split('/,/', $_GET['booking_element_list']);
             foreach($element_array as $elementid)
             {
+                // Identifiant typé, et sous-ressource de l'instance courante seulement
+                if (!is_numeric($elementid)) continue;
+
                 $objSubresource = new booking_subresource();
-                if ($objSubresource->open($elementid)) $objSubresource->delete();
+                if ($objSubresource->open((int) $elementid) && booking_in_module($objSubresource)) $objSubresource->delete();
             }
         }
         ploopi\output::redirect('admin.php');
@@ -69,10 +72,31 @@ switch($_REQUEST['ploopi_op'])
 
         $objSubresource = new booking_subresource();
 
-        if (!empty($_GET['booking_subresource_id']) && is_numeric($_GET['booking_subresource_id'])) $objSubresource->open($_GET['booking_subresource_id']);
-        $objSubresource->setvalues($_POST, 'booking_subresource_');
+        /**
+         * Une sous-ressource existante doit être celle de l'instance courante : le droit de
+         * gérer les ressources d'une instance ne vaut pas pour celles d'une autre. Un
+         * identifiant inconnu n'est pas une création (le formulaire d'ajout n'en transmet pas).
+         */
+        if (!empty($_GET['booking_subresource_id']))
+        {
+            if (!is_numeric($_GET['booking_subresource_id']) || !$objSubresource->open((int) $_GET['booking_subresource_id']) || !booking_in_module($objSubresource)) ploopi\output::redirect("admin.php?booking_tab=subresource");
+        }
+
+        $mixIdResource = isset($objSubresource->fields['id_resource']) ? $objSubresource->fields['id_resource'] : null;
+
+        // Seuls les champs du formulaire sont repris : ni clé, ni contexte
+        $objSubresource->setvalues(booking_form_values($_POST, 'booking_subresource_', array('name', 'reference', 'active', 'id_resource')), 'booking_subresource_');
 
         if (!isset($_POST['booking_subresource_active'])) $objSubresource->fields['active'] = 0;
+
+        // La ressource liée choisie par le formulaire doit être une ressource de l'instance courante
+        if (!empty($objSubresource->fields['id_resource']) && (!is_scalar($objSubresource->fields['id_resource']) || (string) $objSubresource->fields['id_resource'] !== (string) $mixIdResource))
+        {
+            include_once './modules/booking/classes/class_booking_resource.php';
+
+            $objResource = new booking_resource();
+            if (!is_numeric($objSubresource->fields['id_resource']) || !$objResource->open((int) $objSubresource->fields['id_resource']) || !booking_in_module($objResource)) ploopi\output::redirect("admin.php?booking_tab=subresource");
+        }
 
         $objSubresource->save();
 
@@ -95,8 +119,12 @@ switch($_REQUEST['ploopi_op'])
             break;
 
             case 'booking_subresource_open':
-                if (!empty($_GET['booking_element_id']) && is_numeric($_GET['booking_element_id'])) $objSubresource->open($_GET['booking_element_id']);
-                else $objSubresource->init_description();
+                // Une sous-ressource inconnue ou d'une autre instance n'est pas affichée
+                if (empty($_GET['booking_element_id']) || !is_numeric($_GET['booking_element_id']) || !$objSubresource->open((int) $_GET['booking_element_id']) || !booking_in_module($objSubresource))
+                {
+                    ob_end_clean();
+                    ploopi\system::kill();
+                }
             break;
         }
         ?>

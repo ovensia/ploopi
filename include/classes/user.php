@@ -94,11 +94,14 @@ class user extends data_object
             $this->fields['login'] = trim($this->fields['login']);
         }
 
+        // Couleur écrite dans les styles des écrans (planning, profil) : un code ou un nom de couleur, rien d'autre
+        if (isset($this->fields['color']) && !preg_match('/^(#?[0-9a-f]{3,8}|[a-z]{3,30})\z/i', (string) $this->fields['color'])) $this->fields['color'] = '';
+
         // Modification de mot de passe ?
         if ($this->_strPreviousPassword != $this->fields['password']) {
             $this->fields['password_last_update'] = date::createtimestamp();
             // Changé dans sa propre session : celle-ci reste ouverte, les autres se ferment
-            if (!$this->isnew() && isset($_SESSION['ploopi']['userid']) && $this->fields['id'] == $_SESSION['ploopi']['userid']) $_SESSION['ploopi']['login_ts'] = $this->fields['password_last_update'];
+            if (!$this->isnew() && isset($_SESSION['ploopi']['userid']) && $this->fields['id'] == $_SESSION['ploopi']['userid']) session::set(array('ploopi', 'login_ts'), $this->fields['password_last_update']);
         }
 
         return parent::save();
@@ -179,8 +182,8 @@ class user extends data_object
 
             foreach($groups as $org)
             {
-                $parents = array_merge($parents,explode(';',$org['parents']));
-                $parents[] = $org['id'];
+                $parents = array_merge($parents, system::parentids($org['parents']));
+                $parents[] = (int) $org['id'];
             }
 
             $parents = array_unique($parents);
@@ -357,6 +360,12 @@ class user extends data_object
             WHERE       ploopi_workspace_user_role.id_role = ploopi_role.id
             AND         ploopi_role.id = ploopi_role_action.id_role
             AND         ploopi_workspace_user_role.id_user = {$this->fields['id']}
+            AND         EXISTS (
+                            SELECT  1
+                            FROM    ploopi_workspace_user
+                            WHERE   ploopi_workspace_user.id_user = ploopi_workspace_user_role.id_user
+                            AND     ploopi_workspace_user.id_workspace = ploopi_workspace_user_role.id_workspace
+                        )
         ");
 
         while ($fields = $db->fetchrow($result)) $arrActions[$fields['id_workspace']][$fields['id_module']][$fields['id_action']] = true;
@@ -507,6 +516,21 @@ class user extends data_object
                 return hash(_PLOOPI_HASH_ALGO, _PLOOPI_SECRETKEY."/{$strLogin}/".hash(_PLOOPI_HASH_ALGO, $strPassword));
             break;
         }
+    }
+
+    /**
+     * Indique si une adresse de courriel est bien formée.
+     * Même règle que le contrôle de saisie des formulaires (ploopi.validatefield, types
+     * « email » et « emptyemail » de js/validation.js) : ce que l'écran accepte, le serveur
+     * l'accepte, et inversement. Une chaîne vide n'est pas une adresse : à l'appelant de
+     * décider si le champ est obligatoire.
+     *
+     * @param string $strEmail adresse à vérifier
+     * @return boolean true si l'adresse est bien formée
+     */
+    public static function isvalidemail($strEmail)
+    {
+        return is_string($strEmail) && preg_match('/^[a-zA-Z0-9]{1}([a-zA-Z0-9._-])+@[a-zA-Z0-9]{1}([a-zA-Z0-9.-])+\.[a-zA-Z]{2,64}$/D', $strEmail) === 1;
     }
 
     /**

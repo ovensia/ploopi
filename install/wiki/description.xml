@@ -2,9 +2,9 @@
 <ploopi>
     <moduletype>
         <label>wiki</label>
-        <version>1.4.14</version>
+        <version>1.4.16</version>
         <author>Ovensia</author>
-        <date>20261021000000</date>
+        <date>20261221000000</date>
         <description>Wiki</description>
         <action>
             <id_action>10</id_action>

@@ -42,8 +42,8 @@ else
 
     ploopi\module::init('system');
 
-    if (!empty($_REQUEST['system_level'])) $_SESSION['system']['level'] = $_REQUEST['system_level'];
-    if (empty($_SESSION['system']['level'])) $_SESSION['system']['level'] = _SYSTEM_WORKSPACES;
+    if (!empty($_REQUEST['system_level'])) ploopi\session::set(array('system', 'level'), $_REQUEST['system_level']);
+    if (empty($_SESSION['system']['level'])) ploopi\session::set(array('system', 'level'), _SYSTEM_WORKSPACES);
 
     $op = (empty($_REQUEST['op'])) ? '' : $_REQUEST['op'];
 
@@ -65,8 +65,8 @@ else
             list($workspaces, $groups) = system_getwg();
 
             // init session
-            if (empty($_SESSION['system']['workspaceid'])) $_SESSION['system']['workspaceid'] = 0;
-            if (empty($_SESSION['system']['groupid'])) $_SESSION['system']['groupid'] = 0;
+            if (empty($_SESSION['system']['workspaceid'])) ploopi\session::set(array('system', 'workspaceid'), 0);
+            if (empty($_SESSION['system']['groupid'])) ploopi\session::set(array('system', 'groupid'), 0);
 
             // lecture params
             if (!empty($_REQUEST['groupid']))
@@ -112,11 +112,11 @@ else
             }
 
             // sauvegarde session_cache_expire
-            $_SESSION['system']['workspaceid'] = $workspaceid;
-            $_SESSION['system']['groupid'] = $groupid;
+            ploopi\session::set(array('system', 'workspaceid'), $workspaceid);
+            ploopi\session::set(array('system', 'groupid'), $groupid);
 
-            if (!empty($workspaceid)) $_SESSION['system']['level'] = _SYSTEM_WORKSPACES;
-            if (!empty($groupid)) $_SESSION['system']['level'] = _SYSTEM_GROUPS;
+            if (!empty($workspaceid)) ploopi\session::set(array('system', 'level'), _SYSTEM_WORKSPACES);
+            if (!empty($groupid)) ploopi\session::set(array('system', 'level'), _SYSTEM_GROUPS);
 
             if ($op == 'xml_detail_group')
             {

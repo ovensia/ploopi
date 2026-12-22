@@ -1,3 +1,42 @@
+== Module FORMS - version 3.9.10 ===================================================
+
+2026-12-21  Ovensia
+
+* Sécurité : fichiers joints servis pour les seules réponses visibles ; un formulaire
+  réservé ou non publié, une réponse d'un espace non visible ou archivée ne s'ouvrent
+  que selon les droits de l'utilisateur, dans tous les écrans et exports.
+  « Afficher les enregistrements archivés » exige le droit de filtrer.
+* Une saisie n'écrit et n'efface que les champs qu'elle présente.
+* Champs réservés aux administrateurs : absents de l'impression des données, du filtre, du
+  tri et des listes liées.
+* La suppression des données filtrées exige aussi le droit de filtrer et respecte
+  l'option « modifiable par ». Archivage et suppression des anciennes réponses : refusés
+  sur un formulaire réservé.
+* Sécurité : les écrans d'administration n'enregistrent que les propriétés qu'ils
+  proposent, contrôlées, pour les formulaires de l'instance courante ; le déplacement
+  d'un champ ne décale plus les formules des autres formulaires.
+* Impression d'un formulaire public : formulaire publié et champs visibles au
+  frontoffice seulement.
+* Sécurité : retour d'un formulaire du site, onglet mémorisé, valeurs d'un CSV importé,
+  couleurs et conditions d'un groupe contrôlés.
+* Correction : enregistrer les propriétés d'un formulaire sans date d'archivage échouait
+  sans message en mode SQL strict (défaut de MariaDB).
+* Une formule de calcul en erreur n'empêche plus d'enregistrer la réponse. Les conditions
+  « commence par » et « contient » comparent le texte, sans expression rationnelle.
+
+== Module FORMS - version 3.9.9 ====================================================
+
+2026-12-18  Ovensia
+
+* Le module se déclare prêt pour la libération anticipée du verrou de session
+  (_FORMS_SESSION) : ses écrans et ses opérations du backoffice ne retiennent plus
+  les autres requêtes de l'utilisateur. Ses écritures en session (onglet, page, tri
+  et options de la liste des réponses, état des blocs repliables) passent par
+  ploopi\session::set(). Les destinataires du message envoyé à l'enregistrement
+  d'une réponse sont rassemblés puis rangés en un bloc avant l'envoi.
+* L'onglet choisi, passé par référence à skin::create_tabs() qui le corrige,
+  est lu dans une variable puis réécrit par ploopi\session::set().
+
 == Module FORMS - version 3.9.8 ====================================================
 
 2026-11-07  Ovensia <stephane@ovensia.fr>

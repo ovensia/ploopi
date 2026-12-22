@@ -30,6 +30,9 @@
  * @author Ovensia
  */
 
+// Même droit que l'entrée de menu (block.php)
+if (!ploopi\acl::isadmin()) ploopi\output::redirect('admin.php');
+
 echo ploopi\skin::get()->open_simplebloc('Réindexation des pages');
 ?>
 <div id="wiki_index">

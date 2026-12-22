@@ -178,7 +178,7 @@ if (empty($tickets))
                         $strFunc = "{$arrTicket['module_type']}_record_isenabled";
                         if (function_exists($strFunc)) $booEnabled = $strFunc($arrTicket['id_object'], $arrTicket['id_record'], $arrTicket['id_module']);
 
-                        $strScript = str_replace(array('<IDRECORD>', '<IDMODULE>', '<IDWORKSPACE>'), array($arrTicket['id_record'], $arrTicket['id_module'], $arrTicket['id_workspace']), $arrTicket['script']);
+                        $strScript = ploopi\mb_object::getscript($arrTicket['script'], $arrTicket['id_record'], $arrTicket['id_module'], $arrTicket['id_workspace']);
                         $strObject = "{$arrTicket['module_name']} / {$arrTicket['object_name']} « {$arrTicket['object_label']} »";
 
                         echo '<p class="p4-ticket-object">'.ui::icon('link', 'p4-icon-sm').($booEnabled ? '<a href="'.ui::e(ploopi\crypt::urlencode("admin.php?ploopi_mainmenu=1&{$strScript}")).'">'.ui::e($strObject).'</a>' : '<span class="p4-text-danger">'.ui::e(_SYSTEM_MSG_OBJECT_DENIED).'</span>').'</p>';

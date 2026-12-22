@@ -1,3 +1,36 @@
+== Module WEBEDIT - version 2.8.24 ===================================================
+
+2026-12-21  Ovensia
+
+* Sécurité, site public : paramètres de recherche et de calendrier typés ; brouillons
+  réservés à l'écran « Gestion du contenu » ; articles, rubriques et modules rendus
+  limités à l'instance et à l'espace du site ; rubriques privées respectées dans la
+  recherche, le plan du site, les flux et le nuage d'étiquettes. Le mode édition ne vaut
+  que pour un article de la rubrique où l'on peut écrire.
+* Sécurité, administration : le droit porte sur la rubrique réelle de l'article et
+  sur sa destination, dans l'instance courante. Les formulaires n'enregistrent que leurs
+  champs. Validateurs, rédacteurs et partages d'une rubrique ne changent qu'avec
+  l'action correspondante.
+* Sécurité, opérations : sauvegardes d'article réservées à qui peut l'écrire ;
+  commentaires, abonnés et statistiques limités à l'instance ; l'arbre proposé à
+  l'éditeur des autres modules se limite à ce que le site montre pour qui n'a aucune
+  action sur webedit.
+* Abonnements : une publication dans une rubrique privée n'est annoncée qu'à ceux qui y
+  ont accès ; demandes d'abonnement répétées ignorées pendant cinq minutes.
+* La recherche publique échouait (erreur PHP) dès qu'un article était trouvé par la
+  racine d'un mot.
+
+== Module WEBEDIT - version 2.8.23 ===================================================
+
+2026-12-18  Ovensia
+
+* Module prêt (_WEBEDIT_SESSION) : il n'écrit plus en session que par l'API du
+  socle (ploopi\session::set() / del()). Ses écrans et ses opérations
+  webedit_… s'exécutent session refermée et ne retiennent plus les autres
+  requêtes de l'utilisateur. Le calendrier du blog et la liste des articles,
+  tenus jusqu'ici par référence dans la session, sont relus puis réécrits en
+  un bloc.
+
 == Module WEBEDIT - version 2.8.22 ===================================================
 
 2026-11-09  Ovensia <stephane@ovensia.fr>

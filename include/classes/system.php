@@ -144,7 +144,14 @@ abstract class system
             else output::print_r($var);
         }
 
-        if (php_sapi_name() != 'cli') session_write_close();
+        if (php_sapi_name() != 'cli')
+        {
+            // Session refermée avant terme : report de ce qui a été écrit depuis
+            session::flush();
+            // Appel AJAX ou opération : le contexte de la session n'est pas celui de la requête
+            context::restore();
+            session_write_close();
+        }
 
         if ($flush) while (ob_get_level()>1) ob_end_flush();
 
@@ -216,8 +223,11 @@ abstract class system
 
         // SSO : un refus (aucun espace, compte désactivé…) ne doit pas relancer
         // l'authentification, qui rouvrirait la session puis la refermerait sans fin
-        if ($intErrorCode && auth::issso()) $_SESSION['ploopi']['sso'] = array('denied' => 1, 'loggedout' => 0);
+        if ($intErrorCode && auth::issso()) $_SESSION['ploopi']['sso'] = auth::deniedcontext();
 
+
+        // Plus rien à écrire : la session est refermée avant l'attente, qui ne retient pas son verrou
+        session::release();
 
         if ($intSleep > 0) sleep($intSleep);
 
@@ -264,6 +274,21 @@ abstract class system
 
         return($templates);
     }
+
+    /**
+     * Identifiants d'une chaîne d'ascendance (colonne 'parents' des groupes, espaces,
+     * dossiers…) : seuls des entiers sont rendus, quels que soient le séparateur (';' ou ',')
+     * et le contenu stocké. À utiliser avant toute interpolation de 'parents' dans du SQL.
+     *
+     * @param string $strParents chaîne d'ascendance, par exemple '0;1;3'
+     * @return array identifiants entiers, dans l'ordre
+     */
+
+    public static function parentids($strParents)
+    {
+        return array_values(array_map('intval', array_filter(preg_split('@[;,]@', (string) $strParents), 'strlen')));
+    }
+
     /**
      * Retourne la liste des espaces affectés par la vue du module (ascendante/descendante/globale/privée/transversale)
      *
@@ -294,7 +319,7 @@ abstract class system
 
                 $objWorkspace = new workspace();
                 $objWorkspace->open($current_workspaceid);
-                $workspaces = explode(';', $objWorkspace->fields['parents']);
+                $workspaces = self::parentids($objWorkspace->fields['parents']);
                 $workspaces[] = $current_workspaceid;
                 $workspaces = implode(',', $workspaces);
 
@@ -321,7 +346,7 @@ abstract class system
                 $objWorkspace = new workspace();
                 $objWorkspace->open($current_workspaceid);
 
-                $workspaces = explode(';', $objWorkspace->fields['parents']);
+                $workspaces = self::parentids($objWorkspace->fields['parents']);
                 $workspaces = array_merge($workspaces, array_keys($objWorkspace->getChildren()));
                 $workspaces[] = $current_workspaceid;
                 $workspaces = implode(',', $workspaces);
@@ -376,7 +401,7 @@ abstract class system
 
             case _PLOOPI_VIEWMODE_ASC:
 
-                $workspaces = explode(';',$_SESSION['ploopi']['workspaces'][$current_workspaceid]['parents']);
+                $workspaces = self::parentids($_SESSION['ploopi']['workspaces'][$current_workspaceid]['parents']);
                 $workspaces[] = $current_workspaceid;
                 $workspaces = implode(',', $workspaces);
 
@@ -401,7 +426,7 @@ abstract class system
 
             case _PLOOPI_VIEWMODE_ASCDESC:
 
-                $workspaces = explode(';',$_SESSION['ploopi']['workspaces'][$current_workspaceid]['parents']);
+                $workspaces = self::parentids($_SESSION['ploopi']['workspaces'][$current_workspaceid]['parents']);
 
                 $objWorkspace = new workspace();
                 $objWorkspace->open($current_workspaceid);

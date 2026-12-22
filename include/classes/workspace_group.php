@@ -48,6 +48,20 @@ class workspace_group extends data_object
     }
 
     /**
+     * Enregistre la relation. Un nouveau rattachement commence sans rôle : ceux d'un rattachement
+     * précédent ne reviennent pas avec lui.
+     *
+     * @return boolean
+     */
+
+    public function save()
+    {
+        if ($this->new) db::get()->query('DELETE FROM ploopi_workspace_group_role WHERE id_workspace = '.((int) $this->fields['id_workspace']).' AND id_group = '.((int) $this->fields['id_group']));
+
+        return parent::save();
+    }
+
+    /**
      * Supprime la relation groupe / espace de rattachement
      */
 
@@ -76,6 +90,10 @@ class workspace_group extends data_object
             echo "<br /><strong>&laquo; ".str::htmlentities($fields['label'])." &raquo;</strong> (".str::htmlentities($fields['moduletype']).")<br />";
             if (file_exists("./modules/{$fields['moduletype']}/include/admin_org_delete.php")) include "./modules/{$fields['moduletype']}/include/admin_org_delete.php";
         }
+
+        // Rôles du groupe dans cet espace (cf. workspace_user::delete)
+        $db->query('DELETE FROM ploopi_workspace_group_role WHERE id_workspace = '.((int) $this->fields['id_workspace']).' AND id_group = '.((int) $this->fields['id_group']));
+
         parent::delete();
     }
 }

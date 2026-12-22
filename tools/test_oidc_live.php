@@ -111,6 +111,16 @@ if ($objProvider === false) {
 echo "Fournisseur : {$objProvider->getid()} ({$objProvider->getlabel()})\n\n";
 
 
+/* 0. Configuration (sans appel réseau, comme à la première connexion) --------- */
+
+echo "0. Configuration\n";
+
+$arrControle = $objProvider->validate();
+check('configuration du fournisseur', empty($arrControle['erreurs']), implode(' ; ', $arrControle['erreurs']));
+foreach ($arrControle['avertissements'] as $strMessage) echo "  [avertissement] {$strMessage}\n";
+echo "  authentification du client : {$objProvider->getclientauthmethod()} ; PKCE : ".($objProvider->usespkce() ? 'oui' : 'non')."\n\n";
+
+
 /* 1. Découverte ------------------------------------------------------------ */
 
 echo "1. Document de découverte\n";
@@ -134,7 +144,8 @@ $mixLogout = $objProvider->getendpoint('end_session_endpoint', $strError);
 check("point d'accès de déconnexion", $mixLogout !== false, $mixLogout === false ? 'absent : le mode logout sera indisponible' : (string)$mixLogout);
 
 $arrPkce = isset($arrDiscovery['code_challenge_methods_supported']) ? $arrDiscovery['code_challenge_methods_supported'] : array();
-check('PKCE S256 annoncé', in_array('S256', $arrPkce), implode(', ', $arrPkce));
+if ($objProvider->usespkce()) check('PKCE S256 annoncé', in_array('S256', $arrPkce), implode(', ', $arrPkce));
+else echo "  PKCE désactivé (use_pkce) : non demandé au portail\n";
 
 
 /* 2. Jeu de clés ----------------------------------------------------------- */
@@ -173,10 +184,14 @@ $arrParams = array(
     'redirect_uri'          => oidc::getcallbackurl(),
     'scope'                 => implode(' ', $objProvider->getconfig('scopes')),
     'state'                 => $strState,
-    'nonce'                 => $strNonce,
-    'code_challenge'        => jwt::base64url_encode(hash('sha256', $strVerifier, true)),
-    'code_challenge_method' => 'S256'
+    'nonce'                 => $strNonce
 );
+
+// Comme oidc::authorize() : PKCE sauf use_pkce à false
+if ($objProvider->usespkce()) {
+    $arrParams['code_challenge'] = jwt::base64url_encode(hash('sha256', $strVerifier, true));
+    $arrParams['code_challenge_method'] = 'S256';
+}
 
 $strAcr = $objProvider->getconfig('acr_values');
 if (!empty($strAcr)) $arrParams['acr_values'] = $strAcr;
