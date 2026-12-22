@@ -48,6 +48,14 @@ Guide pas à pas : [`docker/LISEZMOI.md`](docker/LISEZMOI.md).
 
 Captures d'écran : [`screenshots/`](screenshots/).
 
+## Sécurité
+
+Le code fait l'objet de relectures de sécurité régulières, assistées par plusieurs modèles
+d'IA de deux éditeurs, et les corrections retenues sont accompagnées de tests automatisés.
+Ces relectures ne remplacent pas un audit indépendant.
+
+Signaler une faille en privé, versions maintenues : [`SECURITY.md`](SECURITY.md).
+
 ## Licence
 
 Ploopi est un logiciel libre, distribué sous **GNU GPL version 2 ou ultérieure**
