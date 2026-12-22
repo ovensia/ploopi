@@ -8,12 +8,11 @@ if (ploopi\acl::isactionallowed([news2\tools::ACTION_WRITE, news2\tools::ACTION_
 		if (!empty($_SESSION['ploopi']['modules'][$idm]['active']) && $_SESSION['ploopi']['modules'][$idm]['moduletype'] == 'webedit') $webeditid = $idm;
 	}
 	ob_start();
-	ploopi\module::init('webedit');
 	?>
 	<div style="padding:4px;height:150px;overflow:auto;">
 	<?php
 	if ($webeditid > 0) {
-		$treeview = news2\tools::news2_gettreeview(webedit_getheadings($webeditid), webedit_getarticles($webeditid));
+		$treeview = news2\tools::webeditTree($webeditid);
 		echo ploopi\skin::get()->display_treeview($treeview['list'], $treeview['tree'],$webeditid);
 	} else {
 		echo "Aucun module WEBEDIT disponible"; 

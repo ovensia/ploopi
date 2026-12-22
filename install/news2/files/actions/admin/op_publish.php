@@ -9,9 +9,9 @@ if (!empty($_GET['id'])
 		&& is_numeric($_GET['id']) 
 		&& ploopi\acl::isactionallowed(news2\tools::ACTION_PUBLISH)
 	) {
-		$news = new news2\news2();
-		// L'identifiant doit désigner une news de l'instance courante
-		if($news->open($_GET['id']) && $news->fields['id_module'] == $this->getModuleId()) {
+		// L'identifiant doit désigner une news de l'instance courante, dans un espace visible
+		$news = news2\tools::openNews($_GET['id'], $this->getModuleId());
+		if (!is_null($news)) {
 			if ($news->fields['published']) {
 				$news->fields['published'] = 0;
 			} else {

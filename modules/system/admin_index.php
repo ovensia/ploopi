@@ -69,12 +69,18 @@ switch ($_SESSION['system']['level'])
                 'icon'  => "{$_SESSION['ploopi']['template_path']}/img/system/icons/tab_user.png"
             );
 
-        if (!empty($_GET['wspToolbarItem']))  $_SESSION['system']['wspToolbarItem'] = $_GET['wspToolbarItem'];
-        if (!isset($_SESSION['system']['wspToolbarItem'])) $_SESSION['system']['wspToolbarItem'] = '';
+        if (!empty($_GET['wspToolbarItem']))  ploopi\session::set(array('system', 'wspToolbarItem'), $_GET['wspToolbarItem']);
+        if (!isset($_SESSION['system']['wspToolbarItem'])) ploopi\session::set(array('system', 'wspToolbarItem'), '');
 
         // ploopi4 : en-tête de l'entité et onglets ; sinon barre d'outils historique
         if (ploopi\skin::get()->version() >= 4) include './modules/system/admin_workspaces_head.php';
-        else echo ploopi\skin::get()->create_toolbar($toolbar,$_SESSION['system']['wspToolbarItem']);
+        else
+        {
+            // Onglet choisi, corrigé par create_toolbar() (passage par référence) : réécrit par ploopi\session::set()
+            $strSystemSel = isset($_SESSION['system']['wspToolbarItem']) ? $_SESSION['system']['wspToolbarItem'] : null;
+            echo ploopi\skin::get()->create_toolbar($toolbar, $strSystemSel);
+            if (!isset($_SESSION['system']['wspToolbarItem']) || $_SESSION['system']['wspToolbarItem'] !== $strSystemSel) ploopi\session::set(array('system', 'wspToolbarItem'), $strSystemSel);
+        }
 
         switch($_SESSION['system']['wspToolbarItem'])
         {
@@ -88,16 +94,30 @@ switch ($_SESSION['system']['level'])
 
                         $group = new ploopi\group();
 
-                        if (!empty($_REQUEST['group_id']) && is_numeric($_REQUEST['group_id'])) $group->open($_REQUEST['group_id']);
-
-                        if (!empty($_REQUEST['group_id_group']) && is_numeric($_REQUEST['group_id_group']))
+                        if (!empty($_REQUEST['group_id']))
                         {
+                            // Modification : le groupe doit être l'un de ceux que l'utilisateur
+                            // administre ($groups, cf. system_getwg()). Il n'est jamais déplacé
+                            // d'ici : 'group_id_group' est ignoré.
+                            $intGroupId = is_numeric($_REQUEST['group_id']) ? (int) $_REQUEST['group_id'] : 0;
+                            if ($intGroupId <= 1 || !isset($groups['list'][$intGroupId]) || !$group->open($intGroupId)) ploopi\output::redirect('admin.php');
+                        }
+                        else
+                        {
+                            // Création d'un sous-groupe : réservée aux administrateurs d'espace
+                            // (comme l'opération 'child'), sous un groupe que l'utilisateur administre.
+                            $intParentId = (!empty($_REQUEST['group_id_group']) && is_numeric($_REQUEST['group_id_group'])) ? (int) $_REQUEST['group_id_group'] : 0;
                             $parent_group = new ploopi\group();
-                            $parent_group->open($_REQUEST['group_id_group']);
-                            $group->fields['parents'] = "{$parent_group->fields['parents']};{$_REQUEST['group_id_group']}";
+                            if ($_SESSION['ploopi']['adminlevel'] < _PLOOPI_ID_LEVEL_GROUPADMIN || $intParentId <= 1 || !isset($groups['list'][$intParentId]) || !$parent_group->open($intParentId)) ploopi\output::redirect('admin.php');
+
+                            $group->fields['id_group'] = $intParentId;
+                            $group->fields['parents'] = implode(';', array_merge(ploopi\system::parentids($parent_group->fields['parents']), array($intParentId)));
                         }
 
-                        $group->setvalues($_REQUEST,'group_');
+                        // Seuls les champs de l'écran : la clé primaire, l'arborescence et les
+                        // attributs réservés au système ne viennent jamais du formulaire
+                        // ('parents' se déduit du parent contrôlé).
+                        $group->setvalues(system_allowedvalues($_REQUEST, 'group_', array('label', 'shared')), 'group_');
                         if (empty($_REQUEST['group_shared'])) $group->fields['shared'] = 0;
 
                         $group_id = $group->save();
@@ -105,8 +125,8 @@ switch ($_SESSION['system']['level'])
                         if ($group->new) ploopi\user_action_log::record(_SYSTEM_ACTION_CREATEGROUP, "{$group->fields['label']} ({$group_id})");
                         else ploopi\user_action_log::record(_SYSTEM_ACTION_MODIFYGROUP, "{$group->fields['label']} ({$group_id})");
 
-                        unset($_SESSION['system']['groups']);
-                        unset($_SESSION['system']['workspaces']);
+                        ploopi\session::del(array('system', 'groups'));
+                        ploopi\session::del(array('system', 'workspaces'));
 
 
                         ploopi\output::redirect("admin.php?groupid={$group_id}&reloadsession");
@@ -126,8 +146,8 @@ switch ($_SESSION['system']['level'])
                             $groupid = $clone->save();
                             ploopi\user_action_log::record(_SYSTEM_ACTION_CLONEGROUP, "{$clone->fields['label']} ({$groupid})");
 
-                            unset($_SESSION['system']['groups']);
-                            unset($_SESSION['system']['workspaces']);
+                            ploopi\session::del(array('system', 'groups'));
+                            ploopi\session::del(array('system', 'workspaces'));
                             ploopi\output::redirect("admin.php?groupid={$groupid}");
                         }
                         else ploopi\output::redirect('admin.php');
@@ -143,8 +163,8 @@ switch ($_SESSION['system']['level'])
                                 ploopi\user_action_log::record(_SYSTEM_ACTION_DELETEGROUP, "{$group->fields['label']} ({$group->fields['id_group']})");
                                 $group->delete();
 
-                                unset($_SESSION['system']['groups']);
-                                unset($_SESSION['system']['workspaces']);
+                                ploopi\session::del(array('system', 'groups'));
+                                ploopi\session::del(array('system', 'workspaces'));
 
                                 if(!empty($group->fields['id_workspace'])) ploopi\output::redirect("admin.php?workspaceid={$group->fields['id_workspace']}");
                                 else ploopi\output::redirect("admin.php?groupid={$group->fields['id_group']}");
@@ -237,15 +257,21 @@ switch ($_SESSION['system']['level'])
                 );
         }
 
-        if (!empty($_GET['wspToolbarItem']))  $_SESSION['system']['wspToolbarItem'] = $_GET['wspToolbarItem'];
-        if (!isset($_SESSION['system']['wspToolbarItem'])) $_SESSION['system']['wspToolbarItem'] = '';
+        if (!empty($_GET['wspToolbarItem']))  ploopi\session::set(array('system', 'wspToolbarItem'), $_GET['wspToolbarItem']);
+        if (!isset($_SESSION['system']['wspToolbarItem'])) ploopi\session::set(array('system', 'wspToolbarItem'), '');
 
         // Onglets réservés aux administrateurs d'espace : leurs opérations aussi
-        if (in_array($_SESSION['system']['wspToolbarItem'], array('tabModules', 'tabParams', 'tabRoles')) && !isset($toolbar[$_SESSION['system']['wspToolbarItem']])) $_SESSION['system']['wspToolbarItem'] = 'tabUsers';
+        if (in_array($_SESSION['system']['wspToolbarItem'], array('tabModules', 'tabParams', 'tabRoles')) && !isset($toolbar[$_SESSION['system']['wspToolbarItem']])) ploopi\session::set(array('system', 'wspToolbarItem'), 'tabUsers');
 
         // ploopi4 : en-tête de l'entité et onglets ; sinon barre d'outils historique
         if (ploopi\skin::get()->version() >= 4) include './modules/system/admin_workspaces_head.php';
-        else echo ploopi\skin::get()->create_toolbar($toolbar,$_SESSION['system']['wspToolbarItem']);
+        else
+        {
+            // Onglet choisi, corrigé par create_toolbar() (passage par référence) : réécrit par ploopi\session::set()
+            $strSystemSel = isset($_SESSION['system']['wspToolbarItem']) ? $_SESSION['system']['wspToolbarItem'] : null;
+            echo ploopi\skin::get()->create_toolbar($toolbar, $strSystemSel);
+            if (!isset($_SESSION['system']['wspToolbarItem']) || $_SESSION['system']['wspToolbarItem'] !== $strSystemSel) ploopi\session::set(array('system', 'wspToolbarItem'), $strSystemSel);
+        }
 
         switch($_SESSION['system']['wspToolbarItem'])
         {
@@ -258,8 +284,8 @@ switch ($_SESSION['system']['level'])
                     case 'save_group' :
                         $group = new ploopi\group();
 
-                        $group->setvalues($_POST,'group_');
-                        $group->setvalues($_GET,'group_');
+                        // Seuls les champs de l'écran, cf. l'enregistrement d'un groupe plus haut
+                        $group->setvalues(system_allowedvalues($_POST, 'group_', array('label', 'shared')), 'group_');
                         if (empty($_POST['group_shared'])) $group->fields['shared'] = 0;
                         $group->fields['id_group'] = 1;
                         $group->fields['id_workspace'] = $workspaceid;
@@ -273,8 +299,8 @@ switch ($_SESSION['system']['level'])
 
                         ploopi\user_action_log::record(_SYSTEM_ACTION_ATTACHGROUP, "{$group->fields['label']} (id:{$group_id}) => {$workspace->fields['label']} (id:{$workspaceid})");
 
-                        unset($_SESSION['system']['groups']);
-                        unset($_SESSION['system']['workspaces']);
+                        ploopi\session::del(array('system', 'groups'));
+                        ploopi\session::del(array('system', 'workspaces'));
 
                         ploopi\output::redirect("admin.php?groupid={$group_id}&reloadsession");
                     break;
@@ -284,40 +310,70 @@ switch ($_SESSION['system']['level'])
                         if ($_SESSION['ploopi']['adminlevel'] <= _PLOOPI_ID_LEVEL_GROUPMANAGER) ploopi\output::redirect("admin.php?workspaceid={$workspace_id}");
 
                         $workspace = new ploopi\workspace();
-                        if (!empty($_GET['workspace_id']) && is_numeric($_GET['workspace_id'])) $workspace->open($_GET['workspace_id']);
-
-                        $workspace->setvalues($_POST,'workspace_');
-
-                        if (!empty($_GET['workspace_id_workspace']))
+                        if (!empty($_GET['workspace_id']))
                         {
-                            $parent_workspace = new ploopi\workspace();
-                            $parent_workspace->open($_GET['workspace_id_workspace']);
-                            $workspace->fields['parents'] = "{$parent_workspace->fields['parents']};{$_GET['workspace_id_workspace']}";
-                            $workspace->fields['id_workspace'] = $_GET['workspace_id_workspace'];
+                            // Modification : l'espace doit être l'un de ceux que l'utilisateur
+                            // administre ($workspaces, cf. system_getwg()). Il n'est jamais
+                            // déplacé d'ici : 'workspace_id_workspace' est ignoré.
+                            $intWorkspaceId = is_numeric($_GET['workspace_id']) ? (int) $_GET['workspace_id'] : 0;
+                            if ($intWorkspaceId <= 1 || !isset($workspaces['list'][$intWorkspaceId]) || !$workspace->open($intWorkspaceId)) ploopi\output::redirect('admin.php');
                         }
+                        else
+                        {
+                            // Création d'un sous-espace sous un espace que l'utilisateur administre
+                            $intParentId = (!empty($_GET['workspace_id_workspace']) && is_numeric($_GET['workspace_id_workspace'])) ? (int) $_GET['workspace_id_workspace'] : 0;
+                            $parent_workspace = new ploopi\workspace();
+                            if ($intParentId <= 0 || !isset($workspaces['list'][$intParentId]) || !$parent_workspace->open($intParentId)) ploopi\output::redirect('admin.php');
+
+                            $workspace->fields['id_workspace'] = $intParentId;
+                            $workspace->fields['parents'] = implode(';', array_merge(ploopi\system::parentids($parent_workspace->fields['parents']), array($intParentId)));
+                        }
+
+                        // Seuls les champs de l'écran : la clé primaire, l'arborescence et les
+                        // attributs réservés au système ne viennent jamais du formulaire
+                        // ('parents' se déduit du parent contrôlé).
+                        $arrWorkspaceValues = system_allowedvalues($_POST, 'workspace_', array(
+                            'label', 'code', 'priority', 'template', 'title', 'backoffice', 'frontoffice', 'mustdefinerule',
+                            'backoffice_domainlist', 'frontoffice_domainlist', 'iprules', 'mail_model',
+                            'meta_description', 'meta_keywords', 'meta_author', 'meta_copyright', 'meta_robots'
+                        ));
+                        // Un gabarit installé, ou aucun : la valeur sert de chemin
+                        if (!empty($arrWorkspaceValues['workspace_template']) && !in_array($arrWorkspaceValues['workspace_template'], ploopi\system::getavailabletemplates('backoffice'), true)) $arrWorkspaceValues['workspace_template'] = isset($workspace->fields['template']) ? $workspace->fields['template'] : '';
+                        $workspace->setvalues($arrWorkspaceValues, 'workspace_');
 
                         if (empty($_POST['workspace_backoffice'])) $workspace->fields['backoffice'] = 0;
                         if (empty($_POST['workspace_frontoffice'])) $workspace->fields['frontoffice'] = 0;
                         if (empty($_POST['workspace_mustdefinerule'])) $workspace->fields['mustdefinerule'] = 0;
 
                         $workspace_id = $workspace->save();
+                        if (!$workspace_id) ploopi\output::redirect('admin.php');
 
                         if ($workspace->new) ploopi\user_action_log::record(_SYSTEM_ACTION_CREATEWORKSPACE, "{$workspace->fields['label']} ({$workspace_id})");
                         else ploopi\user_action_log::record(_SYSTEM_ACTION_MODIFYWORKSPACE, "{$workspace->fields['label']} ({$workspace_id})");
 
                         system_updateparents();
 
-                        if (empty($_GET['workspace_id']) && isset($_POST['heritedmodule']))
+                        if (empty($_GET['workspace_id']) && isset($_POST['heritedmodule']) && is_array($_POST['heritedmodule']))
                         {
+                            // Instances partagées par les espaces parents : les seules que le nouvel
+                            // espace peut reprendre (même règle que l'onglet Modules)
+                            $arrSharedModules = $workspace->getsharedmodules();
+                            $arrInstalledModules = system_getinstalledmodules();
+
                             foreach($_POST['heritedmodule'] as $instance)
                             {
-                                $data = explode(',',$instance);
+                                $data = explode(',', (string) $instance);
+                                if (!isset($data[1]) || !is_numeric($data[1])) continue;
                                 $instancetype = $data[0];
+                                if ($instancetype == 'SHARED' && !isset($arrSharedModules[$data[1]])) continue;
+                                // Un type de module que propose l'écran : « system » n'en est pas
+                                if ($instancetype == 'NEW' && !isset($arrInstalledModules[(int) $data[1]])) continue;
+
                                 if ($instancetype == 'NEW')
                                 {
-                                    $moduletype_id = $data[1];
+                                    $moduletype_id = (int) $data[1];
                                     $module_type = new ploopi\module_type();
-                                    $module_type->open($moduletype_id);
+                                    if (!$module_type->open($moduletype_id)) continue;
 
                                     ploopi\user_action_log::record(_SYSTEM_ACTION_USEMODULE, $module_type->fields['label']);
 
@@ -345,8 +401,8 @@ switch ($_SESSION['system']['level'])
                             }
                         }
 
-                        unset($_SESSION['system']['groups']);
-                        unset($_SESSION['system']['workspaces']);
+                        ploopi\session::del(array('system', 'groups'));
+                        ploopi\session::del(array('system', 'workspaces'));
 
                         ploopi\output::redirect("admin.php?workspaceid={$workspace_id}&reloadsession");
                     break;
@@ -360,6 +416,10 @@ switch ($_SESSION['system']['level'])
                     break;
 
                     case 'clone' :
+                        // Mêmes règles que le bouton : administrateur d'espace, et pas son espace
+                        // courant (la copie serait hors de son périmètre) sauf administrateur système
+                        if ($_SESSION['ploopi']['adminlevel'] < _PLOOPI_ID_LEVEL_GROUPADMIN || ($_SESSION['ploopi']['adminlevel'] < _PLOOPI_ID_LEVEL_SYSTEMADMIN && $_SESSION['ploopi']['workspaceid'] == $workspaceid)) ploopi\output::redirect('admin.php');
+
                         $clone = $workspace->createclone();
                         $workspaceid = $clone->save();
                         ploopi\user_action_log::record(_SYSTEM_ACTION_CLONEGROUP, "{$clone->fields['label']} ($workspaceid)");
@@ -380,16 +440,18 @@ switch ($_SESSION['system']['level'])
                             }
                         }
 
-                        unset($_SESSION['system']['groups']);
-                        unset($_SESSION['system']['workspaces']);
+                        ploopi\session::del(array('system', 'groups'));
+                        ploopi\session::del(array('system', 'workspaces'));
 
                         ploopi\output::redirect("admin.php?workspaceid=$workspaceid");
                     break;
 
                     case 'delete' :
+                        // Mêmes règles que le bouton : administrateur d'espace, espace ni protégé ni
+                        // peuplé, par rattachement direct ou par un groupe
                         $sizeof_workspaces = sizeof($workspace->getchildren());
-                        $sizeof_users = sizeof($workspace->getusers());
-                        if (!$sizeof_workspaces && !$sizeof_users)
+                        $sizeof_users = sizeof($workspace->getusers(true));
+                        if ($_SESSION['ploopi']['adminlevel'] >= _PLOOPI_ID_LEVEL_GROUPADMIN && !$workspace->fields['protected'] && !$sizeof_workspaces && !$sizeof_users)
                         {
                             $modules = $workspace->getmodules();
 
@@ -413,8 +475,8 @@ switch ($_SESSION['system']['level'])
                             ploopi\user_action_log::record(_SYSTEM_ACTION_DELETEGROUP, "{$workspace->fields['label']} ({$workspace->fields['id_workspace']})");
                             $workspace->delete();
 
-                            unset($_SESSION['system']['groups']);
-                            unset($_SESSION['system']['workspaces']);
+                            ploopi\session::del(array('system', 'groups'));
+                            ploopi\session::del(array('system', 'workspaces'));
 
                             ploopi\output::redirect("admin.php?workspaceid=$idfather");
                         }
@@ -447,6 +509,8 @@ switch ($_SESSION['system']['level'])
                     $arrInstance = explode(',', $_GET['instance']);
                     if (!isset($arrInstance[1]) || $arrInstance[1] != $workspaceid) ploopi\output::redirect('admin.php');
                     if ($arrInstance[0] == 'SHARED' && (!isset($arrInstance[2]) || !array_key_exists($arrInstance[2], $workspace->getsharedmodules()))) ploopi\output::redirect('admin.php');
+                    // Un type de module que propose l'écran : « system » n'en est pas
+                    if ($arrInstance[0] == 'NEW' && (!isset($arrInstance[2]) || !is_numeric($arrInstance[2]) || !array_key_exists((int) $arrInstance[2], system_getinstalledmodules()))) ploopi\output::redirect('admin.php');
                 }
 
                 switch ($op)
@@ -465,7 +529,7 @@ switch ($_SESSION['system']['level'])
                         {
                             if (isset($data[2]) && is_numeric($data[2]))
                             {
-                                $moduletype_id = $data[2];
+                                $moduletype_id = (int) $data[2];
                                 $module_type = new ploopi\module_type();
                                 if ($module_type->open($moduletype_id))
                                 {
@@ -597,7 +661,8 @@ switch ($_SESSION['system']['level'])
                         {
                             ploopi\user_action_log::record(_SYSTEM_ACTION_CONFIGUREMODULE, $module->fields['label']);
 
-                            $module->setvalues($_POST,'module_');
+                            // Seuls les champs de l'écran : ni l'espace, ni le type de l'instance
+                            $module->setvalues(system_allowedvalues($_POST, 'module_', array('label', 'active', 'visible', 'autoconnect', 'shared', 'herited', 'adminrestricted', 'transverseview', 'viewmode')), 'module_');
 
                             if (!isset($_POST['module_active'])) $module->fields['active'] = 0;
                             if (!isset($_POST['module_visible'])) $module->fields['visible'] = 0;

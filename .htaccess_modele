@@ -12,6 +12,10 @@
 
 AddDefaultCharset UTF-8
 
+# Refuse le PATH_INFO (le « /... » ajoute apres /index.php). Les chemins virtuels
+# du socle (admin.php, backend.php...) passent par mod_rewrite, pas par PATH_INFO.
+AcceptPathInfo Off
+
 <IfModule mod_dir.c>
     DirectoryIndex index.html index.php
     Options +FollowSymLinks -Indexes
@@ -55,7 +59,7 @@ AddDefaultCharset UTF-8
     php_value upload_max_filesize 32M
     php_value max_input_vars 5000
     php_value output_buffering 0
-    php_value short_open_tag on
+    php_value short_open_tag off
 
     php_value date.timezone Europe/Paris
 

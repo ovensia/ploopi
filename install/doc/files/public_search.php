@@ -33,15 +33,15 @@
 /**
  * Récupération des paramètres de recherche et remplissage de la variable session du module
  */
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_keywords'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_keywords'] = '';
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_filetype'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_filetype'] = '';
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_user'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_user'] = '';
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_workspace'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_workspace'] = '';
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_date1'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_date1'] = '';
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_date2'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_date2'] = '';
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_stem'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_stem'] = 1;
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_phonetic'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_phonetic'] = 1;
-if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_and'])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_and'] = '0';
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_keywords'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_keywords'), '');
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_filetype'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_filetype'), '');
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_user'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_user'), '');
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_workspace'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_workspace'), '');
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_date1'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_date1'), '');
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_date2'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_date2'), '');
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_stem'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_stem'), 1);
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_phonetic'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_phonetic'), 1);
+if (!isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_and'])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_and'), '0');
 
 /**
  * On affiche les options si une option a été modifiée

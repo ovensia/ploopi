@@ -75,11 +75,15 @@ class directory_contact extends ploopi\data_object
     {
         $db = ploopi\db::get();
 
+        // Position et rubrique viennent du formulaire et entrent dans les requêtes ci-dessous : entiers, sans exception
+        foreach (array('position', 'id_heading') as $strChamp) $this->fields[$strChamp] = isset($this->fields[$strChamp]) ? (int) $this->fields[$strChamp] : 0;
+        $this->intPosition = (int) $this->intPosition;
+
         if (!$booForcePos)
         {
             // Recherche position max
             $db->query("SELECT MAX(position) as pos FROM ploopi_mod_directory_contact WHERE id_heading = '{$this->fields['id_heading']}'");
-            $intMaxPos = ($row = $db->fetchrow()) ? $row['pos'] : 0;
+            $intMaxPos = ($row = $db->fetchrow()) ? (int) $row['pos'] : 0;
             if ($this->fields['position'] > $intMaxPos) $this->fields['position'] = $intMaxPos;
             if ($this->fields['position'] < 1) $this->fields['position'] = 1;
 
@@ -125,9 +129,12 @@ class directory_contact extends ploopi\data_object
         parent::delete();
     }
 
+    /**
+     * Chemin de la photo : l'identifiant est un entier, il ne peut pas désigner un autre dossier
+     */
     public function getphotopath()
     {
-        return (_PLOOPI_PATHDATA._PLOOPI_SEP.'directory'._PLOOPI_SEP.$this->fields['id'].'.png');
+        return (_PLOOPI_PATHDATA._PLOOPI_SEP.'directory'._PLOOPI_SEP.(isset($this->fields['id']) ? (int) $this->fields['id'] : 0).'.png');
     }
 
     public function deletephoto()

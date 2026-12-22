@@ -38,10 +38,10 @@ ploopi\module::init('directory', false, false, false);
 
 if ($_SESSION['ploopi']['moduleid'] == $menu_moduleid && $_SESSION['ploopi']['action'] == 'public')
 {
-    if (!empty($_GET['directoryTabItem'])) $_SESSION['directory']['directoryTabItem'] = $_GET['directoryTabItem'];
-    if (empty($_SESSION['directory']['directoryTabItem'])) $_SESSION['directory']['directoryTabItem'] = 'tabFavorites';
+    if (!empty($_GET['directoryTabItem'])) ploopi\session::set(array('directory', 'directoryTabItem'), $_GET['directoryTabItem']);
+    if (empty($_SESSION['directory']['directoryTabItem'])) ploopi\session::set(array('directory', 'directoryTabItem'), 'tabFavorites');
 }
-else $_SESSION['directory']['directoryTabItem'] = '';
+else ploopi\session::set(array('directory', 'directoryTabItem'), '');
 
 /**
  * Menu 'Mon Espace'

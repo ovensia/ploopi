@@ -41,21 +41,23 @@ ploopi\module::init('dbreport', false, false, false);
 
 ob_start();
 
-$objDbrQuery = new dbreport_query();
+$strContent = '';
 
-if (isset($_POST['dbreport_query_id']) && is_numeric($_POST['dbreport_query_id']) && $objDbrQuery->open($_POST['dbreport_query_id']))
+// Requête ouverte et contrôlée par op.php : l'identifiant n'est pas relu ici
+if (isset($objDbreportQuery) && !is_null($objDbreportQuery))
 {
+    $objDbrQuery = $objDbreportQuery;
     $objQuery = new ploopi\query_select();
     $objQuery->add_select('drt.*, mbt.label, mt.label as mt_label');
     $objQuery->add_from('ploopi_mod_dbreport_querytable drt');
     $objQuery->add_from('ploopi_mb_table mbt');
     $objQuery->add_from('ploopi_module_type mt');
-    $objQuery->add_where('drt.id_query = %d', $_POST['dbreport_query_id']);
+    $objQuery->add_where('drt.id_query = %d', $intDbreportQueryId);
     $objQuery->add_where('drt.tablename = mbt.name');
     $objQuery->add_where('mbt.id_module_type = mt.id');
     // Mêmes tables que dbreport_field_isallowed() : visibles, d'un module de la requête
     $objQuery->add_where('mbt.visible = 1');
-    $objQuery->add_where('mbt.id_module_type IN (SELECT id_module_type FROM ploopi_mod_dbreport_query_module_type WHERE id_query = %d)', $_POST['dbreport_query_id']);
+    $objQuery->add_where('mbt.id_module_type IN (SELECT id_module_type FROM ploopi_mod_dbreport_query_module_type WHERE id_query = %d)', $intDbreportQueryId);
     $objQuery->add_orderby('mt.label');
     $objRs = $objQuery->execute();
 
@@ -63,7 +65,7 @@ if (isset($_POST['dbreport_query_id']) && is_numeric($_POST['dbreport_query_id']
     {
         $objForm = new ploopi\form(
             'dbreport_queryfield_add_form',
-            ploopi\crypt::urlencode("admin.php?ploopi_op=dbreport_queryfield_save&dbreport_query_id={$_POST['dbreport_query_id']}"),
+            ploopi\crypt::urlencode("admin.php?ploopi_op=dbreport_queryfield_save&dbreport_query_id={$intDbreportQueryId}"),
             'post',
             array(
                 'class' => 'ploopi_generate_form dbreport_checkboxes',

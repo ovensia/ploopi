@@ -325,7 +325,6 @@ abstract class fs
 
             @set_time_limit(0);
 
-            $filepath = rawurldecode($filepath);
             $size = filesize($filepath);
 
             $chunksize = 1*(1024*1024);
@@ -363,6 +362,10 @@ abstract class fs
                 header('Expires: Sat, 1 Jan 2000 05:00:00 GMT');
                 header('Cache-control: private');
             }
+
+            // Le script s'arrête après l'envoi : la session est refermée avant, pour que les
+            // autres requêtes de l'utilisateur n'attendent pas la fin du téléchargement
+            if ($die) session::release();
 
             ob_start();
             if ($fp = fopen($filepath, 'r'))
@@ -421,11 +424,11 @@ abstract class fs
 
         if ($strBasePath[strlen($strBasePath)-1] == _PLOOPI_SEP) $strBasePath = substr($strBasePath, 0, -1);
 
-        $_SESSION['filexplorer'][$strFilExplorerId] =
+        session::set(array('filexplorer', $strFilExplorerId),
             array(
                 'basepath' => $strBasePath,
                 'destfield' => $strDestField
-            );
+            ));
 
         return $strFilExplorerId;
     }

@@ -34,12 +34,12 @@
 /**
  * Gestion du filtrage
  */
-if (isset($_GET['filtertype'])) $_SESSION['tickets']['filtertype'] = $_GET['filtertype'];
-if (!isset($_SESSION['tickets']['filtertype'])) $_SESSION['tickets']['filtertype'] = 'incomingbox';
+if (isset($_GET['filtertype'])) ploopi\session::set(array('tickets', 'filtertype'), $_GET['filtertype']);
+if (!isset($_SESSION['tickets']['filtertype'])) ploopi\session::set(array('tickets', 'filtertype'), 'incomingbox');
 $filtertype = $_SESSION['tickets']['filtertype'];
 
-if (isset($_GET['sort'])) $_SESSION['tickets']['sort'] = $_GET['sort'];
-if (!isset($_SESSION['tickets']['sort'])) $_SESSION['tickets']['sort'] = 'datereply';
+if (isset($_GET['sort'])) ploopi\session::set(array('tickets', 'sort'), $_GET['sort']);
+if (!isset($_SESSION['tickets']['sort'])) ploopi\session::set(array('tickets', 'sort'), 'datereply');
 $sort = $_SESSION['tickets']['sort'];
 
 // Gabarits de génération 4 : rendu de public_tickets_p4.php, après le chargement des messages
@@ -49,8 +49,8 @@ $booSystemP4 = ploopi\skin::get()->version() >= 4;
  * Recherche (ploopi4) : titre, contenu et expéditeur. Terme gardé en session, comme le
  * filtre de l'annuaire, jusqu'à tickets_search_reset.
  */
-if (isset($_POST['tickets_search'])) $_SESSION['tickets']['search'] = mb_substr(trim((string) $_POST['tickets_search']), 0, 100);
-if (isset($_GET['tickets_search_reset'])) $_SESSION['tickets']['search'] = '';
+if (isset($_POST['tickets_search'])) ploopi\session::set(array('tickets', 'search'), mb_substr(trim((string) $_POST['tickets_search']), 0, 100));
+if (isset($_GET['tickets_search_reset'])) ploopi\session::set(array('tickets', 'search'), '');
 $strSearch = ($booSystemP4 && isset($_SESSION['tickets']['search'])) ? (string) $_SESSION['tickets']['search'] : '';
 
 if (!$booSystemP4)
@@ -376,19 +376,7 @@ if ($booSystemP4)
     {
         $fields = $ticket;
 
-        $object_script = str_replace(
-            array(
-                '<IDRECORD>',
-                '<IDMODULE>',
-                '<IDWORKSPACE>'
-            ),
-            array(
-                $fields['id_record'],
-                $fields['id_module'],
-                $fields['id_workspace']
-            ),
-            (string) $fields['script']
-        );
+        $object_script = ploopi\mb_object::getscript($fields['script'], $fields['id_record'], $fields['id_module'], $fields['id_workspace']);
 
         $color = (!isset($color) || $color == ploopi\skin::get()->values['bgline2']) ? ploopi\skin::get()->values['bgline1'] : ploopi\skin::get()->values['bgline2'];
         $timestp = ploopi\date::timestamp2local($fields['timestp']);
@@ -477,7 +465,7 @@ if ($booSystemP4)
                         ?>
                     </div>
                     <div class="system_tickets_title" id="tickets_title_<?php echo $fields['id']; ?>" <?php if (empty($fields['status'])) echo 'style="font-weight:bold;"'; ?>>
-                        <?php echo strip_tags($fields['title'], '<b><strong><i><u><span>'); ?>
+                        <?php echo ploopi\ticket::displaytitle($fields['title']); ?>
                     </div>
                 </div>
             </div>

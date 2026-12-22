@@ -95,14 +95,31 @@ if (!empty($_POST['historyoption']))
             header("Content-Disposition: attachment; filename=actionlog.csv");
             header("Pragma: public");
 
-            echo "\"date\";\"time\";\"ip\";\"id_user\";\"user\";\"id_workspace\";\"workspace\";\"id_module\";\"module\";\"id_action\";\"action\";\"record\"\r\n";
+            // tocsv() : guillemets doublés, formule neutralisée (nom de compte, objet de l'action…)
+            $arrExport = array();
             while($row = ploopi\user_action_log::getdb()->fetchrow())
             {
-                foreach($row as &$value) $value = str_replace('"', '\"', $value);
                 $date_local = ploopi\date::timestamp2local($row['timestp']);
 
-                echo "\"{$date_local['date']}\";\"{$date_local['time']}\";\"{$row['ip']}\";\"{$row['id_user']}\";\"{$row['user']}\";\"{$row['id_workspace']}\";\"{$row['workspace']}\";{$row['id_module']};\"{$row['module']}\";\"{$row['id_action']}\";\"{$row['action']}\";\"".addslashes($row['id_record'])."\"\r\n";
+                $arrExport[] = array(
+                    'date' => $date_local['date'],
+                    'time' => $date_local['time'],
+                    'ip' => $row['ip'],
+                    'id_user' => $row['id_user'],
+                    'user' => $row['user'],
+                    'id_workspace' => $row['id_workspace'],
+                    'workspace' => $row['workspace'],
+                    'id_module' => $row['id_module'],
+                    'module' => $row['module'],
+                    'id_action' => $row['id_action'],
+                    'action' => $row['action'],
+                    'record' => $row['id_record']
+                );
             }
+
+            // Sans ligne, tocsv() ne rend pas d'en-tête
+            if (empty($arrExport)) echo '"date";"time";"ip";"id_user";"user";"id_workspace";"workspace";"id_module";"module";"id_action";"action";"record"'."\r\n";
+            else echo ploopi\arr::tocsv($arrExport, array('strFieldSep' => ';', 'strLineSep' => "\r\n", 'booClean' => false));
 
             ploopi\system::kill();
         break;

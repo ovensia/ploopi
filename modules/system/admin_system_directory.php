@@ -70,7 +70,7 @@ if (!isset($arrFilter['ploopi_last_connection_1'])) $arrFilter['ploopi_last_conn
 if (!isset($arrFilter['ploopi_last_connection_2'])) $arrFilter['ploopi_last_connection_2'] = '';
 
 // Enregistrement SESSION
-$_SESSION['system']['directoryform'] = $arrFilter;
+ploopi\session::set(array('system', 'directoryform'), $arrFilter);
 
 if ($booSystemP4)
 {

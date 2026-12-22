@@ -35,9 +35,18 @@ include_once './modules/doc/class_docfolder.php';
 // Contrôles
 if(empty($_GET['id_folder'])) { echo ''; ploopi\system::kill(); }
 
+ploopi\module::init('doc', false, false, false);
+
+$intIdFolder = is_numeric($_GET['id_folder']) ? (int) $_GET['id_folder'] : 0;
+
+/**
+ * Le dossier doit appartenir à l'instance annoncée, seule contrôlée par include/backend.php,
+ * et à un espace visible : même règle que le lien public d'un document (doc_ispublicfolder).
+ */
 $objFolder = new docfolder();
-if(!$objFolder->open($_GET['id_folder'])
-    || $objFolder->fields['foldertype'] != 'public'
+if(!$objFolder->open($intIdFolder)
+    || !doc_incontext($objFolder->fields, isset($_REQUEST['ploopi_moduleid']) ? (int) $_REQUEST['ploopi_moduleid'] : 0)
+    || !doc_ispublicfolder($objFolder->fields)
     || !$objFolder->fields['allow_feeds']
     || !$objFolder->fields['published'])
 {
@@ -47,10 +56,11 @@ if(!$objFolder->open($_GET['id_folder'])
 }
 
 // Format du flux (RSS / ATOM)
-$format = (empty($_GET['format'])) ? 'atom' : strtolower($_GET['format']);
+// Deux valeurs, qui nomment aussi le cache
+$format = isset($_GET['format']) && is_string($_GET['format']) && strtolower($_GET['format']) == 'rss' ? 'rss' : 'atom';
 
 // Mise en cache
-$objCache = new ploopi\cache(md5('doc_feeds_folder_'.$format.'_'.$_GET['id_folder']), 300);
+$objCache = new ploopi\cache(md5('doc_feeds_folder_'.$format.'_'.$intIdFolder), 300);
 $objCache->set_groupe('module_doc_feeds_'.$objFolder->fields['id_workspace'].'_'.$objFolder->fields['id_module']);  // Attribution d'un groupe spécifique pour le cache pour permettre un clean précis
 
 // Vidage du buffer
@@ -58,8 +68,6 @@ ploopi\buffer::clean();
 
 if (!$objCache->start())
 {
-    ploopi\module::init('doc', false, false, false);
-
     // ploopi\feed échappe lui-même les valeurs (déjà en UTF-8) : les passer brutes
     $objDocFeed = new ploopi\feed($format == 'rss' ? ploopi\feed::RSS : ploopi\feed::ATOM);
     $objDocFeed->setLink(_PLOOPI_BASEPATH.'/'.ploopi\str::urlrewrite('backend.php?format='.($format == 'rss' ? 'rss' : 'atom').'&ploopi_moduleid='.$objFolder->fields['id_module'].'&id_folder='.$objFolder->fields['id'], doc_getrewriterules(), $objFolder->fields['name'].'.xml',null,true));
@@ -81,7 +89,7 @@ if (!$objCache->start())
         OR          parents LIKE '%,{$objFolder->fields['id']}'
         OR          id = '{$objFolder->fields['id']}')
         AND         foldertype = 'public'
-        AND         published = 1
+        AND         ".doc_folder_getsqlpublished($objFolder->fields['id_module'], 'ploopi_mod_doc_folder')."
     ";
     $sql_folder = ploopi\db::get()->query($select);
 

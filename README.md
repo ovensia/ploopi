@@ -12,9 +12,10 @@ GED, wiki, formulaires, planning, réservations, annuaire, requêtes sur la base
 Tout le fonctionnel est apporté par des modules installables depuis le backoffice.
 
 La connexion se fait par identifiant et mot de passe, ou, au choix dès l'installation,
-auprès d'un fournisseur d'identité (SSO) : OpenID Connect (ProConnect, Keycloak,
-LemonLDAP::NG…, avec PKCE et double authentification exigible) ou reverse proxy SSO
-qui transmet l'identité dans des en-têtes.
+auprès d'un fournisseur d'identité (SSO) : OpenID Connect (Keycloak, LemonLDAP::NG…,
+avec PKCE et double authentification exigible ; ProConnect est prévu mais pas encore
+qualifié sur sa plateforme d'intégration) ou reverse proxy SSO qui transmet l'identité
+dans des en-têtes.
 
 Site historique : http://www.ploopi.org/
 
@@ -35,15 +36,25 @@ Guide pas à pas : [`docker/LISEZMOI.md`](docker/LISEZMOI.md).
 
 | | |
 |---|---|
-| [Déploiement](doc/deploiement.md) | installation manuelle (Apache + PHP 8.1–8.5 + MariaDB), configuration, mises à jour, sauvegardes |
+| [Déploiement](doc/deploiement.md) | installation manuelle (Apache + PHP 8.1–8.5 + MariaDB), configuration, raccordement facultatif à un SSO, mises à jour, sauvegardes |
 | [Développement](doc/developpement.md) | environnement DDEV, modules, tests, scripts de `tools/`, conventions |
+| [Sessions](doc/sessions.md) | verrou de session, écritures par API, contexte de requête ; mettre à niveau un module métier |
 | [Événements RabbitMQ](doc/events.md) | outbox transactionnelle, workers, suivi système et extension aux modules métiers |
 | [Authentification SSO](doc/sso/README.md) | modes OpenID Connect et reverse proxy, configuration, comptes, journalisation ; [Keycloak de développement](doc/sso/keycloak.md) |
 | [API REST](doc/api.md) | clés d’accès, ressources en lecture, tableau de bord système, OpenAPI et extension par module |
+| [Sécurité](SECURITY.md) | signaler une faille en privé, versions corrigées |
 | [Licence](doc/licence.md) | GPL-2.0-or-later, composants tiers, contributions |
 | [Référence technique](doc/reference.md) | architecture et API du socle et des modules |
 
 Captures d'écran : [`screenshots/`](screenshots/).
+
+## Sécurité
+
+Le code fait l'objet de relectures de sécurité régulières, assistées par plusieurs modèles
+d'IA de deux éditeurs, et les corrections retenues sont accompagnées de tests automatisés.
+Ces relectures ne remplacent pas un audit indépendant.
+
+Signaler une faille en privé, versions maintenues : [`SECURITY.md`](SECURITY.md).
 
 ## Licence
 

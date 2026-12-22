@@ -153,7 +153,7 @@ class webedit_article extends ploopi\data_object
         $db = ploopi\db::get();
 
         // mise à jour de la position des autres articles de la rubrique
-        $db->query("UPDATE `".$this->gettablename()."` SET position = position - 1 WHERE position > {$this->fields['position']} AND id_heading = {$this->fields['id_heading']}");
+        $db->query("UPDATE `".$this->gettablename()."` SET position = position - 1 WHERE position > ".(int) $this->fields['position']." AND id_heading = ".(int) $this->fields['id_heading']);
 
         // si brouillon, suppression de l'article associé
         if ($this->gettablename() == 'ploopi_mod_webedit_article_draft')
@@ -164,9 +164,9 @@ class webedit_article extends ploopi\data_object
         else
         {
             // suppression des sauvegardes
-            $db->query("DELETE FROM ploopi_mod_webedit_article_backup WHERE id_article = {$this->fields['id']}");
+            $db->query("DELETE FROM ploopi_mod_webedit_article_backup WHERE id_article = ".(int) $this->fields['id']);
             // suppression des commentaires
-            $db->query("DELETE FROM ploopi_mod_webedit_article_comment WHERE id_article = {$this->fields['id']}");
+            $db->query("DELETE FROM ploopi_mod_webedit_article_comment WHERE id_article = ".(int) $this->fields['id']);
 
             // suppression de l'index
             ploopi\search_index::remove(_WEBEDIT_OBJECT_ARTICLE_PUBLIC, $this->fields['id']);
@@ -227,8 +227,7 @@ class webedit_article extends ploopi\data_object
 
                     SET     article.position = draft.position
                     WHERE   article.id = draft.id
-                    AND     draft.id_heading = {$this->fields['id_heading']}
-                    ";
+                    AND     draft.id_heading = ".(int) $this->fields['id_heading'];
 
             $db->query($sql);
 
@@ -245,7 +244,7 @@ class webedit_article extends ploopi\data_object
         $db = ploopi\db::get();
 
         // Suppression des docs rattachés à l'article (on les récrée par la suite)
-        $db->query("DELETE FROM ploopi_mod_webedit_docfile WHERE id_article = {$this->fields['id']}");
+        $db->query("DELETE FROM ploopi_mod_webedit_docfile WHERE id_article = ".(int) $this->fields['id']);
 
         // Recherche des liens vers des documents (du module doc)
         preg_match_all('/index-quick\.php[^\"]+docfile_md5id=([a-z0-9]{32})/i', ploopi\str::html_entity_decode($this->fields['content']), $arrMatches);
@@ -275,7 +274,7 @@ class webedit_article extends ploopi\data_object
         }
 
         // Suppression des objets rattachés à l'article (on les récrée par la suite)
-        $db->query("DELETE FROM ploopi_mod_webedit_article_object WHERE id_article = {$this->fields['id']}");
+        $db->query("DELETE FROM ploopi_mod_webedit_article_object WHERE id_article = ".(int) $this->fields['id']);
 
         // Recherche des objets insérés
         if (preg_match_all('@\[\[(\d+),(\d+)(,([^/]+))?/([^\]]*)\]\]@i', ploopi\str::html_entity_decode($this->fields['content']), $arrMatches) !== false)
@@ -301,7 +300,7 @@ class webedit_article extends ploopi\data_object
 
 
         // suppression des liens article-tags existants
-        $sql = "DELETE FROM ploopi_mod_webedit_article_tag WHERE id_article = {$this->fields['id']}";
+        $sql = "DELETE FROM ploopi_mod_webedit_article_tag WHERE id_article = ".(int) $this->fields['id'];
         $db->query($sql);
 
         // récupération des tags
@@ -309,7 +308,7 @@ class webedit_article extends ploopi\data_object
         $tags = array_keys($tags);
         foreach($tags as $tag)
         {
-            $select = "SELECT id FROM ploopi_mod_webedit_tag WHERE tag = '".$db->addslashes($tag)."' AND id_module = {$this->fields['id_module']}";
+            $select = "SELECT id FROM ploopi_mod_webedit_tag WHERE tag = '".$db->addslashes($tag)."' AND id_module = ".(int) $this->fields['id_module'];
             $rs = $db->query($select);
             if (!($row = $db->fetchrow($rs)))
             {

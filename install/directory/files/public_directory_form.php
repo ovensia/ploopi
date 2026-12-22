@@ -34,7 +34,7 @@
  * Formulaire de modification d'un contact
  */
 
-unset($_SESSION['directory']['contact_photopath']);
+ploopi\session::del(array('directory', 'contact_photopath'));
 
 // Reset de la demande de suppression de photo
 if (!empty($directory_contact->fields['id'])) ploopi\session::setvar("deletephoto_{$directory_contact->fields['id']}", 0);

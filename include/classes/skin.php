@@ -965,11 +965,11 @@ class skin
         if (!empty($intIdPage) && is_numeric($intIdPage)) $array['options']['page'] = $intIdPage;
 
         // Sauvegarde du tri + page en session
-        $_SESSION['ploopi']['arrays'][$strArrayId] = array(
+        session::set(array('ploopi', 'arrays', $strArrayId), array(
             'orderby' => $array['orderby'],
             'sort' => $array['sort'],
             'page' => $array['options']['page'],
-        );
+        ));
 
         $objSV->save($array);
 
@@ -1311,7 +1311,8 @@ class skin
                             if (!empty($v['link']) || !empty($v['onclick']))
                             {
                                 $onclick = (empty($v['onclick'])) ? '' : "onclick=\"{$v['onclick']}\"";
-                                $title = (empty($v['description'])) ? '' : 'title="'.strip_tags($v['description']).'"';
+                                // Déjà échappée ou non selon l'appelant : ses entités sont gardées, un guillemet ne sort pas de l'attribut
+                                $title = (empty($v['description'])) ? '' : 'title="'.htmlspecialchars(strip_tags($v['description']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false).'"';
                                 ?>
                                 <a class="ploopi_explorer_link" href="<?php echo $v['link']; ?>" <?php echo $title ; ?> <?php echo $onclick ; ?> <?php echo $option; ?>>
                                 <?php

@@ -143,6 +143,23 @@ switch($http_host)
         define ('_PLOOPI_SESSION_HANDLER', 'php'); // php, db, memcached, file
 
         /**
+         * Attente maximale du verrou de session, en secondes (gestionnaires db et memcached).
+         * Deux requêtes d'une même session se suivent : la seconde attend la première.
+         * Passé ce délai, elle est servie sans écrire la session.
+         */
+
+        define ('_PLOOPI_SESSION_LOCKTIME', 60);
+
+        /**
+         * Libération anticipée du verrou de session pour les modules qui se déclarent prêts
+         * (constante « _NOMDUMODULE_SESSION » de leur include/global.php) : leurs écrans et leurs
+         * opérations s'exécutent sans retenir les autres requêtes de l'utilisateur.
+         * false : le verrou est tenu pendant toute la requête, comme pour les autres modules.
+         */
+
+        define ('_PLOOPI_SESSION_RELEASE', true);
+
+        /**
          * Niveau de compression des sessions de 0 à 9.
          * Uniquement pour les gestionnaires propres à Ploopi.
          * 0 = aucune compression (consommation CPU allégée)
@@ -319,29 +336,24 @@ switch($http_host)
         define ('_PLOOPI_PUBLIC_URL', '<PUBLIC_URL>');
 
         /**
+         * Hôtes acceptés en plus de celui de _PLOOPI_PUBLIC_URL et des domaines déclarés en
+         * clair dans les espaces (séparés par des virgules ou des espaces, port ignoré) :
+         * adresse IP du serveur, nom interne, supervision. Une requête dont l'entête Host
+         * n'est déclaré nulle part est refusée (400) ; localhost l'est toujours.
+         */
+        define ('_PLOOPI_TRUSTED_HOSTS', '');
+
+        /**
          * Durée de validité, en secondes, du lien de confirmation « mot de passe oublié »
          */
         define ('_PLOOPI_LOSTPASSWORD_DELAY', 3600);
 
         /**
-         * Active ou non les jetons
+         * Active ou non les jetons anti-CSRF.
+         * Un jeton par session, renouvelé à la connexion et à la déconnexion.
          */
 
         define ('_PLOOPI_TOKEN', true);
-
-        /**
-         * Durée maximum de validité d'un jeton.
-         * Passé ce délai, le jeton est considérée comme invalide et l'utilisateur est déconnecté.
-         */
-
-        define ('_PLOOPI_TOKENTIME', _PLOOPI_SESSIONTIME); // time in second
-
-        /**
-         * Nombre maximum de jetons.
-         * Un chiffre trop faible peut être gênant en utilisation multi-onglet.
-         */
-
-        define ('_PLOOPI_TOKENMAX', 200);
 
         /**
          * Content-Security-Policy (doc/deploiement.md) :
@@ -364,7 +376,7 @@ switch($http_host)
          *           comportement historique et la valeur par défaut.
          *
          * 'oidc'  : fédération d'identités OpenID Connect. Ploopi joue le rôle
-         *           de "Relaying Party" auprès d'un ou plusieurs portails SSO.
+         *           de "Relying Party" auprès d'un ou plusieurs portails SSO.
          *           L'application est jointe directement par les utilisateurs
          *           et doit donc être exposée en HTTPS avec un certificat
          *           serveur.
@@ -377,8 +389,19 @@ switch($http_host)
          *
          * Dans les modes 'oidc' et 'proxy', Ploopi n'authentifie plus mais
          * conserve l'intégralité de la gestion des comptes, des espaces, des
-         * rôles et des droits. L'appariement se fait sur le champ
-         * ploopi_user.sso_uid (matricule).
+         * rôles et des droits. L'appariement se fait sur le couple
+         * (ploopi_user.sso_provider, ploopi_user.sso_uid) : le portail et le
+         * matricule qu'il publie.
+         *
+         * Toute autre valeur est journalisée et refuse toute authentification
+         * (mot de passe compris) : elle ne rouvre pas le mode 'local'.
+         *
+         * Un hôte n'a qu'un mode. Pour servir deux populations par des solutions de nature
+         * différente (fédération OpenID Connect pour l'extérieur, Reverse Proxy pour le
+         * réseau interne), prévoir deux hôtes du même code, chacun avec sa section de
+         * switch($http_host) et son mode, ou un raccordement unique sur le portail qui
+         * fédère l'autre. Les cas de raccordement et l'ordre de mise en place sont
+         * détaillés dans doc/deploiement.md § 12.
          */
 
         define ('_PLOOPI_AUTH_MODE', '<AUTH_MODE>');
@@ -392,11 +415,26 @@ switch($http_host)
          * Clés attendues :
          *
          *   label          Libellé affiché à l'utilisateur
+         *   portail        Portail d'appariement des comptes (ploopi_user.sso_provider),
+         *                  64 caractères au plus. Défaut : la clé du fournisseur. Les
+         *                  entrées qui désignent le même fournisseur d'identité (même
+         *                  realm, exigences d'authentification différentes) déclarent
+         *                  la même valeur : un compte n'est ouvert que par son portail
          *   discovery      URL de découverte (.../.well-known/openid-configuration)
          *   issuer         Émetteur attendu ; laisser vide pour retenir celui
          *                  annoncé par le document de découverte
          *   client_id      Identifiant client fourni par les administrateurs SSO
          *   client_secret  Secret client fourni par les administrateurs SSO (50 caractères minimum)
+         *   token_endpoint_auth_method  Authentification du client au point d'accès
+         *                  des jetons : 'client_secret_basic' (défaut, entête HTTP
+         *                  Basic, identifiant et secret encodés selon la RFC 6749),
+         *                  'client_secret_post' (secret dans le corps, attendu par
+         *                  ProConnect ; à retenir aussi pour un portail qui ne
+         *                  décode pas l'entête Basic) ou 'none' (client public)
+         *   use_pkce       false pour ne pas envoyer de défi PKCE (code_challenge),
+         *                  à réserver à un portail qui refuse ces paramètres. Défaut : true
+         *   logout_confirm false pour ne pas ajouter confirm=1 (attendu par
+         *                  LemonLDAP::NG) à l'appel de déconnexion. Défaut : true
          *   scopes         Portées demandées ; 'openid' est ajouté d'office
          *   claim_uid      Revendication portant le matricule (ou l'adresse
          *                  électronique). Un chemin pointé lit dans un objet :
@@ -426,13 +464,17 @@ switch($http_host)
          *                    kid          identifiant de clé publié dans le JWKS de l'application
          *
          * ProConnect (portées et revendications : partenaires.proconnect.gouv.fr ;
-         * algorithme de signature RS256 à choisir à l'enregistrement) :
+         * algorithme de signature RS256 à choisir à l'enregistrement). Raccordement
+         * à qualifier sur la plateforme d'intégration avant la production ; si elle
+         * refuse le défi PKCE (erreur Y000400), ajouter 'use_pkce' => false :
          *
          *     'proconnect' => array(
          *         'label'            => 'ProConnect',
          *         'discovery'        => '...',   // URL de découverte communiquée à l'inscription
          *         'client_id'        => '...',
          *         'client_secret'    => '...',
+         *         'token_endpoint_auth_method' => 'client_secret_post',
+         *         'logout_confirm'   => false,
          *         'scopes'           => array('openid', 'email', 'given_name', 'usual_name', 'uid', 'idp_id', 'custom'),
          *         'claim_uid'        => 'custom.matricule',
          *         'claim_provider'   => 'idp_id',
@@ -462,6 +504,39 @@ switch($http_host)
          *         )
          *     )
          * ));
+         *
+         * Deux populations, deux portails (par exemple utilisateurs d'Internet et
+         * utilisateurs d'un réseau interne), même application : une entrée par portail.
+         * Chaque entrée est, par défaut, son propre portail d'appariement (ici « internet »
+         * et « interne ») : un même identifiant publié par les deux désigne deux comptes.
+         * L'URL de retour est la même et se déclare auprès des deux portails ; un visiteur
+         * vise l'un ou l'autre par ?ploopi_sso_provider=internet|interne.
+         *
+         * define ('_PLOOPI_AUTH_PROVIDERS', array(
+         *     'internet' => array(
+         *         'label'          => 'Portail Internet',
+         *         'discovery'      => 'https://sso.exemple.org/.well-known/openid-configuration',
+         *         'client_id'      => 'APP-PLOOPI-EXT',
+         *         'client_secret'  => '...',
+         *         'claim_uid'      => 'uid',
+         *         'claim_provider' => 'origine'
+         *     ),
+         *     'interne' => array(
+         *         'label'          => 'Portail du réseau interne',
+         *         'discovery'      => 'https://sso.interne.example.org/.well-known/openid-configuration',
+         *         'client_id'      => 'APP-PLOOPI-INT',
+         *         'client_secret'  => '...',
+         *         'claim_uid'      => 'matricule',
+         *         'claim_provider' => 'rattachement'
+         *     )
+         * ));
+         *
+         * Deux entrées pour un même fournisseur d'identité — même annuaire, exigences
+         * différentes — déclarent la même option 'portail' et ouvrent donc les mêmes
+         * comptes :
+         *
+         *     'carte_agent'  => array('label' => 'Carte agent',   'portail' => 'interne', 'acr_required' => array('loa-5'), ...),
+         *     'mot_de_passe' => array('label' => 'Mot de passe',  'portail' => 'interne', ...)
          */
 
         define ('_PLOOPI_AUTH_PROVIDERS', array());
@@ -498,11 +573,15 @@ switch($http_host)
          *   trusted_proxies  Adresses des Reverse Proxies SSO autorisés à
          *                    joindre l'application. Chaque entrée peut être une
          *                    adresse exacte, une notation CIDR (10.0.0.0/24) ou
-         *                    un préfixe avec joker (10.0.0.*).
+         *                    un préfixe avec joker (10.0.0.* ou 10.0.*.*),
+         *                    le joker en fin de règle seulement (une règle
+         *                    comme 10.*.0.1 est ignorée et journalisée).
          *                    Une liste vide refuse toutes les requêtes (le mode
          *                    proxy exige d'être configuré) ; '0.0.0.0/0' ouvre
          *                    volontairement, pour le développement seulement.
-         *   logout_url       URL de déconnexion du Reverse Proxy, facultative
+         *   logout_url       URL de déconnexion du Reverse Proxy, facultative :
+         *                    appelée à la déconnexion lorsque le paramètre
+         *                    système system_sso_logout_mode vaut 'logout'
          */
 
         define ('_PLOOPI_AUTH_PROXY', array(

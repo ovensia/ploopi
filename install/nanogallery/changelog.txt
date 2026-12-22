@@ -1,3 +1,25 @@
+== Module NANOGALLERY - version 1.6.11 ===============================================
+
+2026-12-21  Ovensia
+
+* Sécurité : les réglages d'une galerie sont contrôlés à l'enregistrement (liste des
+  champs, couleurs, nombres, noms d'effets) et échappés à l'affichage ; une valeur
+  invalide laisse la précédente. Titres, noms d'album et de fichier affichés comme texte.
+* Sécurité : une galerie ne montre que les images d'un dossier que l'arbre propose
+  (public, publié, dans l'espace du module ou un de ses sous-espaces). Affichage, onglets
+  de réglages et objet d'article limités aux galeries de l'instance.
+* La description d'une galerie s'enregistre de nouveau.
+* Modifier une galerie exige l'action « Modifier », ou d'en être l'auteur avec l'action
+  « Créer ». Une modification ne change plus l'auteur.
+
+== Module NANOGALLERY - version 1.6.10 ===============================================
+
+2026-12-18  Ovensia
+
+* Le module se déclare prêt pour la libération anticipée du verrou de session
+  (_NANOGALLERY_SESSION) : ses écrans et ses opérations ne retiennent plus les autres
+  requêtes de l'utilisateur. Il n'écrivait déjà rien directement en session.
+
 == Module NANOGALLERY - version 1.6.9 ================================================
 
 2026-10-17  Ovensia <stephane@ovensia.fr>

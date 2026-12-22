@@ -48,6 +48,11 @@ include_once './include/classes/data_object.php';
 
 class booking_event extends ploopi\data_object
 {
+    /**
+     * Nombre maximal d'occurrences d'une demande périodique : au-delà, la demande est refusée
+     */
+    const MAX_OCCURRENCES = 1000;
+
     private $details;
 
     private $subresources;
@@ -83,11 +88,14 @@ class booking_event extends ploopi\data_object
     /**
      * Enregistre l'événement
      *
-     * @return int id de la ressource
+     * @return int id de la ressource, false si la périodicité dépasse le nombre d'occurrences admis
      */
 
     public function save()
     {
+        // Refus avant toute écriture : jamais de demande tronquée
+        if ($this->hastoomanyoccurrences()) return false;
+
         $db = ploopi\db::get();
 
         if ($this->new)
@@ -200,8 +208,7 @@ class booking_event extends ploopi\data_object
         {
             foreach($this->subresources as $intIdSR) {
                 if (!empty($intIdSR) && is_numeric($intIdSR)) {
-                    $db->query($sql = "REPLACE INTO ploopi_mod_booking_event_subresource VALUES({$this->fields['id']}, {$intIdSR})");
-                    echo $sql;
+                    $db->query("REPLACE INTO ploopi_mod_booking_event_subresource VALUES({$this->fields['id']}, ".((int) $intIdSR).")");
                 }
             }
         }
@@ -210,10 +217,39 @@ class booking_event extends ploopi\data_object
     }
 
     /**
+     * Indique si la périodicité demandée dépasse le nombre d'occurrences admis (MAX_OCCURRENCES,
+     * première date comprise). La date de fin vient du formulaire.
+     *
+     * @return boolean true si la demande est à refuser
+     */
+    public function hastoomanyoccurrences()
+    {
+        if (empty($this->fields['periodicity']) || empty($this->details['periodicity_end_date'])) return false;
+
+        // Durée de la période, en jours et en mois (mêmes règles que save())
+        switch ($this->fields['periodicity'])
+        {
+            case 'day': $intDays = 1; $intMonths = 0; break;
+            case 'week': $intDays = 7; $intMonths = 0; break;
+            case 'month': $intDays = 0; $intMonths = 1; break;
+            case 'year': $intDays = 0; $intMonths = 12; break;
+            default: return false;
+        }
+
+        $intBegin = ploopi\date::timestamp2unixtimestamp(ploopi\date::local2timestamp($this->details['timestp_begin_d'], sprintf("%02d:%02d:00", $this->details['timestp_begin_h'], $this->details['timestp_begin_m'])));
+        $intPeriodEnd = ploopi\date::timestamp2unixtimestamp(substr(ploopi\date::local2timestamp($this->details['periodicity_end_date']), 0, 8).'235959');
+
+        // La première occurrence en trop commence-t-elle avant la fin de la période ?
+        return mktime(date('G', $intBegin), (int) date('i', $intBegin), (int) date('s', $intBegin), date('n', $intBegin) + $intMonths * self::MAX_OCCURRENCES, date('j', $intBegin) + $intDays * self::MAX_OCCURRENCES, date('Y', $intBegin)) < $intPeriodEnd;
+    }
+
+    /**
      * Détermine si un événement est valide, c'est à dire qu'il n'y a pas de collision avec un événement déjà validé
      */
     public function isvalid($booValidated = true)
     {
+        if ($this->hastoomanyoccurrences()) return false;
+
         if (!empty($this->details)) {
 
             // timestp mysql de la demande principale
@@ -336,8 +372,6 @@ class booking_event extends ploopi\data_object
                         while ($intUxTs < $intUxTsPeriodEnd)
                         {
                             $intUxTs2 = mktime($arrEnd['ho'], $arrEnd['mi'], $arrEnd['se'], $arrEnd['m'] + $m, $arrEnd['d'], $arrEnd['y']);
-
-                            echo '<br />'.date('d/m/Y', $intUxTs).' -> '.date('d/m/Y', $intUxTs2);
 
                             // Recherche des événments validés dans l'intervalle
                             $arrEvents = booking_get_events(

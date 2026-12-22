@@ -54,7 +54,7 @@ switch($op)
     break;
 }
 
-$intReplyId = isset($_REQUEST['record_id']) && is_numeric($_REQUEST['record_id']) ? $_REQUEST['record_id'] : null;
+// $intReplyId : réponse ouverte et contrôlée par public.php, null pour une nouvelle réponse
 
 $strVarName = formsForm::getVarName($objForm->fields['id']).'_save';
 ploopi\session::setvar($strVarName, null);

@@ -234,11 +234,24 @@ abstract class error
     }
 
     /**
-     * Ecrit un message dans le syslog avec le contexte (utilisateur, espace, module, ip, sid, host, uri)
+     * Ecrit un message dans le syslog avec le contexte (utilisateur, espace, module, ip, session, host, uri)
      * @param int $priority
      * @param string $message
      */
     public static function syslog($priority, $message)
+    {
+        syslog($priority, self::syslogline($message));
+    }
+
+    /**
+     * Ligne de journal d'un message, sans secret : la session n'y figure que par une empreinte
+     * (son identifiant permettrait de la rejouer), $_GET (déchiffré, donc jeton anti-CSRF compris)
+     * par ses seules clés, et l'URI sans sa chaîne de requête. Les caractères de contrôle sont
+     * retirés.
+     * @param string $message
+     * @return string
+     */
+    public static function syslogline($message)
     {
         $arrIp = ip::get();
 
@@ -246,12 +259,12 @@ abstract class error
         $w = isset($_SESSION['ploopi']['workspaceid']) ? $_SESSION['ploopi']['workspaceid'] : '';
         $m = isset($_SESSION['ploopi']['moduleid']) ? $_SESSION['ploopi']['moduleid'] : '';
         $ip = empty($arrIp) ? '' : current($arrIp);
-        $sid = session_id();
-        $uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
+        $sid = session_id() === '' ? '' : substr(hash('sha256', session_id()), 0, 12);
+        $uri = isset($_SERVER['REQUEST_URI']) ? strtok($_SERVER['REQUEST_URI'], '?') : '';
         $host = isset($_SERVER['HTTP_HOST'])? $_SERVER['HTTP_HOST'] : '';
-        $get = isset($_GET) ? urldecode(http_build_query($_GET)) : '';
+        $get = empty($_GET) || !is_array($_GET) ? '' : implode(',', array_keys($_GET));
 
-        syslog($priority, "ploopi:{$message} - u:{$u} w:{$w} m:{$m} ip:{$ip} sid:{$sid} host:{$host} uri:{$uri} get:{$get}");
+        return preg_replace('/[\x00-\x1F\x7F]+/', ' ', "ploopi:{$message} - u:{$u} w:{$w} m:{$m} ip:{$ip} sid:{$sid} host:{$host} uri:{$uri} get:{$get}");
     }
 
 }

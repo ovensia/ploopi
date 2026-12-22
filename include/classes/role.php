@@ -59,14 +59,14 @@ class role extends data_object
         $db->query("
             DELETE
             FROM    ploopi_role_action
-            WHERE   id_role = {$this->fields['id']}
+            WHERE   id_role = ".((int) $this->fields['id'])."
         ");
 
         foreach($actions as $key => $id_action)
         {
             $role_action = new role_action();
             $role_action->fields['id_role'] = $this->fields['id'];
-            $role_action->fields['id_action'] = $id_action;
+            $role_action->fields['id_action'] = (int) $id_action;
             $role_action->fields['id_module_type'] = $id_module_type;
             $role_action->save();
         }
@@ -80,7 +80,7 @@ class role extends data_object
     {
         $db = db::get();
 
-        $delete = "DELETE FROM ploopi_role_action WHERE id_role = ".$this->fields['id'];
+        $delete = "DELETE FROM ploopi_role_action WHERE id_role = ".((int) $this->fields['id']);
         $db->query($delete);
 
         parent::delete();
@@ -108,7 +108,7 @@ class role extends data_object
                     ON          ploopi_role_action.id_action = ploopi_mb_action.id_action
                     AND         ploopi_role_action.id_module_type = ploopi_mb_action.id_module_type
 
-                    WHERE       ploopi_role_action.id_role = {$this->fields['id']}
+                    WHERE       ploopi_role_action.id_role = ".((int) $this->fields['id'])."
 
                     ORDER BY    ploopi_mb_action.label
                     ";

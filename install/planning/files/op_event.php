@@ -61,6 +61,8 @@ switch($ploopi_op)
         include_once './modules/planning/classes/class_planning_event.php';
         include_once './modules/planning/classes/class_planning_event_detail.php';
 
+        $strError = '';
+
         if (!empty($_GET['planning_event_detail_id'])) // mise à jour
         {
             $objEventDetail = new planning_event_detail();
@@ -72,10 +74,10 @@ switch($ploopi_op)
                 if ($objEvent->open($objEventDetail->fields['id_event']) && planning_event_ismodifiable($objEvent->fields))
                 {
                     // Seuls les champs saisis : propriétaire et cloisonnement ne viennent pas du formulaire
-                    $objEvent->setvalues(array_diff_key($_POST, array_flip(array('planning_event_id', 'planning_event_id_user', 'planning_event_id_workspace', 'planning_event_id_module'))), 'planning_event_');
+                    $objEvent->setvalues(planning_form_values($_POST, 'planning_event_', array('object')), 'planning_event_');
                     $objEvent->save();
 
-                    $objEventDetail->setresources($_POST['_planning_eventresource_id']);
+                    $objEventDetail->setresources(planning_filter_resources(isset($_POST['_planning_eventresource_id']) ? $_POST['_planning_eventresource_id'] : null));
                     $objEventDetail->fields['timestp_begin'] = ploopi\date::local2timestamp($_POST['_planning_event_timestp_begin_d'], sprintf("%02d:%02d:00", $_POST['_planning_event_timestp_begin_h'], $_POST['_planning_event_timestp_begin_m']));
                     $objEventDetail->fields['timestp_end'] = ploopi\date::local2timestamp($_POST['_planning_event_timestp_begin_d'], sprintf("%02d:%02d:00", $_POST['_planning_event_timestp_end_h'], $_POST['_planning_event_timestp_end_m']));
                     $objEventDetail->save();
@@ -84,20 +86,26 @@ switch($ploopi_op)
         }
         else  // création
         {
-            if (ploopi\acl::isactionallowed(_PLANNING_ADD_EVENT) && !empty($_POST['_planning_event_timestp_begin_d']) && !empty($_POST['planning_event_object']) && !empty($_POST['_planning_eventresource_id']))
+            $arrPlanningResources = planning_filter_resources(isset($_POST['_planning_eventresource_id']) ? $_POST['_planning_eventresource_id'] : null);
+
+            if (ploopi\acl::isactionallowed(_PLANNING_ADD_EVENT) && !empty($_POST['_planning_event_timestp_begin_d']) && !empty($_POST['planning_event_object']) && !empty($arrPlanningResources))
             {
                 $objEvent = new planning_event();
 
-                $objEvent->setvalues($_POST, 'planning_event_');
+                // Seuls les champs saisis
+                $objEvent->setvalues(planning_form_values($_POST, 'planning_event_', array('object', 'periodicity')), 'planning_event_');
                 $objEvent->setdetails($_POST, '_planning_event_');
-                $objEvent->setresources($_POST['_planning_eventresource_id']);
+                $objEvent->setresources($arrPlanningResources);
 
                 $objEvent->setuwm();
-                $objEvent->save();
+
+                // Périodicité au-delà du nombre d'occurrences admis : refusée, rien n'est enregistré
+                if ($objEvent->hastoomanyoccurrences()) $strError = '&planning_error=periodicity';
+                else $objEvent->save();
             }
         }
 
-        ploopi\output::redirect('admin-light.php?ploopi_op=planning_refresh');
+        ploopi\output::redirect('admin-light.php?ploopi_op=planning_refresh'.$strError);
     break;
 
 
@@ -167,7 +175,8 @@ switch($ploopi_op)
             case 'planning_event_detail_open':
                 if (!empty($_GET['planning_event_detail_id']) && is_numeric($_GET['planning_event_detail_id']) && $objEventDetail->open($_GET['planning_event_detail_id']))
                 {
-                    if (!$objEvent->open($objEventDetail->fields['id_event'])) ploopi\system::kill();
+                    // Un événement affiché dans le planning seulement (instance et espace)
+                    if (!$objEvent->open($objEventDetail->fields['id_event']) || !planning_event_isvisible($objEvent->fields)) ploopi\system::kill();
                 }
                 else ploopi\system::kill();
 
@@ -212,7 +221,7 @@ switch($ploopi_op)
                                 ?>
                                 <em class="ploopi_checkbox ploopi_checkbox_zone" data-checkbox="_planning_eventresource_id<?php echo $strResourceType[0].$row['id']; ?>">
                                     <input type="checkbox" name="_planning_eventresource_id[<?php echo $strResourceType; ?>][<?php echo $row['id']; ?>]" id="_planning_eventresource_id<?php echo $strResourceType[0].$row['id']; ?>" value="<?php echo $row['id']; ?>" <?php if ($booChecked) echo 'checked="checked"'; ?>/>
-                                    <img style="background-color:<?php echo $row['color']; ?>;" src="./modules/planning/img/ico_<?php echo $strResourceType; ?>.png" />
+                                    <img style="background-color:<?php echo ploopi\str::htmlentities($row['color']); ?>;" src="./modules/planning/img/ico_<?php echo $strResourceType; ?>.png" />
                                     <?php echo ploopi\str::htmlentities($row['label']); ?>
                                 </em>
                                 <?php
@@ -240,7 +249,7 @@ switch($ploopi_op)
                                 {
                                     ?>
                                     <em style="display:block;">
-                                        <img style="background-color:<?php echo $row['color']; ?>;" src="./modules/planning/img/ico_<?php echo $strResourceType; ?>.png" />
+                                        <img style="background-color:<?php echo ploopi\str::htmlentities($row['color']); ?>;" src="./modules/planning/img/ico_<?php echo $strResourceType; ?>.png" />
                                         <?php echo ploopi\str::htmlentities($row['label']); ?>
                                     </em>
                                     <?php

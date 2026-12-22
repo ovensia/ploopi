@@ -391,6 +391,17 @@ $strPage = $funcGestion();
 T::contient('témoin : l\'administrateur voit la gestion du contenu', 'Gestion du contenu', $strPage);
 T::contient('témoin : et la rubrique privée', 'Interne', $strPage);
 
+/**
+ * Module prêt (_WEBEDIT_SESSION) : l'écran s'exécute session refermée. La rubrique
+ * choisie, écrite par ploopi\session::set(), est retrouvée à la page suivante.
+ */
+H::req('/admin.php?headingid='.$intRubPrivee.'&ploopi_env='.urlencode(H::env()));
+$arrRep = H::req('/admin.php?ploopi_env='.urlencode(H::env()));
+T::contient('module prêt : la rubrique choisie est retrouvée à la page suivante', 'value="Interne"', $arrRep['body']);
+H::req('/admin.php?headingid='.$intRubPublique.'&ploopi_env='.urlencode(H::env()));
+$arrRep = H::req('/admin.php?ploopi_env='.urlencode(H::env()));
+T::contient('module prêt : et une autre rubrique, choisie ensuite', 'value="Actualites"', $arrRep['body']);
+
 H::reset();
 H::req('/admin.php', 'ploopi_login='.$strLoginB5.'&ploopi_password='.urlencode($strMdpB5));
 $strPage = $funcGestion();

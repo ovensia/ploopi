@@ -60,8 +60,8 @@ switch($op)
     break;
 }
 
-if (!empty($_GET['directoryTabItem'])) $_SESSION['directory']['directoryTabItem'] = $_GET['directoryTabItem'];
-if (empty($_SESSION['directory']['directoryTabItem'])) $_SESSION['directory']['directoryTabItem'] = 'tabFavorites';
+if (!empty($_GET['directoryTabItem'])) ploopi\session::set(array('directory', 'directoryTabItem'), $_GET['directoryTabItem']);
+if (empty($_SESSION['directory']['directoryTabItem'])) ploopi\session::set(array('directory', 'directoryTabItem'), 'tabFavorites');
 
 echo ploopi\skin::get()->create_pagetitle(ploopi\str::htmlentities($_SESSION['ploopi']['modulelabel']));
 

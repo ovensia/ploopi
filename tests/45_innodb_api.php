@@ -94,6 +94,20 @@ foreach ($arrApiNextUpdates as $strApiVersion => $strApiUpdate) ploopi\schema::u
 T::eq('une table métier sans préfixe est convertie', 'InnoDB', db()->query("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'api_test_legacy'")->fetch_assoc()['ENGINE']);
 T::eq('version avancée après la migration', _PLOOPI_VERSION, db()->query('SELECT version FROM ploopi_module_type WHERE id = 1')->fetch_assoc()['version']);
 T::eq('la donnée est préservée', 'conservé', db()->query('SELECT label FROM api_test_legacy')->fetch_assoc()['label']);
+// Instance déjà en 2.3.0 : la 2.3.1 seule lui ajoute ploopi_user.sso_provider
+// (la description de la métabase est retirée aussi, sinon son INSERT IGNORE ne prouverait rien)
+db()->query('ALTER TABLE ploopi_user DROP COLUMN sso_provider');
+db()->query("DELETE FROM ploopi_mb_field WHERE tablename = 'ploopi_user' AND name = 'sso_provider'");
+db()->query("UPDATE ploopi_module_type SET version = '2.3.0' WHERE id = 1");
+try {
+    ploopi\schema::upgrade(PLOOPI_ROOT.'/install/system/update_ploopi_2.3.1.sql', '2.3.1');
+} finally {
+    // Les suites suivantes supposent la colonne présente, même si la migration a échoué
+    if (!db()->query("SHOW COLUMNS FROM ploopi_user LIKE 'sso_provider'")->num_rows) db()->query("ALTER TABLE ploopi_user ADD COLUMN sso_provider VARCHAR(64) NOT NULL DEFAULT ''");
+}
+T::eq('2.3.0 vers 2.3.1 : colonne sso_provider ajoutée', 1, (int) db()->query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ploopi_user' AND COLUMN_NAME = 'sso_provider'")->fetch_assoc()['n']);
+T::eq('2.3.0 vers 2.3.1 : version avancée', '2.3.1', db()->query('SELECT version FROM ploopi_module_type WHERE id = 1')->fetch_assoc()['version']);
+T::eq('2.3.0 vers 2.3.1 : champ décrit dans la métabase', 1, (int) db()->query("SELECT COUNT(*) AS n FROM ploopi_mb_field WHERE tablename = 'ploopi_user' AND name = 'sso_provider'")->fetch_assoc()['n']);
 T::eq('une reprise ne convertit rien', array(), ploopi\schema::innodb());
 db()->begin_transaction();
 db()->query("UPDATE api_test_legacy SET label = 'annulé' WHERE id = 1");

@@ -44,6 +44,71 @@ include_once './modules/dbreport/classes/class_dbreport.php';
 define('_DBREPORT_CSP', true);
 
 /**
+ * Le module n'écrit en session que par l'API du socle (ploopi\session::set() / del() /
+ * setflag()) : ses écrans et ses opérations s'exécutent sans tenir le verrou de session
+ * (ploopi\session::moduleready, cf. doc/developpement.md)
+ */
+define('_DBREPORT_SESSION', true);
+
+/**
+ * Identifiant reçu par une opération ou un écran, lu une seule fois, dans une seule source.
+ *
+ * L'identifiant se lit dans la source de l'action (l'URL, ou le corps POST pour les fenêtres
+ * ouvertes en POST), et c'est l'entier rendu ici qui sert au contrôle comme au traitement.
+ * Une demande dont
+ *
+ * @param string $strKey nom du paramètre
+ * @param boolean $booPost true si l'action lit le corps POST, false si elle lit l'URL
+ * @return int|null|false identifiant, null s'il est absent, false s'il est invalide ou ambigu
+ */
+
+function dbreport_request_id($strKey, $booPost = false)
+{
+    $arrSource = $booPost ? $_POST : $_GET;
+    $arrAutre = $booPost ? $_GET : $_POST;
+
+    $mixId = isset($arrSource[$strKey]) ? $arrSource[$strKey] : '';
+
+    // Autre source : absente, ou strictement identique
+    if (isset($arrAutre[$strKey]) && $arrAutre[$strKey] !== $mixId) return false;
+
+    if ($mixId === '') return null;
+
+    // Entier positif écrit en chiffres : ni tableau, ni « 1e3 », ni espace
+    if (!is_string($mixId) || !is_numeric($mixId) || !preg_match('/^[0-9]{1,18}$/D', $mixId)) return false;
+
+    return (int) $mixId;
+}
+
+/**
+ * Valeurs d'un formulaire destinées à setvalues(), réduites aux champs que ce formulaire
+ * porte : une liste de champs admis, sans égard à la casse, comme les noms de colonnes en
+ * SQL.
+ *
+ * @param array $arrValues valeurs du formulaire ($_POST)
+ * @param string $strPrefix préfixe des champs de l'objet
+ * @param array $arrFields champs du formulaire (noms de colonnes, sans préfixe)
+ * @param string $strFamily début commun d'autres champs admis (« chart_ »), '' si aucun
+ * @return array valeurs préfixées des seuls champs admis
+ */
+
+function dbreport_form_values($arrValues, $strPrefix, $arrFields, $strFamily = '')
+{
+    $arrFiltered = array();
+    $intPrefixLength = strlen($strPrefix);
+
+    foreach ($arrValues as $strKey => $mixValue)
+    {
+        $strKey = (string) $strKey;
+        $strField = strtolower(substr($strKey, $intPrefixLength));
+        if (strncmp($strKey, $strPrefix, $intPrefixLength) !== 0) continue;
+        if (in_array($strField, $arrFields, true) || ($strFamily !== '' && strpos($strField, $strFamily) === 0)) $arrFiltered[$strPrefix.$strField] = $mixValue;
+    }
+
+    return $arrFiltered;
+}
+
+/**
  * L'utilisateur courant peut-il consulter ou exécuter la requête ?
  *
  * Règle de la liste des requêtes (public_query_list.php) : requêtes de l'instance

@@ -38,8 +38,9 @@ if (!ploopi\acl::isactionallowed(ploopi\news2\tools::ACTION_MANAGECAT)) {
 }
 
 // Récupération du modèle
-$newscat = new ploopi\news2\news2cat();
-if (!empty($_GET['id']) && is_numeric($_GET['id']) && $newscat->open($_GET['id'])) { ; } else {
+$newscat = ploopi\news2\tools::openCategory($_GET['id'] ?? null, $this->getModuleId());
+if (is_null($newscat)) {
+	$newscat = new ploopi\news2\news2cat();
 	$newscat->init_description();
 }
 

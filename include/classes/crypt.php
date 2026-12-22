@@ -69,8 +69,15 @@ abstract class crypt {
     }
 
     /**
-     * Injecte le jeton courant dans une url existante
-     * Notamment utilisé lors de la redirection vers une URL interne après la phase d'identification de l'utilisation
+     * Injecte le jeton courant dans l'URL d'où vient l'utilisateur qui se connecte
+     *
+     * Seul un écran est repris de cette URL, jamais une opération :
+     * - en clair, seul le contexte est repris (menu, espace, instance, « public » ou « admin ») ;
+     * - chiffrée, donc produite par le serveur (lien d'un courriel, page d'une session expirée), ses
+     *   paramètres sont repris, sauf « ploopi_op » et une action « op_* » d'un contrôleur de module.
+     *
+     * @param string $url URL de provenance
+     * @return string URL munie du jeton de la session
      */
 
     public static function urltoken($url)
@@ -84,11 +91,16 @@ abstract class crypt {
         // Détection de la présence d'une URL déjà chiffrée !
         if (isset($arrParams['ploopi_url']) && $arrParams['ploopi_url'] != '') {
             // On décode l'URL
-            parse_str($query = cipher::singleton()->decrypt($arrParams['ploopi_url']), $arrParams);
+            parse_str((string) cipher::singleton()->decrypt($arrParams['ploopi_url']), $arrParams);
 
-            // On reconstruit l'URL complète décodée
-            $url = (isset($arrParsedURL['scheme']) ? "{$arrParsedURL['scheme']}://" : '').(isset($arrParsedURL['host']) ? $arrParsedURL['host'] : '').(isset($arrParsedURL['port']) ? ":{$arrParsedURL['port']}" : '')."{$arrParsedURL['path']}".(empty($query) ? '' : "?{$query}").(isset($arrParsedURL['fragment']) ? "#{$arrParsedURL['fragment']}" : '');
+            unset($arrParams['ploopi_op']);
+            if (isset($arrParams['action']) && (!is_string($arrParams['action']) || preg_match('@(^|/)op_@i', $arrParams['action']))) unset($arrParams['action']);
         }
+        else $arrParams = array_filter(array_intersect_key($arrParams, array_flip(array('ploopi_mainmenu', 'ploopi_workspaceid', 'ploopi_moduleid', 'ploopi_action', 'ploopi_env'))), 'is_string');
+
+        // On reconstruit l'URL complète décodée
+        $query = http_build_query($arrParams);
+        $url = (isset($arrParsedURL['scheme']) ? "{$arrParsedURL['scheme']}://" : '').(isset($arrParsedURL['host']) ? $arrParsedURL['host'] : '').(isset($arrParsedURL['port']) ? ":{$arrParsedURL['port']}" : '').(isset($arrParsedURL['path']) ? $arrParsedURL['path'] : '').($query === '' ? '' : "?{$query}").(isset($arrParsedURL['fragment']) ? "#{$arrParsedURL['fragment']}" : '');
 
         $ploopi_mainmenu = $ploopi_workspaceid = $ploopi_moduleid = $ploopi_action = null;
 

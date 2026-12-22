@@ -134,7 +134,9 @@ ploopi\skin::get()->display_array($columns, $values, 'array_ownmodules', array('
 
 echo ploopi\skin::get()->close_simplebloc();
 
-if ($op == 'modify' && !empty($_GET['moduleid']) && is_numeric($_GET['moduleid']))
+// Seulement une instance de cet espace (comme l'enregistrement)
+$arrModifyModules = $workspace->getmodules();
+if ($op == 'modify' && !empty($_GET['moduleid']) && is_numeric($_GET['moduleid']) && isset($arrModifyModules[$_GET['moduleid']]) && $arrModifyModules[$_GET['moduleid']]['instanceworkspace'] == $workspaceid)
 {
     $module = new ploopi\module();
     $module->open($_GET['moduleid']);

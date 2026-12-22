@@ -1,3 +1,37 @@
+== Module DBREPORT - version 2.1.15 ===================================================
+
+2026-12-21  Ovensia
+
+* Sécurité : « Fonction appliquée », le signe % n'est plus remplacé à l'intérieur d'une
+  chaîne. DATE_FORMAT(%, '%d/%m/%Y') donne désormais le résultat attendu.
+* Les formulaires d'une requête, du tableau croisé et du graphique n'enregistrent que
+  leurs champs.
+* Opération dbreport_canvas2png retirée : l'écran exporte ses graphiques dans le
+  navigateur.
+* Export et webservice n'admettent que les formats prévus, servis sous leur type exact.
+  L'export CSV neutralise les valeurs qu'un tableur lirait comme des formules.
+* L'identifiant de webservice d'une requête est unique : celui d'une autre requête est
+  refusé avec un message.
+
+== Module DBREPORT - version 2.1.14 ===================================================
+
+2026-12-18  Ovensia
+
+* Le module se déclare prêt pour la libération anticipée du verrou de session
+  (_DBREPORT_SESSION) : ses écrans et ses opérations ne retiennent plus les autres
+  requêtes de l'utilisateur. Il n'écrivait déjà rien directement en session.
+
+== Module DBREPORT - version 2.1.13 ===================================================
+
+2026-12-17  Ovensia
+
+* Sécurité : chaque identifiant (requête, champ, table) est lu une seule fois, dans la
+  source de l'opération, et l'objet contrôlé est celui que l'opération traite. Une
+  demande ambiguë, ou un identifiant qui n'est pas un entier, est refusé.
+* Un champ ou une table ne se traite que dans sa propre requête.
+* L'écran de modification d'une requête applique la règle de la liste : requête de
+  l'instance courante, dans un espace visible.
+
 == Module DBREPORT - version 2.1.12 ===================================================
 
 2026-11-07  Ovensia <stephane@ovensia.fr>

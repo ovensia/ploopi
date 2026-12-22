@@ -62,7 +62,7 @@ if ($_SESSION['ploopi']['modules'][$menu_moduleid]['doc_viewfoldersinblock'])
     if (!ploopi\acl::isadmin() && !ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, $_SESSION['ploopi']['workspaceid'], $menu_moduleid))
     {
         // Publié (ou propriétaire)
-        $arrWhere['published'] = "(f.published = 1 OR f.id_user = {$_SESSION['ploopi']['userid']})";
+        $arrWhere['published'] = '('.doc_folder_getsqlpublished($menu_moduleid)." OR f.id_user = {$_SESSION['ploopi']['userid']})";
 
         // Prioriétaire
         $arrWhere['visibility']['user'] = "f.id_user = {$_SESSION['ploopi']['userid']}";

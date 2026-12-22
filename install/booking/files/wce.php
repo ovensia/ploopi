@@ -65,7 +65,7 @@ if (isset($object))
         // $url = webedit_get_url();
         $url = "index.php?headingid={$headingid}&articleid={$articleid}";
 
-        $_SESSION['booking'][$booking_moduleid]['article_url'] = $url;
+        ploopi\session::set(array('booking', $booking_moduleid, 'article_url'), $url);
 
         // Récupération du paramètre "op"
         $op = (empty($_REQUEST['op'])) ? '' : $_REQUEST['op'];

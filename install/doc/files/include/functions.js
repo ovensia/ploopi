@@ -173,21 +173,19 @@ function doc_fckexplorer_switch_folder(idfolder, ploopi_op)
         dataType: 'json',
         success: function (json, status) {
 
-            fb = jQuery('#doc_filebrowser')[0];
-            fb.innerHTML = '';
+            var fb = jQuery('#doc_filebrowser').empty();
 
-            for (i=0;i<json.length;i++)
-            {
-                var filesize = Math.round(parseInt(json[i]['size'],10)/1024);
-
-                fb.innerHTML +=     '<a class="doc_fckexplorer_vignette" href="javascript:void(0);" onclick="javascript:doc_fckexplorer_selectfile(\''+json[i]['url']+'\', \''+json[i]['name']+'\', \''+json[i]['urldecod']+'\');">'+
-                                        '<img style="height:75px;" src="index-quick.php?ploopi_op=doc_image_get&docfile_md5id='+json[i]['md5id']+'&version='+json[i]['version']+'&width=125&height=75" />'+
-                                        '<div style="font-weight:bold;">'+json[i]['name']+'</div>'+
-                                        '<div>'+filesize+' ko</div>'+
-                                    '</a>';
-
-            }
-
+            // Le nom d'un document vient de son auteur : posé comme texte et comme paramètre, jamais dans du HTML
+            jQuery.each(json, function (i, file) {
+                jQuery('<a class="doc_fckexplorer_vignette" href="javascript:void(0);"></a>')
+                    .on('click', function () { doc_fckexplorer_selectfile(file.url, file.name, file.urldecod); })
+                    .append(
+                        jQuery('<img style="height:75px;" />').attr('src', 'index-quick.php?ploopi_op=doc_image_get&docfile_md5id='+file.md5id+'&version='+file.version+'&width=125&height=75'),
+                        jQuery('<div style="font-weight:bold;"></div>').text(file.name),
+                        jQuery('<div></div>').text(Math.round(parseInt(file.size, 10)/1024)+' ko')
+                    )
+                    .appendTo(fb);
+            });
         }
     });
 }

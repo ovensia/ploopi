@@ -308,6 +308,27 @@ else
     T::vrai('rubrique : attribut rendu sans guillemet double brut', strpos(preg_replace('/="[^"]*"/', '', $strAttrs), '"') === false, $strAttrs);
 }
 
+define('NG_IMG_A', str_repeat('a', 32));
+define('NG_IMG_B', str_repeat('b', 32));
+
+// La liste des galeries lit les tables de la GED : créées si le module doc n'est pas installé
+$arrTablesDoc = array();
+foreach (array('ploopi_mod_doc_file', 'ploopi_mod_doc_folder') as $strTable)
+{
+    if (db()->query("SHOW TABLES LIKE '{$strTable}'")->num_rows) continue;
+    $strSql = file_get_contents(PLOOPI_ROOT.'/install/doc/structure.sql');
+    preg_match('/CREATE TABLE IF NOT EXISTS `'.$strTable.'` \(.*?;/s', $strSql, $arrMatches);
+    db()->query($arrMatches[0]);
+    $arrTablesDoc[] = $strTable;
+}
+register_shutdown_function(function() use ($arrTablesDoc) {
+    try {
+        db()->query("DELETE FROM ploopi_mod_doc_file WHERE md5id IN ('".NG_IMG_A."', '".NG_IMG_B."')");
+        db()->query('DELETE FROM ploopi_mod_doc_folder WHERE id IN (88801, 88802)');
+        foreach ($arrTablesDoc as $strTable) db()->query("DROP TABLE IF EXISTS {$strTable}");
+    } catch (Throwable $objErreur) { }
+});
+
 T::section('nanogallery : sans le module spcolor');
 /**
  * spcolor (sélecteur de couleurs) n'est pas livré avec le dépôt : le module ne
@@ -357,25 +378,12 @@ T::vrai('temoin : il supprime une galerie de son instance', !mod_existe('ploopi_
 T::section('nanogallery : titres et descriptions des images');
 /**
  * op_saveimg enregistrait le titre et la description de tout identifiant posté, quelle
- * que soit sa galerie. Une image par galerie, dans le dossier de la GED de chacune ;
- * la table des fichiers de la GED est créée si le module doc n'est pas installé.
+ * que soit sa galerie. Une image par galerie, dans le dossier de la GED de chacune.
  */
-define('NG_IMG_A', str_repeat('a', 32));
-define('NG_IMG_B', str_repeat('b', 32));
-
-$booTableDoc = (bool)db()->query("SHOW TABLES LIKE 'ploopi_mod_doc_file'")->num_rows;
-if (!$booTableDoc)
-{
-    $strSql = file_get_contents(PLOOPI_ROOT.'/install/doc/structure.sql');
-    preg_match('/CREATE TABLE IF NOT EXISTS `ploopi_mod_doc_file` \(.*?;/s', $strSql, $arrMatches);
-    db()->query($arrMatches[0]);
-}
-register_shutdown_function(function() use ($booTableDoc) {
-    try {
-        if ($booTableDoc) db()->query("DELETE FROM ploopi_mod_doc_file WHERE md5id IN ('".NG_IMG_A."', '".NG_IMG_B."')");
-        else db()->query('DROP TABLE IF EXISTS ploopi_mod_doc_file');
-    } catch (Throwable $objErreur) { }
-});
+// Dossiers publics de l'espace : une galerie ne montre que ceux-là
+db()->query('DELETE FROM ploopi_mod_doc_folder WHERE id IN (88801, 88802)');
+foreach (array(88801, 88802) as $intDossier)
+    db()->query("INSERT INTO ploopi_mod_doc_folder (id, name, foldertype, parents, published, id_folder, id_user, id_workspace, id_module) VALUES ({$intDossier}, 'DOSSIER{$intDossier}', 'public', '0', 1, 0, 2, 2, 0)");
 
 mod_reinitialiser();
 db()->query('UPDATE ploopi_mod_nanogallery SET id_folder = 88801 WHERE id = '.NG_A);

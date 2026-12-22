@@ -31,6 +31,13 @@
  */
 
 /**
+ * Le module n'écrit en session que par l'API du socle (ploopi\session::set() / del() /
+ * setvar()) : ses écrans et ses opérations system_… s'exécutent sans tenir le verrou de
+ * session (ploopi\session::moduleready, cf. doc/developpement.md)
+ */
+define('_SYSTEM_SESSION', true);
+
+/**
  * Objet : Espace de travail
  */
 define ('_SYSTEM_OBJECT_WORKSPACE',     1);

@@ -103,7 +103,8 @@ class serializedvar
         }
         elseif (session::get_usemc())
         {
-            session::get_mc()->set('var_'.session_id().'_'.$this->strId, $data);
+            // Durée de vie bornée : memcached n'a pas de ramasse-miettes de session
+            session::get_mc()->set('var_'.session_id().'_'.$this->strId, $data, max((int) _PLOOPI_SESSIONTIME, defined('_PLOOPI_SESSION_MAXLIFETIME') ? (int) _PLOOPI_SESSION_MAXLIFETIME : 0, 86400));
         }
         else
         {

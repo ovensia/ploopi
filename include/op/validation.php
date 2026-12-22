@@ -33,15 +33,15 @@
 switch($ploopi_op)
 {
     case 'validation_select_user':
-        if (empty($_GET['validation_id'])) ploopi\system::kill();
+        if (empty($_GET['validation_id']) || !is_string($_GET['validation_id'])) ploopi\system::kill();
 
-        if (!isset($_SESSION['ploopi']['validation'][$_GET['validation_id']])) $_SESSION['ploopi']['validation'][$_GET['validation_id']] = array('users_selected' => array(), 'groups_selected' => array());
+        if (!isset($_SESSION['ploopi']['validation'][$_GET['validation_id']])) ploopi\session::set(array('ploopi', 'validation', $_GET['validation_id']), array('users_selected' => array(), 'groups_selected' => array()));
 
-        if (isset($_GET['user_id'])) $_SESSION['ploopi']['validation'][$_GET['validation_id']]['users_selected'][$_GET['user_id']] = $_GET['user_id'];
-        if (isset($_GET['group_id'])) $_SESSION['ploopi']['validation'][$_GET['validation_id']]['groups_selected'][$_GET['group_id']] = $_GET['group_id'];
+        if (isset($_GET['user_id']) && ploopi\userselect::isallowed('user', $_GET['user_id'])) ploopi\session::set(array('ploopi', 'validation', $_GET['validation_id'], 'users_selected', $_GET['user_id']), $_GET['user_id']);
+        if (isset($_GET['group_id']) && ploopi\userselect::isallowed('group', $_GET['group_id'])) ploopi\session::set(array('ploopi', 'validation', $_GET['validation_id'], 'groups_selected', $_GET['group_id']), $_GET['group_id']);
 
-        if (isset($_GET['remove_user_id'])) unset($_SESSION['ploopi']['validation'][$_GET['validation_id']]['users_selected'][$_GET['remove_user_id']]);
-        if (isset($_GET['remove_group_id'])) unset($_SESSION['ploopi']['validation'][$_GET['validation_id']]['groups_selected'][$_GET['remove_group_id']]);
+        if (isset($_GET['remove_user_id'])) ploopi\session::del(array('ploopi', 'validation', $_GET['validation_id'], 'users_selected', $_GET['remove_user_id']));
+        if (isset($_GET['remove_group_id'])) ploopi\session::del(array('ploopi', 'validation', $_GET['validation_id'], 'groups_selected', $_GET['remove_group_id']));
 
 
         // ploopi4 : sélection en pastilles

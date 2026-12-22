@@ -44,6 +44,13 @@
 define('_PLANNING_CSP', true);
 
 /**
+ * Le module n'écrit en session que par l'API du socle (ploopi\session::set() / del() /
+ * setvar()) : ses écrans et ses opérations s'exécutent sans tenir le verrou de session
+ * (ploopi\session::moduleready, cf. doc/developpement.md)
+ */
+define('_PLANNING_SESSION', true);
+
+/**
  * Action : Ajout d'un événement
  */
 define ('_PLANNING_ADD_EVENT',   10);
@@ -145,6 +152,27 @@ function planning_get_resources()
     }
 
     return $arrResource;
+}
+
+/**
+ * Ressources postées par le formulaire d'un événement, réduites à celles qu'il propose
+ * (planning_get_resources)
+ *
+ * @param mixed $mixResources tableau posté : type (user, group) => identifiants
+ * @return array type => identifiants admis
+ */
+function planning_filter_resources($mixResources)
+{
+    $arrResult = array();
+    if (!is_array($mixResources)) return $arrResult;
+
+    foreach(planning_get_resources() as $strType => $arrAllowed)
+    {
+        if (empty($mixResources[$strType]) || !is_array($mixResources[$strType])) continue;
+        foreach($mixResources[$strType] as $mixId) if (is_numeric($mixId) && isset($arrAllowed[(int) $mixId])) $arrResult[$strType][(int) $mixId] = (int) $mixId;
+    }
+
+    return $arrResult;
 }
 
 function planning_get_events($arrResources, $intTimepstpBegin = null, $intTimepstpEnd = null)
@@ -269,11 +297,29 @@ function planning_setcookie($arrSearchPattern)
 }
 
 /**
+ * L'événement figure-t-il dans le planning de l'utilisateur courant ?
+ *
+ * Même règle que planning_get_events() : l'instance courante, et un espace dont elle montre
+ * les données (ploopi\system::viewworkspaces()). Un identifiant venu de la requête ne
+ * désigne ni l'événement d'une autre instance, ni, dans une instance partagée, celui d'un
+ * espace dont le planning n'est pas affiché.
+ *
+ * @param array $arrEvent champs de l'événement
+ * @return boolean true si l'événement est visible
+ */
+
+function planning_event_isvisible($arrEvent)
+{
+    return isset($arrEvent['id_module'], $arrEvent['id_workspace'])
+        && $arrEvent['id_module'] == $_SESSION['ploopi']['moduleid']
+        && in_array((int) $arrEvent['id_workspace'], array_map('intval', explode(',', ploopi\system::viewworkspaces())), true);
+}
+
+/**
  * L'utilisateur courant peut-il modifier ou supprimer l'événement ?
  *
  * Règle de l'interface : l'action « ajouter un événement » (10) donne la main sur les
- * événements du planning. L'événement doit en outre appartenir à l'instance courante :
- * un identifiant ne désigne pas l'événement d'une autre instance.
+ * événements du planning, ceux qui y sont affichés (planning_event_isvisible).
  *
  * @param array $arrEvent champs de l'événement
  * @return boolean true si l'événement est modifiable
@@ -281,7 +327,33 @@ function planning_setcookie($arrSearchPattern)
 
 function planning_event_ismodifiable($arrEvent)
 {
-    return ploopi\acl::isactionallowed(_PLANNING_ADD_EVENT)
-        && isset($arrEvent['id_module']) && $arrEvent['id_module'] == $_SESSION['ploopi']['moduleid'];
+    return ploopi\acl::isactionallowed(_PLANNING_ADD_EVENT) && planning_event_isvisible($arrEvent);
+}
+
+/**
+ * Valeurs d'un formulaire destinées à setvalues(), réduites aux champs que ce formulaire
+ * porte : une liste de champs admis, sans égard à la casse, comme les noms de colonnes en
+ * SQL. La clé, le contexte (utilisateur, espace, instance) et l'état de traitement d'un
+ * événement ne viennent pas de la requête.
+ *
+ * @param array $arrValues valeurs du formulaire ($_POST)
+ * @param string $strPrefix préfixe des champs de l'objet
+ * @param array $arrFields champs du formulaire (noms de colonnes, sans préfixe)
+ * @return array valeurs préfixées des seuls champs admis
+ */
+
+function planning_form_values($arrValues, $strPrefix, $arrFields)
+{
+    $arrFiltered = array();
+    $intPrefixLength = strlen($strPrefix);
+
+    foreach ($arrValues as $strKey => $mixValue)
+    {
+        $strKey = (string) $strKey;
+        $strField = strtolower(substr($strKey, $intPrefixLength));
+        if (strncmp($strKey, $strPrefix, $intPrefixLength) === 0 && in_array($strField, $arrFields, true)) $arrFiltered[$strPrefix.$strField] = $mixValue;
+    }
+
+    return $arrFiltered;
 }
 ?>

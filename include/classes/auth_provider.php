@@ -68,6 +68,12 @@ class auth_provider
     private $arrDiscovery = null;
 
     /**
+     * Portées déclarées autrement qu'en tableau (remplacées par openid)
+     * @var bool
+     */
+    private $booScopesInvalides = false;
+
+    /**
      * Instances déjà construites, indexées par identifiant
      * @var array
      */
@@ -86,10 +92,18 @@ class auth_provider
         $this->arrConfig = array_merge(
             array(
                 'label'          => $strId,
+                // Portail d'appariement des comptes (ploopi_user.sso_provider) ; à défaut, l'identifiant
+                'portail'        => '',
                 'discovery'      => '',
                 'issuer'         => '',
                 'client_id'      => '',
                 'client_secret'  => '',
+                // Authentification du client au point d'accès des jetons
+                'token_endpoint_auth_method' => 'client_secret_basic',
+                // PKCE dans la demande d'autorisation
+                'use_pkce'       => true,
+                // confirm=1 à la déconnexion (LemonLDAP::NG) ; false pour un autre portail
+                'logout_confirm' => true,
                 'scopes'         => array('openid'),
                 'claim_uid'      => 'SSO_UID',
                 'claim_provider' => 'SSO_RATTACHEMENT',
@@ -113,7 +127,9 @@ class auth_provider
             is_array($this->arrConfig['request_object']) ? $this->arrConfig['request_object'] : array()
         );
 
-        if (!is_array($this->arrConfig['scopes'])) $this->arrConfig['scopes'] = array('openid');
+        // Portées mal déclarées : signalées par validate(), seule openid est demandée
+        $this->booScopesInvalides = !is_array($this->arrConfig['scopes']);
+        if ($this->booScopesInvalides) $this->arrConfig['scopes'] = array('openid');
 
         // Le scope openid est obligatoire en OpenID Connect
         if (!in_array('openid', $this->arrConfig['scopes'])) array_unshift($this->arrConfig['scopes'], 'openid');
@@ -184,6 +200,114 @@ class auth_provider
      * @return string
      */
     public function getid() { return $this->strId; }
+
+    /**
+     * Méthodes d'authentification du client acceptées pour token_endpoint_auth_method
+     * (RFC 7591 § 2) : secret en HTTP Basic, secret dans le corps, aucune (client public).
+     */
+    const CLIENT_AUTH_METHODS = array('client_secret_basic', 'client_secret_post', 'none');
+
+    /**
+     * Méthode d'authentification du client au point d'accès des jetons.
+     *
+     * ProConnect attend le secret dans le corps (client_secret_post) ; Keycloak et
+     * LemonLDAP::NG acceptent les deux. Une valeur inconnue est journalisée et ramenée
+     * au défaut, client_secret_basic.
+     *
+     * @return string une valeur de self::CLIENT_AUTH_METHODS
+     */
+    public function getclientauthmethod()
+    {
+        $mixMethod = $this->arrConfig['token_endpoint_auth_method'];
+
+        if (is_string($mixMethod) && in_array($mixMethod, self::CLIENT_AUTH_METHODS, true)) return $mixMethod;
+
+        if ($mixMethod !== '' && $mixMethod !== null) {
+            error::syslog(LOG_WARNING, "SSO (OIDC) : token_endpoint_auth_method inconnue pour le fournisseur « {$this->strId} », client_secret_basic retenue");
+        }
+
+        return 'client_secret_basic';
+    }
+
+    /**
+     * Contrôle la configuration du fournisseur, sans appel réseau.
+     *
+     * Les erreurs empêchent toute authentification par ce fournisseur : elles sont
+     * journalisées à la première utilisation, et le visiteur reçoit « service
+     * indisponible ». Les avertissements sont journalisés sans bloquer. La découverte
+     * et les clés du portail se vérifient avec tools/test_oidc_live.php.
+     *
+     * @return array array('erreurs' => string[], 'avertissements' => string[])
+     */
+    public function validate()
+    {
+        $arrErreurs = array();
+        $arrAvertissements = array();
+
+        $strDiscovery = is_string($this->arrConfig['discovery']) ? trim($this->arrConfig['discovery']) : '';
+        $arrUrl = $strDiscovery === '' ? false : @parse_url($strDiscovery);
+
+        if ($strDiscovery === '') $arrErreurs[] = 'discovery absente';
+        elseif (!is_array($arrUrl) || empty($arrUrl['host']) || !in_array(strtolower(isset($arrUrl['scheme']) ? $arrUrl['scheme'] : ''), array('http', 'https'), true)) $arrErreurs[] = 'discovery n\'est pas une URL http(s)';
+        elseif (strtolower($arrUrl['scheme']) !== 'https' && !in_array(strtolower($arrUrl['host']), array('localhost', '127.0.0.1', '[::1]'), true)) $arrAvertissements[] = 'discovery en http hors poste local : le portail n\'est pas authentifié par TLS';
+
+        if (!is_string($this->arrConfig['client_id']) || trim($this->arrConfig['client_id']) === '') $arrErreurs[] = 'client_id absent';
+
+        $mixMethod = $this->arrConfig['token_endpoint_auth_method'];
+        if (!is_string($mixMethod) || !in_array($mixMethod, self::CLIENT_AUTH_METHODS, true)) {
+            $arrErreurs[] = 'token_endpoint_auth_method inconnue (attendu : '.implode(', ', self::CLIENT_AUTH_METHODS).')';
+        }
+        elseif ($mixMethod === 'none') {
+            if (!$this->usespkce()) $arrErreurs[] = 'client public (token_endpoint_auth_method none) sans PKCE : le code d\'autorisation suffirait à obtenir les jetons';
+        }
+        else {
+            $strSecret = is_string($this->arrConfig['client_secret']) ? $this->arrConfig['client_secret'] : '';
+            if ($strSecret === '') $arrErreurs[] = 'client_secret absent';
+            elseif (strlen($strSecret) < 32) $arrAvertissements[] = 'client_secret de moins de 32 caractères';
+        }
+
+        if ($this->booScopesInvalides) $arrAvertissements[] = 'scopes n\'est pas un tableau : seule la portée openid est demandée';
+
+        if (!empty($this->arrConfig['request_object']['enabled'])) {
+            $strCle = (string) $this->arrConfig['request_object']['private_key'];
+            if ($strCle === '' || !is_readable($strCle)) $arrErreurs[] = 'request_object activé sans clé privée lisible';
+            if (!in_array($this->arrConfig['request_object']['alg'], array('RS256', 'RS384', 'RS512'), true)) $arrErreurs[] = 'request_object : algorithme non pris en charge (RS256, RS384 ou RS512)';
+        }
+
+        return array('erreurs' => $arrErreurs, 'avertissements' => $arrAvertissements);
+    }
+
+    /**
+     * Indique si la demande d'autorisation porte un défi PKCE.
+     *
+     * PKCE reste actif sauf désactivation explicite (use_pkce à false), à réserver à un
+     * portail qui refuse les paramètres code_challenge.
+     *
+     * @return bool
+     */
+    public function usespkce()
+    {
+        return $this->arrConfig['use_pkce'] !== false;
+    }
+
+    /**
+     * Portail d'appariement des comptes (ploopi_user.sso_provider).
+     *
+     * Un compte n'est ouvert que par le portail auquel il est lié. Plusieurs entrées de
+     * _PLOOPI_AUTH_PROVIDERS qui désignent le même fournisseur d'identité (même realm, avec
+     * des exigences d'authentification différentes) déclarent la même valeur « portail » :
+     * elles publient les mêmes identifiants pour les mêmes personnes. À défaut, chaque entrée
+     * est son propre portail.
+     *
+     * @return string
+     */
+    public function getportail()
+    {
+        $strPortail = is_string($this->arrConfig['portail']) ? trim($this->arrConfig['portail']) : '';
+
+        // Borné à la colonne ploopi_user.sso_provider (64 caractères)
+        return mb_substr($strPortail !== '' ? $strPortail : (string) $this->strId, 0, 64);
+    }
 
     /**
      * Lit une revendication, par son nom ou par un chemin pointé dans un objet

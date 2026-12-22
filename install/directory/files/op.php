@@ -289,13 +289,16 @@ if ($_SESSION['ploopi']['connected'])
                     if ($directory_heading->open($_POST['directory_heading_id'])) $directory_contact->fields['id_heading'] = $_POST['directory_heading_id'];
                 }
 
-                $directory_contact->setvalues($_POST, 'directory_contact_');
+                /**
+                 * Seuls les champs du formulaire sont repris : l'identifiant du contact, dont
+                 * se déduit le chemin de sa photo, son propriétaire et sa rubrique ne viennent
+                 * pas d'un champ préfixé.
+                 */
+                $directory_contact->setvalues(directory_postvalues('directory_contact_', array_merge(array_keys($GLOBALS['arrDirectoryImportFields']), array('position'))), 'directory_contact_');
 
                 /**
-                 * Contrôle sur l'état final : setvalues() accepte aussi
-                 * directory_contact_id_heading, donc un rattachement arbitraire. Un contact
-                 * personnel reste à son propriétaire, un contact partagé doit relever d'une
-                 * rubrique que l'utilisateur gère.
+                 * Contrôle sur l'état final. Un contact personnel reste à son propriétaire, un
+                 * contact partagé doit relever d'une rubrique que l'utilisateur gère.
                  */
                 if (!empty($directory_contact->fields['id_heading']))
                 {
@@ -304,7 +307,8 @@ if ($_SESSION['ploopi']['connected'])
                 elseif (!$directory_contact->new && $directory_contact->fields['id_user'] != $_SESSION['ploopi']['userid'] && !ploopi\acl::isadmin()) ploopi\output::redirect('admin.php');
 
                 $directory_contact->setuwm();
-                $directory_contact->save($booForcePos);
+                // Contact non enregistré : sa photo ne change pas non plus
+                if (!$directory_contact->save($booForcePos)) ploopi\output::redirect('admin.php');
 
                 ploopi\user_action_log::record(empty($_GET['directory_contact_id']) ? _DIRECTORY_ACTION_CONTACT_ADD : _DIRECTORY_ACTION_CONTACT_MODIFY, "{$directory_contact->fields['lastname']} {$directory_contact->fields['firstname']} (id:{$directory_contact->fields['id']})");
 
@@ -315,12 +319,13 @@ if ($_SESSION['ploopi']['connected'])
 
                     // photo temporaire présente => copie dans le dossier définitif
                     rename($_SESSION['directory']['contact_photopath'], $directory_contact->getphotopath());
-                    unset($_SESSION['directory']['contact_photopath']);
+                    ploopi\session::del(array('directory', 'contact_photopath'));
                 }
 
-                if (ploopi\session::getvar("deletephoto_{$_GET['directory_contact_id']}"))
+                $strDeletePhoto = 'deletephoto_'.(isset($_GET['directory_contact_id']) && is_numeric($_GET['directory_contact_id']) ? (int) $_GET['directory_contact_id'] : 0);
+                if (ploopi\session::getvar($strDeletePhoto))
                 {
-                    ploopi\session::setvar("deletephoto_{$_GET['directory_contact_id']}", 0);
+                    ploopi\session::setvar($strDeletePhoto, 0);
                     $directory_contact->deletephoto();
                 }
 
@@ -343,7 +348,9 @@ if ($_SESSION['ploopi']['connected'])
             break;
 
             case 'directory_favorites_add':
+                ploopi\module::init('directory', false, false, false);
                 include_once './modules/directory/class_directory_favorites.php';
+                include_once './modules/directory/class_directory_contact.php';
 
                 if (!empty($_GET['directory_favorites_id_user']) && is_numeric($_GET['directory_favorites_id_user']))
                 {
@@ -364,7 +371,11 @@ if ($_SESSION['ploopi']['connected'])
                 elseif (!empty($_GET['directory_favorites_id_contact']) && is_numeric($_GET['directory_favorites_id_contact']))
                 {
                     ploopi\db::get()->query("DELETE FROM ploopi_mod_directory_favorites WHERE id_ploopi_user = 0 AND id_user = {$_SESSION['ploopi']['userid']} AND id_contact = {$_GET['directory_favorites_id_contact']}");
-                    if (isset($_POST['directory_favorites_id_list']) && is_array($_POST['directory_favorites_id_list']))
+
+                    // Un favori se retire toujours, mais ne s'ajoute que sur un contact que l'utilisateur peut consulter
+                    $objContact = new directory_contact();
+                    if (isset($_POST['directory_favorites_id_list']) && is_array($_POST['directory_favorites_id_list'])
+                        && $objContact->open($_GET['directory_favorites_id_contact']) && directory_contact_isreadable($objContact->fields))
                     {
                         foreach($_POST['directory_favorites_id_list'] as $id_list)
                         {
@@ -393,18 +404,16 @@ if ($_SESSION['ploopi']['connected'])
 
             case 'directory_choose_photo':
                 // Le contact visé doit être modifiable par l'utilisateur connecté
-                if (empty($_GET['directory_photo_id']) || !is_numeric($_GET['directory_photo_id'])) ploopi\system::kill();
-
                 ploopi\module::init('directory', false, false, false);
-                include_once './modules/directory/class_directory_contact.php';
-                $objPhotoContact = new directory_contact();
-                if (!$objPhotoContact->open($_GET['directory_photo_id']) || !directory_contact_ismodifiable($objPhotoContact->fields)) ploopi\system::kill();
+                $intPhotoContact = directory_photo_getcontact();
+                $strPhotoSuffix = directory_photo_getsuffix();
+                if ($intPhotoContact === false || $strPhotoSuffix === '') ploopi\system::kill();
 
                 // Popup de choix d'une photo pour un utilisateur
                 ob_start();
                 ploopi\module::init('directory');
                 ?>
-                <form action="<?php echo ploopi\crypt::urlencode("admin.php?ploopi_op=directory_send_photo&directory_photo_id={$_GET['directory_photo_id']}"); ?>" method="post" enctype="multipart/form-data" target="directory_contact_photo_iframe">
+                <form action="<?php echo ploopi\crypt::urlencode("admin.php?ploopi_op=directory_send_photo&directory_contact_id=".($intPhotoContact ? $intPhotoContact : '')."&directory_photo_id={$strPhotoSuffix}"); ?>" method="post" enctype="multipart/form-data" target="directory_contact_photo_iframe">
                 <p class="ploopi_va" style="padding:2px;">
                     <label><?php echo _DIRECTORY_PHOTO; ?>: </label>
                     <input type="file" name="directory_contact_photo" />
@@ -423,29 +432,27 @@ if ($_SESSION['ploopi']['connected'])
             case 'directory_send_photo':
                 // Envoi d'une photo temporaire dans la fiche contact
                 // Le contact visé doit être modifiable par l'utilisateur connecté
+                ploopi\module::init('directory', false, false, false);
+                $intPhotoContact = directory_photo_getcontact();
+                $strPhotoSuffix = directory_photo_getsuffix();
 
-                if (!empty($_GET['directory_photo_id']) && is_numeric($_GET['directory_photo_id']))
+                if ($intPhotoContact !== false && $strPhotoSuffix !== '')
                 {
-                    ploopi\module::init('directory', false, false, false);
-                    include_once './modules/directory/class_directory_contact.php';
-                    $objPhotoContact = new directory_contact();
-                    if (!$objPhotoContact->open($_GET['directory_photo_id']) || !directory_contact_ismodifiable($objPhotoContact->fields)) ploopi\system::kill();
-
                     // reset suppression
-                    ploopi\session::setvar("deletephoto_{$_GET['directory_photo_id']}", 0);
+                    ploopi\session::setvar("deletephoto_{$intPhotoContact}", 0);
 
                     // On vérifie qu'un fichier a bien été uploadé
                     if (!empty($_FILES['directory_contact_photo']['tmp_name']))
                     {
                         $strTmpPath = _PLOOPI_PATHDATA._PLOOPI_SEP.'tmp';
                         ploopi\fs::makedir($strTmpPath);
-                        $_SESSION['directory']['contact_photopath'] = tempnam($strTmpPath, '');
+                        ploopi\session::set(array('directory', 'contact_photopath'), tempnam($strTmpPath, ''));
                         ploopi\image::resize($_FILES['directory_contact_photo']['tmp_name'], 0, 100, 150, 'png', 0, $_SESSION['directory']['contact_photopath']);
                     }
                     ?>
                     <script type="text/javascript">
                         new function() {
-                            window.parent.ploopi.getelem('directory_contact_photo<?php echo ploopi\str::htmlentities($_GET['directory_photo_id']); ?>', window.parent.document).innerHTML = '<img src="<?php echo ploopi\crypt::urlencode('admin-light.php?ploopi_op=directory_get_photo&'.ploopi\date::createtimestamp()); ?>" />';
+                            window.parent.ploopi.getelem('directory_contact_photo<?php echo $strPhotoSuffix; ?>', window.parent.document).innerHTML = '<img src="<?php echo ploopi\crypt::urlencode('admin-light.php?ploopi_op=directory_get_photo&'.ploopi\date::createtimestamp()); ?>" />';
                             window.parent.ploopi.popup.hide('popup_directory_choose_photo');
                         }
                     </script>
@@ -464,8 +471,8 @@ if ($_SESSION['ploopi']['connected'])
                     $objPhotoContact = new directory_contact();
                     if ($objPhotoContact->open($_GET['directory_contact_id']) && directory_contact_ismodifiable($objPhotoContact->fields))
                     {
-                        ploopi\session::setvar("deletephoto_{$_GET['directory_contact_id']}", 1);
-                        $_SESSION['directory']['contact_photopath'] = '';
+                        ploopi\session::setvar('deletephoto_'.(int) $_GET['directory_contact_id'], 1);
+                        ploopi\session::set(array('directory', 'contact_photopath'), '');
                     }
                 }
                 ploopi\system::kill();
@@ -567,7 +574,7 @@ if ($_SESSION['ploopi']['connected'])
                 if ($booManager)
                 {
                     $intIdParent = $objHeading->fields['id_heading'];
-                    $objHeading->setvalues($_POST, 'directory_heading_');
+                    $objHeading->setvalues(directory_postvalues('directory_heading_', array('label', 'description', 'position', 'phone', 'fax', 'address', 'postalcode', 'city', 'country')), 'directory_heading_');
                     $objHeading->fields['id_heading'] = $intIdParent;
                     $objHeading->save(!empty($_POST['_directory_heading_forcepos']));
                 }
@@ -612,7 +619,7 @@ if ($_SESSION['ploopi']['connected'])
 
                 if (!empty($_GET['directory_speeddialing_id']) && is_numeric($_GET['directory_speeddialing_id'])) $objSpeedDialing->open($_GET['directory_speeddialing_id']);
 
-                $objSpeedDialing->setvalues($_POST, 'directory_speeddialing_');
+                $objSpeedDialing->setvalues(directory_postvalues('directory_speeddialing_', array('heading', 'label', 'number', 'shortnumber')), 'directory_speeddialing_');
 
                 // Nouvelle rubrique
                 if (empty($_POST['directory_speeddialing_heading']) && isset($_POST['_directory_speeddialing_newheading'])) $objSpeedDialing->fields['heading'] = $_POST['_directory_speeddialing_newheading'];
@@ -719,10 +726,13 @@ if ($_SESSION['ploopi']['connected'])
                         $intCount = $intDoublon = 0;
                         foreach($arrData as $arrContact)
                         {
+                            // Même filtre qu'à la saisie
+                            $arrContact = ploopi\security::filtervar($arrContact);
+
                             if (isset($arrContact['lastname']) && isset($arrContact['firstname']))
                             {
                                 // Vérification de doublon
-                                ploopi\db::get()->query("SELECT * FROM ploopi_mod_directory_contact WHERE id_heading = ".$_GET['directory_heading_id']." AND lastname = '".addslashes($arrContact['lastname'])."' AND firstname = '".addslashes($arrContact['firstname'])."'");
+                                ploopi\db::get()->query("SELECT * FROM ploopi_mod_directory_contact WHERE id_heading = ".$_GET['directory_heading_id']." AND lastname = '".ploopi\db::get()->addslashes($arrContact['lastname'])."' AND firstname = '".ploopi\db::get()->addslashes($arrContact['firstname'])."'");
                                 if (ploopi\db::get()->numrows() == 0)
                                 {
                                     $objContact = new directory_contact();
@@ -796,7 +806,7 @@ if ($_SESSION['ploopi']['connected'])
                             <div><strong>Le fichier envoyé (<?php echo ploopi\str::htmlentities($_FILES['directory_import_file']['name']); ?>) contient <?php echo $intCount; ?> ligne(s) et <?php echo sizeof($arrLineHeader) ?> colonnes dont <?php echo sizeof($arrLineHeader) - sizeof($arrInvalidCols) ?> sont connues.</strong></div>
                             <?php
                             if ($booDataError) echo '<div>Des erreurs de données ont été rencontrées</div>';
-                            if (!empty($arrInvalidCols)) echo '<div>Les colonnes suivantes sont inconnues : '.implode(', ', $arrInvalidCols).'</div>';
+                            if (!empty($arrInvalidCols)) echo '<div>Les colonnes suivantes sont inconnues : '.ploopi\str::htmlentities(implode(', ', $arrInvalidCols)).'</div>';
                             ?>
 
                             <div>Aperçu du fichier :</div>
@@ -828,12 +838,14 @@ if ($_SESSION['ploopi']['connected'])
 
                 global $arrDirectoryImportFields;
 
-                if (empty($_GET['directory_heading_id']) || !is_numeric($_GET['directory_heading_id']) || !isset($_GET['directory_format'])) ploopi\system::kill();
+                // La rubrique 0 est celle des contacts personnels
+                $intHeadingId = isset($_GET['directory_heading_id']) && is_numeric($_GET['directory_heading_id']) ? (int) $_GET['directory_heading_id'] : 0;
+                if ($intHeadingId <= 0 || !isset($_GET['directory_format'])) ploopi\system::kill();
 
                 $sql =  "
                     SELECT  ".implode(',', array_keys($arrDirectoryImportFields))."
                     FROM    ploopi_mod_directory_contact
-                    WHERE   id_heading = {$_GET['directory_heading_id']}
+                    WHERE   id_heading = {$intHeadingId}
                 ";
 
                 $rs = ploopi\db::get()->query($sql);

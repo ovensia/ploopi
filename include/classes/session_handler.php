@@ -39,7 +39,7 @@ namespace ploopi;
  * @author Ovensia
  */
 
-class session_handler implements \SessionHandlerInterface
+class session_handler implements \SessionHandlerInterface, \SessionUpdateTimestampHandlerInterface
 {
     #[\ReturnTypeWillChange]
     public function open($path, $name) { return \ploopi\session::open(); }
@@ -58,5 +58,13 @@ class session_handler implements \SessionHandlerInterface
 
     #[\ReturnTypeWillChange]
     public function gc($max) { return \ploopi\session::gc($max); }
+
+    // Consultée par session.use_strict_mode
+    #[\ReturnTypeWillChange]
+    public function validateId($id) { return \ploopi\session::validateid($id); }
+
+    // Session inchangée : write() la réécrit, ce qui la rajeunit et rend son verrou
+    #[\ReturnTypeWillChange]
+    public function updateTimestamp($id, $data) { return \ploopi\session::write($id, $data); }
 }
 

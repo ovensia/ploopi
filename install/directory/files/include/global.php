@@ -34,6 +34,13 @@
  * Définition des constantes
  */
 
+/**
+ * Le module n'écrit en session que par l'API du socle (ploopi\session::set() / del()) :
+ * ses écrans et ses opérations s'exécutent sans tenir le verrou de session
+ * (ploopi\session::moduleready, cf. doc/developpement.md)
+ */
+define('_DIRECTORY_SESSION', true);
+
 define ('_DIRECTORY_MANAGE_GROUP',  1);
 define ('_DIRECTORY_MANAGE_COMMON', 2);
 
@@ -199,6 +206,64 @@ function directory_contact_ismodifiable($arrContact)
 }
 
 /**
+ * Contact visé par le choix ou l'envoi d'une photo (directory_choose_photo,
+ * directory_send_photo), s'il est modifiable par l'utilisateur courant.
+ *
+ * Le formulaire passe directory_contact_id (vide pour un nouveau contact) et
+ * directory_photo_id, suffixe aléatoire de l'élément de la page où afficher l'image. Un
+ * appel sans directory_contact_id désigne le contact par directory_photo_id.
+ *
+ * @return int|false identifiant du contact, 0 pour un nouveau contact (l'image attend en
+ *     session l'enregistrement du formulaire), false si le contact n'est pas modifiable
+ */
+
+function directory_photo_getcontact()
+{
+    if (isset($_GET['directory_contact_id'])) $strId = $_GET['directory_contact_id'];
+    else $strId = isset($_GET['directory_photo_id']) ? $_GET['directory_photo_id'] : null;
+
+    if ($strId === '' && isset($_GET['directory_contact_id'])) return 0;
+    if (!is_string($strId) || !ctype_digit($strId)) return false;
+
+    include_once './modules/directory/class_directory_contact.php';
+    $objContact = new directory_contact();
+
+    return $objContact->open((int) $strId) && directory_contact_ismodifiable($objContact->fields) ? (int) $strId : false;
+}
+
+/**
+ * Suffixe de l'élément de la page qui affiche la photo, repris dans un identifiant HTML
+ * et dans un script : lettres et chiffres seulement.
+ *
+ * @return string suffixe, vide s'il est invalide
+ */
+
+function directory_photo_getsuffix()
+{
+    return isset($_GET['directory_photo_id']) && is_string($_GET['directory_photo_id']) && preg_match('/^[a-z0-9]{1,32}$/D', $_GET['directory_photo_id']) ? $_GET['directory_photo_id'] : '';
+}
+
+/**
+ * Champs d'un formulaire : ne garde de $_POST que les champs admis. setvalues() accepte
+ * toute colonne préfixée, dont l'identifiant de la ligne et son propriétaire.
+ *
+ * @param string $strPrefix préfixe des champs du formulaire
+ * @param array $arrChamps colonnes admises
+ * @return array valeurs postées, indexées par le nom du champ de formulaire
+ */
+
+function directory_postvalues($strPrefix, $arrChamps)
+{
+    $arrValues = array();
+    foreach ($arrChamps as $strChamp)
+    {
+        if (isset($_POST[$strPrefix.$strChamp]) && is_string($_POST[$strPrefix.$strChamp])) $arrValues[$strPrefix.$strChamp] = $_POST[$strPrefix.$strChamp];
+    }
+
+    return $arrValues;
+}
+
+/**
  * Retourne l'ensemble des contacts partagés triés par rubrique dans un tableau
  *
  * @return array tableau contenant les contacts
@@ -257,7 +322,8 @@ function directory_gettreeview($headings = array(), $booPopup = false)
             $strNodeOnClick = "ploopi.skin.treeview_shownode('{$strNodeId}', '".ploopi\crypt::queryencode("ploopi_op=directory_heading_detail&directory_heading_id={$fields['id']}&directory_option=popup")."', 'admin-light.php');";
 
             $strLink = 'javascript:void(0);';
-            $strOnClick = $fields['isvalidator'] ? 'javascript:directory_heading_choose(\''.$fields['id'].'\', \''.addslashes($fields['label']).'\');' : "javascript:alert('Vous ne disposez pas des autorisations nécessaires');";
+            // Libellé : chaîne JavaScript (json_encode) dans un attribut HTML (htmlentities)
+            $strOnClick = $fields['isvalidator'] ? 'javascript:directory_heading_choose(\''.(int) $fields['id'].'\', '.ploopi\str::htmlentities(json_encode((string) $fields['label'], JSON_INVALID_UTF8_SUBSTITUTE)).');' : "javascript:alert('Vous ne disposez pas des autorisations nécessaires');";
 
             if (!$fields['isvalidator']) $icon = 'ico_heading_false.png';
         }
@@ -344,7 +410,7 @@ function directory_template_display(&$template_body, &$arrHeadings, &$arrContact
             $arrRequest[] = "op=contact";
             $arrRequest[] = "template_moduleid={$template_moduleid}";
             $arrRequest[] = "directory_contact_id={$row['id']}";
-            if (!empty($_REQUEST['webedit_mode'])) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+            if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
 
             $template_body->assign_block_vars('directory_switch_full.line.contact',
                 array(
@@ -394,7 +460,7 @@ function directory_template_display(&$template_body, &$arrHeadings, &$arrContact
             $arrRequest[] = "op=full";
             $arrRequest[] = "template_moduleid={$template_moduleid}";
             $arrRequest[] = "directory_heading_id={$intId}";
-            if (!empty($_REQUEST['webedit_mode'])) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+            if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
 
             $template_body->assign_block_vars('directory_switch_full.line.heading',
                 array(
@@ -440,7 +506,7 @@ function directory_template_display_organigram(&$template_body, &$arrHeadings, $
             $arrRequest[] = "op=full";
             $arrRequest[] = "template_moduleid={$template_moduleid}";
             $arrRequest[] = "directory_heading_id={$intId}";
-            if (!empty($_REQUEST['webedit_mode'])) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
+            if (isset($_REQUEST['webedit_mode']) && in_array($_REQUEST['webedit_mode'], array('edit', 'render'), true)) $arrRequest[] = "webedit_mode={$_REQUEST['webedit_mode']}";
 
             $template_body->assign_block_vars('directory_switch_organigram.heading',
                 array(

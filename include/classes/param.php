@@ -172,6 +172,8 @@ class param
                         AND         pu.id_user = {$this->userid}
                         ";
 
+            if ($public) $select .= " AND pt.public = 1";
+
             $result = $db->query($select);
             while ($fields = $db->fetchrow($result))
             {

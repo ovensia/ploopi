@@ -76,6 +76,6 @@ class docfilehistory extends ploopi\data_object
 
     function getfilepath()
     {
-        return($this->getbasepath()._PLOOPI_SEP."{$this->fields['id_docfile']}_{$this->fields['version']}.{$this->fields['extension']}");
+        return doc_diskpath($this->getbasepath()._PLOOPI_SEP."{$this->fields['id_docfile']}_{$this->fields['version']}", $this->fields['extension']);
     }
 }

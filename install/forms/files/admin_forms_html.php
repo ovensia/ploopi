@@ -40,6 +40,8 @@ $field = new formsField();
 
 if (!empty($_GET['field_id']) && is_numeric($_GET['field_id']) && $field->open($_GET['field_id']))
 {
+    // Le champ doit appartenir au formulaire ouvert par admin_forms_modify.php
+    if ($field->fields['id_form'] != $objForm->fields['id']) ploopi\output::redirect('admin.php');
     $title = _FORMS_HTMLMODIFICATION;
 }
 else

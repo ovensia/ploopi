@@ -48,10 +48,13 @@ $booDateModify = false;
 // Requête spéciale en provenance de la gestion des annotations
 if (isset($_REQUEST['op']) && $_REQUEST['op'] == 'display_event' && !empty($_REQUEST['planning_event_detail_id']) && is_numeric($_REQUEST['planning_event_detail_id']))
 {
+    include_once './modules/planning/classes/class_planning_event.php';
     include_once './modules/planning/classes/class_planning_event_detail.php';
 
+    $objEvent = new planning_event();
     $objEventDetail = new planning_event_detail();
-    if ($objEventDetail->open($_REQUEST['planning_event_detail_id'])) // Evénement trouvé
+    // Evénement trouvé, et affiché dans le planning (instance et espace)
+    if ($objEventDetail->open($_REQUEST['planning_event_detail_id']) && $objEvent->open($objEventDetail->fields['id_event']) && planning_event_isvisible($objEvent->fields))
     {
         $arrSearchPattern['planning_display_type'] = 'day';
         $arrSearchPattern['planning_month'] = intval(substr($objEventDetail->fields['timestp_begin'], 4, 2));
@@ -190,8 +193,16 @@ switch($arrSearchPattern['planning_display_type'])
     break;
 
 }
-?>
-<?php
+
+// Refus de la dernière saisie (planning_event_save)
+if (isset($_REQUEST['planning_error']) && $_REQUEST['planning_error'] == 'periodicity')
+{
+    include_once './modules/planning/classes/class_planning_event.php';
+    ?>
+    <div class="error" style="padding:4px;" role="alert">La périodicité demandée dépasse <?php echo planning_event::MAX_OCCURRENCES; ?> occurrences : l'événement n'a pas été enregistré. Choisissez une date de fin plus proche.</div>
+    <?php
+}
+
 // ploopi4 : barre d'outils en segments (vue, navigation, options) ; ids, noms et data-* inchangés
 $booTb4 = ploopi\skin::get()->version() >= 4;
 $objTbSkin = ploopi\skin::get();
@@ -451,7 +462,7 @@ if (sizeof($arrSize) == 2 && is_numeric($arrSize[0]) && is_numeric($arrSize[1]))
                             {
                                 $arrResource = &$arrResources[$strTypeResource][$intIdResource];
 
-                                $strColor = !empty($arrResource['color']) ? "background:{$arrResource['color']}" : '';
+                                $strColor = !empty($arrResource['color']) ? 'background:'.ploopi\str::htmlentities($arrResource['color']) : '';
                                 $strUsers .= '<img src="./modules/planning/img/ico_'.$strTypeResource.'.png" style="display:block;margin:0 1px;float:left;'.$strColor.';" title="'.ploopi\str::htmlentities($arrResource['label']).'" />';
                             }
                         }

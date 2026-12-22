@@ -148,20 +148,8 @@ class docfolder extends ploopi\data_object
 
     public function isEnabled()
     {
-        $booFolderEnabled = false;
-
-        if ($this->fields['id_user'] == $_SESSION['ploopi']['userid'] || ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN)) $booFolderEnabled = true;
-        else
-        {
-            if ($this->fields['foldertype'] == 'public' && in_array($this->fields['id_workspace'], explode(',', ploopi\system::viewworkspaces()))) $booFolderEnabled = true;
-            else
-            {
-                doc_getshare();
-                if (in_array($this->fields['id'], $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['share']['folders'])) $booFolderEnabled = true;
-            }
-        }
-
-        return($booFolderEnabled);
+        // Même règle que doc_folder_isenabled(), qui rattache en plus le dossier à l'instance courante
+        return doc_folder_isenabled($this->fields);
     }
 
     /**

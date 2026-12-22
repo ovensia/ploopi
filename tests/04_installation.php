@@ -181,6 +181,40 @@ if (file_exists($strConfig))
     }
 }
 
+/**
+ * Installation en mode SSO : mot de passe facultatif, et le compte
+ * administrateur reçoit une valeur qu'aucune vérification n'accepte, au lieu de l'empreinte
+ * d'un mot de passe choisi à l'installation (qu'un retour au mode local rouvrirait).
+ */
+if (file_exists($strConfig)) unlink($strConfig);
+clearstatcache();
+H::reset();
+$arrRep = H::req('/', http_build_query(array(
+    'ADMIN_LOGIN' => $strLoginTest, 'ADMIN_PASSWORD' => '', 'ADMIN_MAIL' => 'verif@example.test',
+    'AUTH_MODE' => 'oidc', 'ADMIN_SSO_UID' => 'VERIF001',
+    'DB_SERVER' => cfg('db_host'), 'DB_LOGIN' => cfg('db_user'), 'DB_PASSWORD' => cfg('db_pass'),
+    'DB_DATABASE' => cfg('install_db'), 'DATAPATH' => PLOOPI_ROOT.'/data',
+    'SYS_MAIL' => 'sys@example.test',
+    'CIPHER' => 'AES-128-CBC', 'HASH_ALGO' => 'bcrypt', 'SECRETKEY' => $strCleProposee,
+)));
+clearstatcache();
+T::chk('mode SSO : installation sans mot de passe acceptée', file_exists($strConfig), "HTTP {$arrRep['code']}");
+if (file_exists($strConfig))
+{
+    T::chk('mode SSO : configuration en mode oidc', (bool)preg_match("/_PLOOPI_AUTH_MODE', *'oidc'/", file_get_contents($strConfig)));
+    $objNeuve = new mysqli(cfg('db_host'), cfg('db_user'), cfg('db_pass'), cfg('install_db'), 3306);
+    if (!$objNeuve->connect_errno)
+    {
+        $arrUser = $objNeuve->query('SELECT login, password, sso_uid FROM ploopi_user')->fetch_assoc();
+        T::chk('mode SSO : identifiant SSO de l\'administrateur enregistré', ($arrUser['sso_uid'] ?? '') === 'VERIF001');
+        T::chk('mode SSO : aucune empreinte de mot de passe local', ($arrUser['password'] ?? '') === '!sso', $arrUser['password'] ?? '');
+        T::chk('mode SSO : la valeur ne vérifie aucun mot de passe', !password_verify(ploopi\user::bcrypt_input('', $strLoginTest, $strCleProposee), $arrUser['password'] ?? ''));
+        $objNeuve->query('DROP DATABASE `'.str_replace('`', '', cfg('install_db')).'`');
+        $objNeuve->close();
+    }
+    else T::chk('mode SSO : base neuve créée', false, $objNeuve->connect_error);
+}
+
 // Remise en place de l'instance de travail
 copy($strSauvegarde, $strConfig);
 unlink($strSauvegarde);

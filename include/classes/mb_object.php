@@ -44,4 +44,26 @@ class mb_object extends data_object
     {
         parent::__construct('ploopi_mb_object', 'id', 'id_module_type');
     }
+
+    /**
+     * Paramètres d'URL menant à un enregistrement, d'après le script déclaré par le module
+     * (mb.xml : <IDRECORD>, <IDMODULE>, <IDWORKSPACE>).
+     *
+     * L'identifiant d'enregistrement est encodé : il reste la valeur d'un seul paramètre.
+     *
+     * @param string $strScript script de l'objet
+     * @param string $strIdRecord identifiant de l'enregistrement
+     * @param int $intIdModule identifiant de l'instance de module
+     * @param int $intIdWorkspace identifiant de l'espace
+     * @return string paramètres encodés, à faire suivre à crypt::urlencode() ou à échapper dans un attribut
+     */
+
+    public static function getscript($strScript, $strIdRecord, $intIdModule, $intIdWorkspace)
+    {
+        return str_replace(
+            array('<IDRECORD>', '<IDMODULE>', '<IDWORKSPACE>'),
+            array(rawurlencode((string) $strIdRecord), (int) $intIdModule, (int) $intIdWorkspace),
+            (string) $strScript
+        );
+    }
 }

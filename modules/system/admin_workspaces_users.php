@@ -108,15 +108,17 @@ if ($intTotal <= $intMaxUsers)
     $arrRows = array();
     while ($row = $db->fetchrow($rs)) $arrRows[] = $row;
 
-    // Dans un groupe, détacher se limite aux utilisateurs dont le niveau le plus élevé
-    // dans les espaces ne dépasse pas celui de l'administrateur (system_user_isdetachable)
-    $arrMaxLevels = (!$booWorkspace && $_SESSION['ploopi']['adminlevel'] < _PLOOPI_ID_LEVEL_SYSTEMADMIN) ? system_users_maxlevel(array_column($arrRows, 'id')) : array();
+    // Modifier, supprimer (et dans un groupe, détacher) se limitent aux utilisateurs dont le
+    // niveau le plus élevé dans les espaces ne dépasse pas celui de l'administrateur
+    // (system_user_isadministrable, system_user_isdetachable)
+    $arrMaxLevels = $_SESSION['ploopi']['adminlevel'] < _PLOOPI_ID_LEVEL_SYSTEMADMIN ? system_users_maxlevel(array_column($arrRows, 'id')) : array();
 
     foreach($arrRows as $row)
     {
-        // Dans un espace, un administrateur n'agit que sur les niveaux inférieurs ou égaux au sien
-        $booCan = !$booWorkspace || $_SESSION['ploopi']['adminlevel'] >= $row['adminlevel'];
-        $booDetach = $booCan && (!isset($arrMaxLevels[$row['id']]) || $arrMaxLevels[$row['id']] <= $_SESSION['ploopi']['adminlevel']);
+        // Dans un espace, détacher ne dépend que du niveau dans cet espace
+        $booBelow = !isset($arrMaxLevels[$row['id']]) || $arrMaxLevels[$row['id']] <= $_SESSION['ploopi']['adminlevel'];
+        $booCan = $booBelow || $row['id'] == $_SESSION['ploopi']['userid'];
+        $booDetach = $booWorkspace ? $_SESSION['ploopi']['adminlevel'] >= $row['adminlevel'] : $booBelow;
 
         $strLast = '';
         $strLastLabel = '';

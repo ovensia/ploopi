@@ -40,7 +40,9 @@ $objForm = new formsForm();
 
 if (!empty($_GET['forms_id']) && is_numeric($_GET['forms_id']))
 {
-    $objForm->open($_GET['forms_id']);
+    // Le droit d'administrer ne vaut que pour les formulaires de l'instance courante
+    $objForm = formsForm::openInModule($_GET['forms_id']);
+    if (!$objForm) ploopi\output::redirect('admin.php');
     $title = _FORMS_MODIFICATION.' &laquo; '.ploopi\str::htmlentities($objForm->fields['label']).' &raquo;';
     $objForm->includeCss(); // permet la prévisu directe en popup ajax
 }
@@ -68,7 +70,7 @@ sort($objForm_tpl);
 <div style="overflow:hidden">
 
     <?php
-    if (!isset($_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_modify_options'])) $_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_modify_options'] = 'none';
+    if (!isset($_SESSION['forms']['display'][$_SESSION['ploopi']['moduleid']]['forms_modify_options'])) ploopi\session::set(array('forms', 'display', $_SESSION['ploopi']['moduleid'], 'forms_modify_options'), 'none');
     ?>
 
     <?php
@@ -90,7 +92,7 @@ sort($objForm_tpl);
     }
     ?>
 
-    <div id="forms_modify_options" <?php if (!$objForm->new) echo 'style="display:'.$_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_modify_options'].'"'; ?>>
+    <div id="forms_modify_options" <?php if (!$objForm->new) echo 'style="display:'.$_SESSION['forms']['display'][$_SESSION['ploopi']['moduleid']]['forms_modify_options'].'"'; ?>>
         <div style="float:left;width:35%;">
             <div class="ploopi_form" style="padding:4px;">
                 <p>
@@ -424,8 +426,8 @@ if (!$objForm->isnew())
             if ($row['option_wceview']) $arrOptions[] = 'Frontoffice';
 
             $array_values[$c]['values'] = array(
-                'name' => array('label' => $row['name']),
-                'group' => array('label' => $row['g_label']),
+                'name' => array('label' => ploopi\str::htmlentities($row['name'])),
+                'group' => array('label' => ploopi\str::htmlentities($row['g_label'])),
                 'type' => array('label' => str_replace('<LEVEL>',$row['separator_level'],_FORMS_FIELD_SEPARATOR_DESC)),
                 'options' => array('label' => implode(', ', $arrOptions)),
             );
@@ -449,7 +451,7 @@ if (!$objForm->isnew())
 
             $array_values[$c]['values'] = array(
                 'name' => array('label' => _FORMS_FIELD_XHTMLCONTENT),
-                'group' => array('label' => $row['g_label']),
+                'group' => array('label' => ploopi\str::htmlentities($row['g_label'])),
                 'type' => array('label' => _FORMS_FIELD_XHTMLCONTENT),
                 'options' => array('label' => implode(', ', $arrOptions)),
             );

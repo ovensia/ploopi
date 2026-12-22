@@ -127,6 +127,14 @@ T::chk('mot de passe : longueur respectée',         $booLongueur);
 T::chk('mot de passe : composition garantie',       $booComposition);
 T::chk('mot de passe : aucune collision sur 2000 tirages', count($arrMdp) === 2000);
 
+T::section('Format des adresses de courriel');
+// Même règle que ploopi.validatefield (js/validation.js, types « email » et « emptyemail »)
+foreach(array('jean.dupont@example.test', 'j-d_2@sous.domaine.example.fr', 'AB@ex.io') as $strAdresse)
+    T::chk("adresse bien formée acceptée : {$strAdresse}", user::isvalidemail($strAdresse) === true);
+foreach(array('', 'jean', 'jean@', '@example.test', 'jean@example', 'jean dupont@example.test', 'jean@exa mple.test', 'jean@@example.test', "jean@example.test\n", '<jean@example.test>', 'jean@example.t') as $strAdresse)
+    T::chk('adresse mal formée refusée : '.json_encode($strAdresse), user::isvalidemail($strAdresse) === false);
+T::chk('adresse : une valeur qui n\'est pas une chaîne est refusée', user::isvalidemail(array('a@example.test')) === false && user::isvalidemail(null) === false);
+
 T::section('Vérification des mots de passe');
 $strHash = user::generate_hash('S3cret!', 'jean');
 T::chk('bcrypt : bon mot de passe accepté',         user::password_verify('S3cret!', 'jean', $strHash) === true);
@@ -396,6 +404,18 @@ $strJournal = ploopi\error::$msg;
 list(ploopi\error::$msg, ploopi\error::$nb, ploopi\error::$level) = $arrSauve;
 T::contient('fichier et ligne de l\'erreur, après le message', "Message : Obsolescence de test\nLieu : /chemin/du/fichier_fautif.php:7\n", $strJournal);
 
+T::section('Adresses des Reverse Proxies SSO (auth_proxy::ipmatch)');
+// Le joker ne remplace que des octets entiers, en fin de règle
+T::vrai('joker final : adresse du préfixe acceptée', ploopi\auth_proxy::ipmatch('10.20.129.7', '10.20.129.*'));
+T::vrai('joker final : adresse hors préfixe refusée', !ploopi\auth_proxy::ipmatch('10.20.130.7', '10.20.129.*'));
+T::vrai('deux jokers finaux : adresse du préfixe acceptée', ploopi\auth_proxy::ipmatch('10.20.5.7', '10.20.*.*'));
+T::vrai('joker au milieu de la règle : refusé', !ploopi\auth_proxy::ipmatch('10.5.9.9', '10.*.0.1'));
+T::vrai('joker au milieu de la règle : refusé même pour l\'adresse écrite', !ploopi\auth_proxy::ipmatch('10.0.0.1', '10.*.0.1'));
+T::vrai('*.*.*.* : refusé (0.0.0.0/0 pour ouvrir volontairement)', !ploopi\auth_proxy::ipmatch('1.2.3.4', '*.*.*.*'));
+T::vrai('joker accolé à des chiffres : refusé', !ploopi\auth_proxy::ipmatch('10.20.129.17', '10.20.129.1*'));
+T::vrai('règle tronquée : refusée', !ploopi\auth_proxy::ipmatch('10.9.9.9', '10.*'));
+T::vrai('témoin : CIDR inchangé', ploopi\auth_proxy::ipmatch('10.20.129.200', '10.20.129.0/24'));
+
 T::section('Annotations d\'un enregistrement sans identifiant');
 /**
  * Le formulaire d'un nouvel enregistrement (événement du planning…) affichait les
@@ -471,6 +491,32 @@ T::chk('contexte GED ouvert : autorisé',            documents::isallowed($funcD
 $_SESSION['documents'] = array();
 T::chk('enregistrement non ouvert : refusé',        documents::isallowed(new documentsfile()) === false);
 
+T::section('Identifiant SSO déjà attribué, par portail (auth::ssouidconflict)');
+$objRsCol = ploopi\db::get()->query("SHOW COLUMNS FROM ploopi_user LIKE 'sso_provider'");
+if (!$objRsCol || !ploopi\db::get()->numrows($objRsCol))
+{
+    T::skip('auth::ssouidconflict', 'colonne sso_provider absente (base non migrée)');
+}
+else
+{
+    $funcNettoyerConflit = function() { ploopi\db::get()->query("DELETE FROM ploopi_user WHERE login LIKE 'unit\\_conflit\\_%'"); };
+    $funcNettoyerConflit();
+    $arrConflit = array();
+    foreach (array('intra' => 'intranet', 'libre' => '') as $strSuffixe => $strPortail)
+    {
+        ploopi\db::get()->query("INSERT INTO ploopi_user (login, password, firstname, lastname, email, date_creation, sso_uid, sso_provider) VALUES ('unit_conflit_{$strSuffixe}', '', 'U', 'U', '', '".date('YmdHis')."', 'unit_uid_{$strSuffixe}', '{$strPortail}')");
+        $arrConflit[$strSuffixe] = ploopi\db::get()->insertid();
+    }
+    T::chk('même identifiant, même portail : conflit',                ploopi\auth::ssouidconflict('unit_uid_intra', 'intranet') === true);
+    T::chk('même identifiant, autre portail : accepté',               ploopi\auth::ssouidconflict('unit_uid_intra', 'extranet') === false);
+    T::chk('même identifiant, compte saisi sans portail : conflit',   ploopi\auth::ssouidconflict('unit_uid_intra', '') === true);
+    T::chk('compte existant sans portail : conflit avec tout portail', ploopi\auth::ssouidconflict('unit_uid_libre', 'extranet') === true);
+    T::chk('casse différente : conflit (comptes indiscernables)',      ploopi\auth::ssouidconflict('UNIT_UID_INTRA', 'intranet') === true);
+    T::chk('le compte modifié n\'est pas son propre doublon',         ploopi\auth::ssouidconflict('unit_uid_intra', 'intranet', $arrConflit['intra']) === false);
+    T::chk('identifiant vide : jamais en conflit',                    ploopi\auth::ssouidconflict('  ', 'intranet') === false);
+    $funcNettoyerConflit();
+}
+
 /**
  * Sous Docker, le dépôt est monté tel quel dans le conteneur : une installation hors
  * Docker du même dépôt y laissait son config/config.php, que le conteneur lisait
@@ -487,6 +533,120 @@ T::eq('PLOOPI_CONFIG renseignée : ce fichier', '/var/www/ploopi-config/config.p
 putenv('PLOOPI_CONFIG=');
 T::eq('PLOOPI_CONFIG vide : config/config.php du dépôt', './config/config.php', ploopi\loader::configpath());
 putenv($strAvant === false ? 'PLOOPI_CONFIG' : 'PLOOPI_CONFIG='.$strAvant);
+
+T::section('Appariement SSO sur le couple (portail, identifiant) (auth::matchaccounts)');
+$funcCompte = function($intId, $strUid, $strPortail) { return array('id' => $intId, 'sso_uid' => $strUid, 'sso_provider' => $strPortail); };
+$funcRetenu = function($arrMatch) { return is_null($arrMatch['account']) ? $arrMatch['reason'] : (int) $arrMatch['account']['id']; };
+// Deux portails publient le même identifiant : deux personnes, deux comptes
+$arrDeux = array($funcCompte(1, 'jdupont', 'intranet'), $funcCompte(2, 'jdupont', 'extranet'));
+T::eq('même identifiant, portail intranet : son compte', 1, $funcRetenu(ploopi\auth::matchaccounts($arrDeux, 'jdupont', 'intranet')));
+T::eq('même identifiant, portail extranet : son compte', 2, $funcRetenu(ploopi\auth::matchaccounts($arrDeux, 'jdupont', 'extranet')));
+T::eq('compte lié à un autre portail : refusé', 'other_provider', $funcRetenu(ploopi\auth::matchaccounts(array($funcCompte(1, 'jdupont', 'intranet')), 'jdupont', 'extranet')));
+T::eq('compte non lié : accepté (lié ensuite à ce portail)', 3, $funcRetenu(ploopi\auth::matchaccounts(array($funcCompte(3, 'jdupont', '')), 'jdupont', 'extranet')));
+T::eq('compte lié à ce portail prioritaire sur un compte non lié', 1, $funcRetenu(ploopi\auth::matchaccounts(array($funcCompte(3, 'jdupont', ''), $funcCompte(1, 'jdupont', 'intranet')), 'jdupont', 'intranet')));
+T::eq('deux comptes non liés : ambigu, refusé', 'ambiguous', $funcRetenu(ploopi\auth::matchaccounts(array($funcCompte(3, 'jdupont', ''), $funcCompte(4, 'jdupont', '')), 'jdupont', 'intranet')));
+// Identifiant comparé exactement : la collation de la base a déjà rendu ces candidats
+T::eq('casse différente : inconnu', 'unknown', $funcRetenu(ploopi\auth::matchaccounts(array($funcCompte(1, 'JDupont', 'intranet')), 'jdupont', 'intranet')));
+T::eq('accent retiré : inconnu', 'unknown', $funcRetenu(ploopi\auth::matchaccounts(array($funcCompte(1, 'Élise', 'intranet')), 'Elise', 'intranet')));
+T::eq('espaces autour de la valeur enregistrée : sans effet', 1, $funcRetenu(ploopi\auth::matchaccounts(array($funcCompte(1, ' jdupont  ', 'intranet')), 'jdupont', 'intranet')));
+T::eq('base pas encore migrée (colonne absente) : compte accepté', 5, $funcRetenu(ploopi\auth::matchaccounts(array(array('id' => 5, 'sso_uid' => 'jdupont')), 'jdupont', 'intranet')));
+T::eq('identifiant vide : inconnu', 'unknown', $funcRetenu(ploopi\auth::matchaccounts(array($funcCompte(1, '', '')), '', 'intranet')));
+// Portail d'un fournisseur OIDC : son option « portail », à défaut sa clé
+T::eq('portail par défaut : clé du fournisseur', 'intranet', (new ploopi\auth_provider('intranet', array()))->getportail());
+T::eq('option portail : partagée par les entrées du même realm', 'keycloak', (new ploopi\auth_provider('keycloak_mfa', array('portail' => ' keycloak ')))->getportail());
+T::eq('option portail vide : clé du fournisseur', 'keycloak_acr', (new ploopi\auth_provider('keycloak_acr', array('portail' => '')))->getportail());
+T::eq('option portail non textuelle : clé du fournisseur', 'keycloak_acr', (new ploopi\auth_provider('keycloak_acr', array('portail' => array('x'))))->getportail());
+T::eq('portail borné à 64 caractères, sans couper un caractère', str_repeat('é', 64), (new ploopi\auth_provider('p', array('portail' => str_repeat('é', 70))))->getportail());
+T::eq('clé de fournisseur longue bornée de même', 64, mb_strlen((new ploopi\auth_provider(str_repeat('k', 80), array()))->getportail()));
+T::eq('mode local : aucun portail lié d\'office', '', ploopi\auth::ssodefaultportal());
+T::vrai('colonne sso_provider présente sur l\'instance', ploopi\auth::ssoprovidercolumn());
+
+T::section('Authentification du client et PKCE (oidc::clientauth)');
+/**
+ * Le secret partait toujours en HTTP Basic, sans encodage préalable (RFC 6749 § 2.3.1) : un
+ * « + », un « % » ou un « : » donnait au portail un autre identifiant ou un autre secret.
+ * ProConnect attend le secret dans le corps (client_secret_post) et refuse peut-être PKCE.
+ */
+// Secret fictif, porteur des caractères que l'encodage doit protéger
+$strSecretFictif = 'a+b%c d/é';
+$funcClient = function($arrOptions) use ($strSecretFictif) {
+    return new ploopi\auth_provider('unit_client', array_merge(array('client_id' => 'app:ploopi', 'client_secret' => $strSecretFictif), $arrOptions));
+};
+$arrCorps = array('code' => 'x');
+$arrEntetes = ploopi\oidc::clientauth($funcClient(array()), $arrCorps);
+T::eq('défaut : client_secret_basic', 'client_secret_basic', $funcClient(array())->getclientauthmethod());
+T::eq('basic : identifiant et secret encodés avant le base64', array('Authorization: Basic '.base64_encode('app%3Aploopi:a%2Bb%25c+d%2F%C3%A9')), $arrEntetes);
+T::eq('basic : corps inchangé, sans le secret', array('code' => 'x'), $arrCorps);
+$strDecode = base64_decode(substr($arrEntetes[0], strlen('Authorization: Basic ')));
+list($strId, $strSecret) = explode(':', $strDecode, 2);
+T::eq('basic : un portail conforme retrouve le secret exact', 'a+b%c d/é', urldecode($strSecret));
+T::eq('basic : et l\'identifiant, « : » compris', 'app:ploopi', urldecode($strId));
+
+$arrCorps = array('code' => 'x');
+T::eq('post : aucun entête', array(), ploopi\oidc::clientauth($funcClient(array('token_endpoint_auth_method' => 'client_secret_post')), $arrCorps));
+T::eq('post : identifiant et secret dans le corps', array('code' => 'x', 'client_id' => 'app:ploopi', 'client_secret' => $strSecretFictif), $arrCorps);
+
+$arrCorps = array();
+T::eq('none : aucun entête', array(), ploopi\oidc::clientauth($funcClient(array('token_endpoint_auth_method' => 'none')), $arrCorps));
+T::eq('none : client_id seul', array('client_id' => 'app:ploopi'), $arrCorps);
+T::eq('valeur inconnue : client_secret_basic', 'client_secret_basic', $funcClient(array('token_endpoint_auth_method' => 'private_key_jwt'))->getclientauthmethod());
+T::eq('valeur non textuelle : client_secret_basic', 'client_secret_basic', $funcClient(array('token_endpoint_auth_method' => array('none')))->getclientauthmethod());
+
+T::vrai('PKCE actif par défaut', $funcClient(array())->usespkce());
+T::vrai('PKCE désactivé par use_pkce à false', !$funcClient(array('use_pkce' => false))->usespkce());
+T::vrai('PKCE : seul false le désactive (0 ou chaîne vide le laissent actif)', $funcClient(array('use_pkce' => 0))->usespkce() && $funcClient(array('use_pkce' => ''))->usespkce());
+
+T::section('Configuration d\'un fournisseur OIDC (auth_provider::validate)');
+$funcControle = function($arrOptions) {
+    $objFournisseur = new ploopi\auth_provider('unit_valid', array_merge(array(
+        'discovery' => 'https://sso.example.test/.well-known/openid-configuration',
+        'client_id' => 'APP', 'client_secret' => str_repeat('s', 40),
+    ), $arrOptions));
+    return $objFournisseur->validate();
+};
+$arrControle = $funcControle(array());
+T::eq('témoin : configuration complète, ni erreur ni avertissement', array('erreurs' => array(), 'avertissements' => array()), $arrControle);
+T::eq('discovery absente : erreur', 1, count($funcControle(array('discovery' => ''))['erreurs']));
+T::eq('discovery qui n\'est pas une URL : erreur', 1, count($funcControle(array('discovery' => 'sso.example.test'))['erreurs']));
+T::eq('discovery en http hors poste local : avertissement seul', array(0, 1), array_map('count', array_values($funcControle(array('discovery' => 'http://sso.example.test/x')))));
+T::eq('discovery en http sur localhost : rien', array(0, 0), array_map('count', array_values($funcControle(array('discovery' => 'http://localhost:8080/x')))));
+T::eq('client_id absent : erreur', 1, count($funcControle(array('client_id' => ''))['erreurs']));
+T::eq('client_secret absent : erreur', 1, count($funcControle(array('client_secret' => ''))['erreurs']));
+T::eq('client_secret court : avertissement', 1, count($funcControle(array('client_secret' => 'court'))['avertissements']));
+T::eq('méthode d\'authentification inconnue : erreur', 1, count($funcControle(array('token_endpoint_auth_method' => 'client_secret_jwt'))['erreurs']));
+T::eq('client public sans secret : accepté', array(), $funcControle(array('token_endpoint_auth_method' => 'none', 'client_secret' => ''))['erreurs']);
+T::eq('client public sans PKCE : erreur', 1, count($funcControle(array('token_endpoint_auth_method' => 'none', 'client_secret' => '', 'use_pkce' => false))['erreurs']));
+T::eq('scopes qui n\'est pas un tableau : avertissement', 1, count($funcControle(array('scopes' => 'openid email'))['avertissements']));
+T::eq('request_object sans clé lisible : erreur', 1, count($funcControle(array('request_object' => array('enabled' => true, 'private_key' => '/inexistant.pem')))['erreurs']));
+
+T::section('Primitives SSO autonomes (tools/test_auth.php)');
+// JWT (dont alg et kty de la clé), JWKS, filtrage d'adresses
+exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg(PLOOPI_ROOT.'/tools/test_auth.php').' 2>&1', $arrSortieAuth, $intRcAuth);
+T::chk('tools/test_auth.php : aucun échec', $intRcAuth === 0, implode(' | ', array_slice(array_filter($arrSortieAuth, function($s) { return stripos($s, 'fail') !== false || strpos($s, 'échec') !== false; }), 0, 5)));
+
+T::section('Mode d\'authentification inconnu (auth::mode)');
+/**
+ * Une faute de frappe dans _PLOOPI_AUTH_MODE rouvrait silencieusement le mode local : les mots
+ * de passe Ploopi redevenaient valides sur un site que l'on croyait fédéré. Un sous-processus,
+ * la constante n'étant définie qu'une fois.
+ */
+$funcMode = function($strValeur) {
+    $strScript = '<?php define("_PLOOPI_AUTH_MODE", '.var_export($strValeur, true).');'
+        .' spl_autoload_register(function($c) { $f = '.var_export(PLOOPI_ROOT.'/include/classes/', true).'.substr($c, 7).".php";'
+        .' if (strpos($c, "ploopi\\\\") === 0 && is_file($f)) require $f; });'
+        .' echo "\\n", json_encode(array(ploopi\\auth::mode(), ploopi\\auth::issso(), ploopi\\auth::ispasswordallowed()));';
+    $strFichier = tempnam(sys_get_temp_dir(), 'ploopi_mode_');
+    file_put_contents($strFichier, $strScript);
+    $strSortie = (string) shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($strFichier).' 2>/dev/null');
+    @unlink($strFichier);
+    $arrLignes = explode("\n", trim($strSortie));
+    return json_decode(end($arrLignes), true);
+};
+T::eq('témoin : « oidc »', array('oidc', true, false), $funcMode('oidc'));
+T::eq('témoin : « Local » (casse et espaces tolérés)', array('local', false, true), $funcMode(' Local '));
+T::eq('faute de frappe « oidc; » : aucune authentification, pas de mot de passe', array('invalid', true, false), $funcMode('oidc;'));
+T::eq('valeur « sso » : idem', array('invalid', true, false), $funcMode('sso'));
+T::eq('valeur vide : mode local, comme une constante absente', array('local', false, true), $funcMode(''));
 
 T::section('Migration du socle : requêtes sans objet ou déjà appliquées (schema)');
 T::eq('cible d\'un ALTER TABLE', 'ploopi_mod_booking_event', ploopi\schema::cible("ALTER TABLE `ploopi_mod_booking_event` DEFAULT CHARACTER SET utf8;"));

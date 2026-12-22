@@ -101,7 +101,7 @@ abstract class folders {
 				),
 	            'attrs' => $arrAttrs,
 	            'icon' => "./modules/nanogallery/img/folder_alpha.png",
-				'status' => "<b>{$fields['nbmedias']}</b> images / {$fields['nbelements']} fichiers - (module {$fields['module_label']})"
+				'status' => "<b>{$fields['nbmedias']}</b> images / {$fields['nbelements']} fichiers - (module ".ploopi\str::htmlentities((string) $fields['module_label']).")"
 	        );
 	        $arrTreeview['tree'][$fields['id_folder']][] = $fields['id'];
 		}

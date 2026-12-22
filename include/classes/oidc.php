@@ -123,10 +123,14 @@ class oidc
             'redirect_uri'          => self::getcallbackurl(),
             'scope'                 => implode(' ', $objProvider->getconfig('scopes')),
             'state'                 => $strState,
-            'nonce'                 => $strNonce,
-            'code_challenge'        => jwt::base64url_encode(hash('sha256', $strVerifier, true)),
-            'code_challenge_method' => 'S256'
+            'nonce'                 => $strNonce
         );
+
+        // PKCE, sauf pour un portail qui refuse ces paramètres (use_pkce)
+        if ($objProvider->usespkce()) {
+            $arrParams['code_challenge'] = jwt::base64url_encode(hash('sha256', $strVerifier, true));
+            $arrParams['code_challenge_method'] = 'S256';
+        }
 
         $strAcr = $objProvider->getconfig('acr_values');
         if (!empty($strAcr)) $arrParams['acr_values'] = $strAcr;
@@ -149,8 +153,9 @@ class oidc
                 auth::denied(_PLOOPI_ERROR_SSO_UNAVAILABLE);
             }
 
-            // Les paramètres restent présents en clair : ils sont exigés par
-            // OAuth 2.0 et doivent être cohérents avec le contenu du jeton.
+            // Les paramètres sont alors portés par le jeton signé : seuls restent
+            // en clair ceux qu'exige OAuth 2.0 (response_type, client_id, scope),
+            // dont la valeur doit être identique à celle du jeton (RFC 9101 § 5).
             $arrParams = array(
                 'response_type' => 'code',
                 'client_id'     => $objProvider->getconfig('client_id'),
@@ -197,18 +202,27 @@ class oidc
             return false;
         }
 
-        // Erreur renvoyée par le fournisseur (accès refusé, consentement rejeté...)
-        if (!empty($_REQUEST['error'])) {
-            $strError = 'Le fournisseur d\'identités a refusé l\'authentification ('.$_REQUEST['error'].')';
-            return false;
-        }
+        // Le « state » d'abord : rien de ce que porte la requête n'est lu, ni journalisé,
+        // tant que sa provenance n'est pas établie (une réponse d'erreur le porte aussi,
+        // RFC 6749 § 4.1.2.1). Un tableau n'est pas une valeur acceptable.
+        $strState = (isset($_REQUEST['state']) && is_string($_REQUEST['state'])) ? $_REQUEST['state'] : '';
 
-        if (empty($_REQUEST['state']) || !hash_equals($arrContext['state'], (string)$_REQUEST['state'])) {
+        if ($strState === '' || !hash_equals($arrContext['state'], $strState)) {
             $strError = 'Paramètre « state » invalide (possible tentative de falsification de requête)';
             return false;
         }
 
-        if (empty($_REQUEST['code'])) {
+        // Erreur renvoyée par le fournisseur (accès refusé, consentement rejeté...).
+        // Le code d'erreur est journalisé : réduit à son alphabet (RFC 6749) et borné.
+        if (!empty($_REQUEST['error'])) {
+            $strCode = is_string($_REQUEST['error']) ? substr(preg_replace('/[^A-Za-z0-9_.-]/', '', $_REQUEST['error']), 0, 64) : '';
+            $strError = 'Le fournisseur d\'identités a refusé l\'authentification ('.($strCode !== '' ? $strCode : 'erreur non précisée').')';
+            return false;
+        }
+
+        $strCode = (isset($_REQUEST['code']) && is_string($_REQUEST['code'])) ? $_REQUEST['code'] : '';
+
+        if ($strCode === '') {
             $strError = 'Code d\'autorisation absent';
             return false;
         }
@@ -221,7 +235,7 @@ class oidc
         }
 
         // 1. Échange du code contre les jetons
-        $arrTokens = self::_requesttokens($objProvider, $_REQUEST['code'], $arrContext['verifier'], $strError);
+        $arrTokens = self::_requesttokens($objProvider, $strCode, $arrContext['verifier'], $strError);
 
         if ($arrTokens === false) return false;
 
@@ -309,8 +323,13 @@ class oidc
         if ($strIdToken !== '') $arrParams['id_token_hint'] = $strIdToken;
         if ($strRedirect !== '') $arrParams['post_logout_redirect_uri'] = $strRedirect;
 
-        // LemonLDAP::NG demande une confirmation de déconnexion que ce paramètre contourne
-        $arrParams['confirm'] = 1;
+        // « state » (OpenID Connect RP-Initiated Logout 1.0 § 2) : obligatoire chez ProConnect,
+        // ignoré sans dommage ailleurs ; le retour n'est pas contrôlé, la session étant déjà close
+        $arrParams['state'] = self::_randomstring();
+
+        // LemonLDAP::NG demande une confirmation de déconnexion que ce paramètre contourne ;
+        // inconnu des autres portails, il se retire par l'option logout_confirm
+        if ($objProvider->getconfig('logout_confirm') !== false) $arrParams['confirm'] = 1;
 
         return $strEndpoint.(strpos($strEndpoint, '?') === false ? '?' : '&').http_build_query($arrParams);
     }
@@ -332,14 +351,10 @@ class oidc
 
         if ($strEndpoint === false) return null;
 
-        $strBody = self::http(
-            'POST',
-            $strEndpoint,
-            array('token' => $strAccessToken),
-            array(),
-            $objProvider->getconfig('client_id').':'.$objProvider->getconfig('client_secret'),
-            $strError
-        );
+        $arrData = array('token' => $strAccessToken);
+        $arrHeaders = self::clientauth($objProvider, $arrData);
+
+        $strBody = self::http('POST', $strEndpoint, $arrData, $arrHeaders, null, $strError);
 
         if ($strBody === false) return null;
 
@@ -351,6 +366,40 @@ class oidc
         }
 
         return (bool)$arrResponse['active'];
+    }
+
+    /**
+     * Authentifie le client auprès du fournisseur (point d'accès des jetons, introspection),
+     * selon token_endpoint_auth_method.
+     *
+     * - client_secret_basic : entête Authorization, identifiant et secret encodés en
+     *   application/x-www-form-urlencoded avant le base64 (RFC 6749 § 2.3.1) ; le corps
+     *   n'est pas modifié (l'échange de code y place client_id lui-même, comme jusqu'ici) ;
+     * - client_secret_post : client_id et client_secret dans le corps, sans entête ;
+     * - none : client_id seul dans le corps (client public, PKCE indispensable).
+     *
+     * @param auth_provider $objProvider fournisseur d'identités
+     * @param array $arrData corps de la requête, complété (par référence)
+     * @return array entêtes HTTP à ajouter à la requête
+     */
+    public static function clientauth($objProvider, &$arrData)
+    {
+        $strClientId = (string) $objProvider->getconfig('client_id');
+        $strSecret = (string) $objProvider->getconfig('client_secret');
+
+        switch ($objProvider->getclientauthmethod()) {
+            case 'client_secret_post':
+                $arrData['client_id'] = $strClientId;
+                $arrData['client_secret'] = $strSecret;
+                return array();
+
+            case 'none':
+                $arrData['client_id'] = $strClientId;
+                return array();
+
+            default:
+                return array('Authorization: Basic '.base64_encode(urlencode($strClientId).':'.urlencode($strSecret)));
+        }
     }
 
     /**
@@ -368,21 +417,20 @@ class oidc
 
         if ($strEndpoint === false) return false;
 
-        $strBody = self::http(
-            'POST',
-            $strEndpoint,
-            array(
-                'grant_type'    => 'authorization_code',
-                'code'          => $strCode,
-                'redirect_uri'  => self::getcallbackurl(),
-                'code_verifier' => $strVerifier,
-                'client_id'     => $objProvider->getconfig('client_id')
-            ),
-            array(),
-            // Client privé : authentification HTTP Basic au point d'accès des jetons
-            $objProvider->getconfig('client_id').':'.$objProvider->getconfig('client_secret'),
-            $strError
+        $arrData = array(
+            'grant_type'    => 'authorization_code',
+            'code'          => $strCode,
+            'redirect_uri'  => self::getcallbackurl(),
+            'client_id'     => $objProvider->getconfig('client_id')
         );
+
+        // Vérificateur PKCE, si le défi a été envoyé
+        if ($objProvider->usespkce()) $arrData['code_verifier'] = $strVerifier;
+
+        // Authentification du client selon la méthode déclarée
+        $arrHeaders = self::clientauth($objProvider, $arrData);
+
+        $strBody = self::http('POST', $strEndpoint, $arrData, $arrHeaders, null, $strError);
 
         if ($strBody === false) {
             $strError = "Échec de l'échange du code d'autorisation ({$strError})";
@@ -627,7 +675,8 @@ class oidc
         $strContentType = (string)curl_getinfo($rscCurl, CURLINFO_CONTENT_TYPE);
         $strCurlError = curl_error($rscCurl);
 
-        curl_close($rscCurl);
+        // Pas de curl_close() : sans effet depuis PHP 8.0, obsolète en 8.5 ; la poignée
+        // est libérée en sortie de méthode.
 
         if ($strBody === false) {
             $strError = "Appel HTTP en échec ({$strCurlError})";

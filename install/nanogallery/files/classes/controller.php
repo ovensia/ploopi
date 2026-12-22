@@ -68,7 +68,7 @@ class controller extends ploopi\controller {
 			new ploopi\form_html(
 				'<div id="'.$field.'_form">
 					<label for="'.$field.'" '.($required?' class="required"':'').'>'.$label.'<span></span></label>
-					<input type="number" value="'.$value.'" name="'.$field.'" 
+					<input type="number" value="'.ploopi\str::htmlentities((string) $value).'" name="'.$field.'" 
 						id="'.$field.'" '.(empty($tabidx) ? '' : ' tabindex="'.$tabidx.'"')
 						.($required?'required="required" ':'').($disabled?'disabled="disabled" ':'')
 						.'autocomplete="off" autocorrect="off" spellcheck="false" maxlength="10"

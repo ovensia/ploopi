@@ -59,7 +59,8 @@ switch($op)
 {
     case 'bloc_addnew':
         // force switching to draft
-        $type = $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['type'] = 'draft';
+        $type = 'draft';
+        ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'type'), $type);
 
         $user = new ploopi\user();
         $user->open($_SESSION['ploopi']['userid']);

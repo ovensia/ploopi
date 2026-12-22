@@ -54,12 +54,12 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($objForm->fiel
         // Lecture des champs dynamiques et séparateurs du formulaire
         $arrFields = $objForm->getFields(true);
 
-        if (!isset($_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_filter_box'])) $_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_filter_box'] = 'none';
+        if (!isset($_SESSION['forms']['display'][$_SESSION['ploopi']['moduleid']]['forms_filter_box'])) ploopi\session::set(array('forms', 'display', $_SESSION['ploopi']['moduleid'], 'forms_filter_box'), 'none');
         ?>
         <a class="ploopi_form_title" href="javascript:void(0);" onclick="javascript:ploopi.switchdisplay('forms_filter_box');ploopi.xhr.send('index-quick.php', 'ploopi_env='+_PLOOPI_ENV+'&ploopi_op=forms_xml_switchdisplay&switch=forms_filter_box&display='+jQuery('#forms_filter_box')[0].style.display, true);">
             Filtrage des données<sub style="font-weight:normal;">&nbsp;&nbsp;&nbsp;(cliquez pour ouvrir/fermer)</sub>
         </a>
-        <div id="forms_filter_box"  style="display:<?php echo ploopi\str::htmlentities($_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_filter_box']); ?>;">
+        <div id="forms_filter_box"  style="display:<?php echo ploopi\str::htmlentities($_SESSION['forms']['display'][$_SESSION['ploopi']['moduleid']]['forms_filter_box']); ?>;">
             <form style="margin:0;" id="filtre_frm" action="<?php echo ploopi\crypt::urlencode('admin.php'); ?>" method="post">
             <input type="hidden" name="op" value="forms_filter">
             <input type="hidden" name="forms_id" value="<?php echo $objForm->fields['id']; ?>">
@@ -133,7 +133,8 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($objForm->fiel
             ?>
             <p>
                 <?php
-                if (ploopi\acl::isactionallowed(_FORMS_ACTION_DELETE))
+                // « Modifiable par : personne » : aucune réponse n'est supprimable, sauf par un administrateur système
+                if (ploopi\acl::isadmin() || (ploopi\acl::isactionallowed(_FORMS_ACTION_DELETE) && in_array($objForm->fields['option_modify'], array('user', 'group', 'all'))))
                 {
                     ?>
                     <input type="button" class="flatbutton" value="Supprimer les données filtrées" onclick="javascript:if (confirm('Attention, cette action va supprimer définitivement les données filtrées, continuer ?')) {jQuery('#filtre_frm')[0].op.value='forms_deletedata';jQuery('#filtre_frm')[0].submit();}">
@@ -151,7 +152,7 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($objForm->fiel
 
 
     <?php
-    if (!isset($_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_archive_box'])) $_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_archive_box'] = 'none';
+    if (!isset($_SESSION['forms']['display'][$_SESSION['ploopi']['moduleid']]['forms_archive_box'])) ploopi\session::set(array('forms', 'display', $_SESSION['ploopi']['moduleid'], 'forms_archive_box'), 'none');
 
     if (ploopi\acl::isactionallowed(_FORMS_ACTION_BACKUP))
     {
@@ -160,7 +161,7 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($objForm->fiel
         <a class="ploopi_form_title" href="javascript:void(0);" onclick="javascript:ploopi.switchdisplay('forms_archive_box');ploopi.xhr.send('index-quick.php', 'ploopi_env='+_PLOOPI_ENV+'&ploopi_op=forms_xml_switchdisplay&switch=forms_archive_box&display='+jQuery('#forms_archive_box')[0].style.display, true);">
             Archivage automatique des données<sub style="font-weight:normal;">&nbsp;&nbsp;&nbsp;(cliquez pour ouvrir/fermer)</sub>
         </a>
-        <div id="forms_archive_box" style="display:<?php echo ploopi\str::htmlentities($_SESSION['forms'][$_SESSION['ploopi']['moduleid']]['forms_archive_box']); ?>;">
+        <div id="forms_archive_box" style="display:<?php echo ploopi\str::htmlentities($_SESSION['forms']['display'][$_SESSION['ploopi']['moduleid']]['forms_archive_box']); ?>;">
             <form name="frm_modify" action="<?php echo ploopi\crypt::urlencode('admin.php'); ?>" method="post">
             <input type="hidden" name="op" value="forms_save">
             <input type="hidden" name="forms_id" value="<?php echo $objForm->fields['id']; ?>">
@@ -373,7 +374,8 @@ echo ploopi\skin::get()->open_simplebloc(ploopi\str::htmlentities($objForm->fiel
                                     break;
 
                                     case 'color':
-                                        $strValue = '<div style="background-color:'.$strValue.';">&nbsp;&nbsp;</div>';
+                                        // La valeur vient d'une réponse, peut-être anonyme : une couleur, et rien d'autre, dans le style
+                                        $strValue = preg_match('/^(#[0-9a-f]{3,8}|[a-z]+)$/i', $strValue) ? '<div style="background-color:'.$strValue.';">&nbsp;&nbsp;</div>' : $strValue;
                                     break;
 
                                     default:

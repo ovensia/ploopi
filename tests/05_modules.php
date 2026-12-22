@@ -54,7 +54,7 @@ function charger_fonctions($strFichier, $arrFonctions)
 }
 
 charger_fonctions('install/wiki/files/include/global.php',
-    array('wiki_safe_url', 'wiki_links', 'wiki_make_links_cb', 'wiki_make_links', 'wiki_render', 'wiki_highlight'));
+    array('wiki_safe_url', 'wiki_links', 'wiki_make_links_cb', 'wiki_make_links', 'wiki_purify_output', 'wiki_render', 'wiki_highlight'));
 
 if (!function_exists('wiki_internal_links')) { function wiki_internal_links($arrMatches) { return '[['.$arrMatches[1].']]'; } }
 

@@ -47,6 +47,20 @@ class workspace_user extends data_object
     }
 
     /**
+     * Enregistre la relation. Un nouveau rattachement commence sans rôle : ceux d'un rattachement
+     * précédent ne reviennent pas avec lui.
+     *
+     * @return boolean
+     */
+
+    public function save()
+    {
+        if ($this->new) db::get()->query('DELETE FROM ploopi_workspace_user_role WHERE id_workspace = '.((int) $this->fields['id_workspace']).' AND id_user = '.((int) $this->fields['id_user']));
+
+        return parent::save();
+    }
+
+    /**
      * Supprime la relation utilisateur / espace de rattachement
      */
 
@@ -76,6 +90,9 @@ class workspace_user extends data_object
             echo "<br /><strong>&laquo; ".str::htmlentities($fields['label'])." &raquo;</strong> (".str::htmlentities($fields['moduletype']).")<br />";
             if (file_exists("./modules/{$fields['moduletype']}/include/admin_user_delete.php")) include "./modules/{$fields['moduletype']}/include/admin_user_delete.php";
         }
+
+        // Rôles de l'utilisateur dans cet espace
+        $db->query('DELETE FROM ploopi_workspace_user_role WHERE id_workspace = '.((int) $this->fields['id_workspace']).' AND id_user = '.((int) $this->fields['id_user']));
 
         parent::delete();
     }

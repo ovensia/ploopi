@@ -15,6 +15,7 @@ if (ploopi\acl::isactionallowed([nanogallery::ACTION_CREATE,nanogallery::ACTION_
 		if (empty($_GET['id']) || !is_numeric($_GET['id']) || !$objGallery->open($_GET['id']) || $objGallery->fields['id_module'] != $this->getModuleId()) {
 			ploopi\output::redirect(crypt::urlencode("admin.php?entity=error"));
 		}
+		if (!$objGallery->canEdit()) ploopi\output::redirect(crypt::urlencode("admin.php?entity=forbidden"));
 
 		// Enregistrements : seulement les images de cette galerie
 		$arrIds = array_flip($objGallery->getImageIds());

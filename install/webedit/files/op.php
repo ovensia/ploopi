@@ -82,10 +82,10 @@ switch($ploopi_op)
         if (!empty($_GET['headingid']) && is_numeric($_GET['headingid']) && isset($_POST['subscription_headingid']) && is_numeric($_POST['subscription_headingid']))
         {
             $intHeadingId = intval($_POST['subscription_headingid']);
-            $db = ploopi\db::get();
+            $arrHeadings = webedit_getheadings();
 
-            // La rubrique doit appartenir au site (0 : le site entier)
-            if ($intHeadingId > 0 && !$db->numrows($db->query("SELECT id FROM ploopi_mod_webedit_heading WHERE id = {$intHeadingId} AND id_module = {$intModuleId}")))
+            // La rubrique doit appartenir au site (0 : le site entier) et être ouverte au demandeur
+            if ($intHeadingId != 0 && (!isset($arrHeadings['list'][$intHeadingId]) || !webedit_isheadingopen($arrHeadings['list'][$intHeadingId], webedit_getshare())))
             {
                 $return = _WEBEDIT_SUBSCRIPTION_ERROR_PARAM;
             }
@@ -106,7 +106,8 @@ switch($ploopi_op)
                     $strSite = parse_url($strBase, PHP_URL_HOST);
                     $subscriber = new webedit_heading_subscriber();
 
-                    if ($subscriber->open($intHeadingId, $strEmail))
+                    $booAbonne = $subscriber->open($intHeadingId, $strEmail);
+                    if ($booAbonne)
                     {
                         $strLien = $strBase.'/'.ploopi\str::urlrewrite('index.php?ploopi_op=webedit_unsubscribe&subscription_token='.webedit_subscription_token('u', $intModuleId, 0, $strEmail), webedit_getrewriterules());
                         $strTitre = "{$strSite} : votre abonnement";
@@ -119,10 +120,15 @@ switch($ploopi_op)
                         $strMessage = "Bonjour,\n\nune demande d'abonnement aux nouveautés du site {$strSite} a été faite pour votre adresse.\n\nPour la confirmer, suivez ce lien (valable ".intval(_WEBEDIT_SUBSCRIPTION_DELAY / 3600)." heures) :\n\n{$strLien}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message : vous ne serez pas abonné.";
                     }
 
-                    $from = array(array('name' => $strSite, 'address' => trim(current(explode(',', _PLOOPI_ADMINMAIL)))));
-                    ploopi\mail::send($from, $strEmail, $strTitre, $strMessage, null, null, null, null, false);
+                    // Quiconque peut saisir l'adresse d'un tiers : les demandes répétées n'envoient rien de plus
+                    if (webedit_subscription_throttled($strEmail, $booAbonne ? 'u' : "c{$intHeadingId}")) ploopi\error::syslog(LOG_INFO, "Abonnement webedit : demande répétée pour une même adresse (instance {$intModuleId}), ignorée");
+                    else
+                    {
+                        $from = array(array('name' => $strSite, 'address' => trim(current(explode(',', _PLOOPI_ADMINMAIL)))));
+                        ploopi\mail::send($from, $strEmail, $strTitre, $strMessage, null, null, null, null, false);
+                    }
 
-                    // Même réponse dans les deux cas : le formulaire ne révèle pas qui est abonné
+                    // Même réponse dans tous les cas : le formulaire ne révèle pas qui est abonné
                     $return = _WEBEDIT_SUBSCRIPTION_PENDING;
                 }
             }
@@ -169,10 +175,10 @@ if ($_SESSION['ploopi']['connected'])
         case 'webedit_subscriber_delete':
             ploopi\module::init('webedit', false, false, false);
             include_once './modules/webedit/class_heading_subscriber.php';
-            if (ploopi\acl::isactionallowed(_WEBEDIT_ACTION_SUBSCRIBERS_MANAGE) && !empty($_GET['webedit_subscriber_email']) && isset($_GET['webedit_subscriber_id_heading']) && is_numeric($_GET['webedit_subscriber_id_heading']))
+            if (ploopi\acl::ismoduleallowed('webedit') && ploopi\acl::isactionallowed(_WEBEDIT_ACTION_SUBSCRIBERS_MANAGE) && !empty($_GET['webedit_subscriber_email']) && isset($_GET['webedit_subscriber_id_heading']) && is_numeric($_GET['webedit_subscriber_id_heading']))
             {
                 $heading_subscriber = new webedit_heading_subscriber();
-                if($heading_subscriber->open($_GET['webedit_subscriber_id_heading'], $_GET['webedit_subscriber_email'])) $heading_subscriber->delete();
+                if($heading_subscriber->open($_GET['webedit_subscriber_id_heading'], $_GET['webedit_subscriber_email']) && $heading_subscriber->fields['id_module'] == $_SESSION['ploopi']['moduleid']) $heading_subscriber->delete();
             }
             ploopi\output::redirect('admin.php');
         break;
@@ -270,11 +276,14 @@ if ($_SESSION['ploopi']['connected'])
             break;
 
             case 'webedit_switchdisplay_treeview':
-                if (!empty($_GET['display'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['treeview_display'] = $_GET['display'];
+                if (!empty($_GET['display'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'treeview_display'), $_GET['display']);
                 ploopi\system::kill();
             break;
 
             case 'webedit_heading_selectredirect':
+                // Fenêtre de l'écran « Gestion du contenu » : même droit que lui
+                if (!ploopi\acl::isactionallowed(-1)) ploopi\system::kill();
+
                 ob_start();
                 ploopi\module::init('webedit');
                 ?>
@@ -294,6 +303,9 @@ if ($_SESSION['ploopi']['connected'])
             break;
 
             case 'webedit_article_selectheading':
+                // Fenêtre de l'écran « Gestion du contenu » : même droit que lui
+                if (!ploopi\acl::isactionallowed(-1)) ploopi\system::kill();
+
                 ob_start();
                 ploopi\module::init('webedit');
                 ?>
@@ -315,10 +327,14 @@ if ($_SESSION['ploopi']['connected'])
             break;
 
             case 'webedit_getbackup':
+                ploopi\module::init('webedit', false, false, false);
                 include_once './modules/webedit/class_article_backup.php';
 
                 $article_backup = new webedit_article_backup();
-                if (!empty($_GET['backup_id_article']) && !empty($_GET['backup_timestp']) && is_numeric($_GET['backup_id_article']) && is_numeric($_GET['backup_timestp']) && $article_backup->open($_GET['backup_id_article'],$_GET['backup_timestp']))
+                // Le droit d'écrire l'article, dans sa rubrique
+                if (!empty($_GET['backup_id_article']) && !empty($_GET['backup_timestp']) && is_numeric($_GET['backup_id_article']) && is_numeric($_GET['backup_timestp'])
+                    && ($objArticle = webedit_openarticle('draft', $_GET['backup_id_article'])) && webedit_isarticleallowed($objArticle->fields['id_heading'])
+                    && $article_backup->open($_GET['backup_id_article'],$_GET['backup_timestp']))
                 {
                     echo $article_backup->fields['content'];
                 }
@@ -344,8 +360,7 @@ if ($_SESSION['ploopi']['connected'])
                     case 'article':
                         include_once './modules/webedit/class_article.php';
 
-                        $objArticle = new webedit_article();
-                        if (empty($_POST['webedit_article_id']) || !is_numeric($_POST['webedit_article_id']) || !$objArticle->open($_POST['webedit_article_id'])) ploopi\system::kill();
+                        if (!($objArticle = webedit_openarticle('', $_POST['webedit_article_id'] ?? ''))) ploopi\system::kill();
 
                         $intArticleId = $_POST['webedit_article_id'];
                         $intHeadingId = 'null';
@@ -362,8 +377,7 @@ if ($_SESSION['ploopi']['connected'])
                     case 'heading':
                         include_once './modules/webedit/class_heading.php';
 
-                        $objHeading = new webedit_heading();
-                        if (empty($_POST['webedit_heading_id']) || !is_numeric($_POST['webedit_heading_id']) || !$objHeading->open($_POST['webedit_heading_id'])) ploopi\system::kill();
+                        if (!($objHeading = webedit_openheading($_POST['webedit_heading_id'] ?? ''))) ploopi\system::kill();
 
                         $intArticleId = 'null';
                         $intHeadingId = $_POST['webedit_heading_id'];
@@ -581,9 +595,11 @@ if ($_SESSION['ploopi']['connected'])
                 ploopi\system::kill();
             break;
         case 'webedit_comment_refresh':
-            if (isset($_GET['id_article']))
+            if (isset($_GET['id_article']) && is_numeric($_GET['id_article']))
             {
                 ploopi\module::init('webedit',false,false,false);
+
+                if(!ploopi\acl::isactionallowed(_WEBEDIT_ACTION_COMMENT)) ploopi\system::kill();
 
                 include_once './modules/webedit/class_article_comment.php';
 
@@ -602,7 +618,7 @@ if ($_SESSION['ploopi']['connected'])
                 include_once './modules/webedit/class_article_comment.php';
 
                 $objComment = new webedit_article_comment();
-                if($objComment->open($_GET['id_comment']))
+                if($objComment->open($_GET['id_comment']) && $objComment->fields['id_module'] == $_SESSION['ploopi']['moduleid'])
                     $objComment->publish($_GET['publish']==1);
             }
             ploopi\system::kill();
@@ -617,15 +633,15 @@ if ($_SESSION['ploopi']['connected'])
                 include_once './modules/webedit/class_article_comment.php';
 
                 $objComment = new webedit_article_comment();
-                if($objComment->open($_GET['id_comment'])) $objComment->delete();
+                if($objComment->open($_GET['id_comment']) && $objComment->fields['id_module'] == $_SESSION['ploopi']['moduleid']) $objComment->delete();
             }
             ploopi\system::kill();
             break;
         case 'webedit_comment_show':
-            if (isset($_GET['id_article']))
+            if (isset($_GET['id_article']) && is_numeric($_GET['id_article']))
             {
-                if (isset($_SESSION['ploopi']['comment']['show'][$_GET['id_article']])) unset($_SESSION['ploopi']['comment']['show'][$_GET['id_article']]);
-                else $_SESSION['ploopi']['comment']['show'][$_GET['id_article']] = 1;
+                if (isset($_SESSION['ploopi']['comment']['show'][$_GET['id_article']])) ploopi\session::del(array('ploopi', 'comment', 'show', $_GET['id_article']));
+                else ploopi\session::set(array('ploopi', 'comment', 'show', $_GET['id_article']), 1);
             }
             ploopi\system::kill();
             break;

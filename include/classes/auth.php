@@ -33,7 +33,7 @@ use ploopi;
  * - 'local' : identifiant et mot de passe gérés par Ploopi (comportement
  *   historique, inchangé et mode par défaut) ;
  * - 'oidc'  : fédération d'identités OpenID Connect, l'application joue le rôle
- *   de "Relaying Party" auprès d'un ou plusieurs portails SSO ;
+ *   de "Relying Party" auprès d'un ou plusieurs portails SSO ;
  * - 'proxy' : raccordement derrière un Reverse Proxy SSO, qui transmet
  *   l'identité de l'utilisateur dans des entêtes HTTP.
  *
@@ -57,15 +57,32 @@ class auth
      * L'absence de la constante vaut mode local : une installation antérieure à
      * l'introduction du SSO conserve ainsi exactement son comportement.
      *
-     * @return string 'local', 'oidc' ou 'proxy'
+     * Une valeur inconnue (faute de frappe dans config.php) ne rouvre pas le mode
+     * local, ce qui rendrait silencieusement valides des mots de passe d'un site que
+     * l'on croit fédéré : elle vaut 'invalid', mode dans lequel personne ne
+     * s'authentifie, et elle est journalisée. Une valeur vide (constante laissée vide à la
+     * main) vaut 'local', comme pour l'assistant d'installation et une constante absente.
+     *
+     * @return string 'local', 'oidc', 'proxy' ou 'invalid'
      */
     public static function mode()
     {
+        static $booSignale = false;
+
         if (!defined('_PLOOPI_AUTH_MODE')) return 'local';
 
-        $strMode = strtolower(trim(_PLOOPI_AUTH_MODE));
+        $strMode = is_string(_PLOOPI_AUTH_MODE) ? strtolower(trim(_PLOOPI_AUTH_MODE)) : '';
 
-        return in_array($strMode, array('local', 'oidc', 'proxy')) ? $strMode : 'local';
+        if ($strMode === '') return 'local';
+
+        if (in_array($strMode, array('local', 'oidc', 'proxy'), true)) return $strMode;
+
+        if (!$booSignale) {
+            $booSignale = true;
+            error::syslog(LOG_ERR, 'SSO : valeur inconnue de _PLOOPI_AUTH_MODE (attendu : local, oidc ou proxy), toute authentification est refusée');
+        }
+
+        return 'invalid';
     }
 
     /**
@@ -83,6 +100,159 @@ class auth
      * @return bool
      */
     public static function ispasswordallowed() { return self::mode() == 'local'; }
+
+    /**
+     * Portails SSO auxquels un compte peut être lié (ploopi_user.sso_provider), clé => libellé.
+     *
+     * Le portail est celui par lequel l'utilisateur s'est authentifié : en mode OIDC, l'option
+     * « portail » du fournisseur, à défaut sa clé dans _PLOOPI_AUTH_PROVIDERS
+     * (@see auth_provider::getportail) ; en mode Reverse Proxy, il n'y en a qu'un, « proxy ». Le rattachement annoncé par le portail n'en fait pas partie : c'est un
+     * attribut de la personne, qui peut changer.
+     *
+     * @return array
+     */
+    public static function ssoproviders()
+    {
+        switch(self::mode()) {
+            case 'proxy':
+                return array('proxy' => 'Reverse Proxy');
+
+            case 'oidc':
+                // Un portail par fournisseur d'identité : les entrées qui partagent un portail sont réunies
+                $arrPortails = array();
+                foreach(auth_provider::getall() as $objProvider) {
+                    if ($objProvider) $arrPortails[$objProvider->getportail()][] = $objProvider->getlabel();
+                }
+                return array_map(function($arrLabels) { return implode(' / ', array_unique($arrLabels)); }, $arrPortails);
+        }
+
+        return array();
+    }
+
+    /**
+     * Clé d'appariement du portail qui vient d'authentifier l'utilisateur.
+     *
+     * @param string $strProvider fournisseur OIDC (ignoré en mode Reverse Proxy)
+     * @return string
+     */
+    public static function ssoproviderkey($strProvider)
+    {
+        if (self::mode() == 'proxy') return 'proxy';
+
+        $objProvider = auth_provider::get((string) $strProvider);
+
+        return $objProvider ? $objProvider->getportail() : mb_substr((string) $strProvider, 0, 64);
+    }
+
+    /**
+     * Portail auquel lier d'office un compte : le seul déclaré, ou aucun s'il y en a plusieurs.
+     *
+     * Avec un seul portail, un compte créé ou importé sans portail lui est lié aussitôt : il
+     * ne reste pas ouvert au premier portail venu le jour où un second est déclaré.
+     *
+     * @return string clé du portail, '' si aucun ou plusieurs
+     */
+    public static function ssodefaultportal()
+    {
+        $arrPortails = self::ssoproviders();
+
+        return count($arrPortails) == 1 ? (string) key($arrPortails) : '';
+    }
+
+    /**
+     * Indique si la colonne ploopi_user.sso_provider existe (base migrée en 2.3.1).
+     *
+     * @return bool
+     */
+    public static function ssoprovidercolumn()
+    {
+        static $booColonne = null;
+
+        if (is_null($booColonne)) {
+            $db = db::get();
+            $rs = $db->query("SHOW COLUMNS FROM ploopi_user LIKE 'sso_provider'");
+            $booColonne = $rs && $db->numrows($rs) > 0;
+        }
+
+        return $booColonne;
+    }
+
+    /**
+     * Retient, parmi les comptes candidats, celui qu'une identité SSO désigne.
+     *
+     * La clé d'appariement est le couple (portail, identifiant) :
+     * - l'identifiant est comparé exactement : la collation de ploopi_user (utf8_general_ci,
+     *   PAD SPACE) confond casse, accents et espaces finaux, que le portail distingue ; les
+     *   espaces qui entourent la valeur enregistrée (saisie, import) ne comptent pas ;
+     * - un compte lié à un portail (sso_provider) ne s'ouvre que par lui : un même
+     *   identifiant publié par deux portails désigne deux personnes ;
+     * - un compte qui n'est lié à aucun portail (sso_provider vide : comptes antérieurs,
+     *   import sans portail) est accepté, et sera lié à celui-ci par l'appelant.
+     *
+     * Un compte lié à ce portail prime sur un compte non lié portant le même identifiant.
+     *
+     * @param array $arrRows lignes ploopi_user candidates (sso_uid égal selon la collation)
+     * @param string $strUid identifiant transmis par le portail
+     * @param string $strProviderKey clé du portail (@see ssoproviderkey)
+     * @return array ('account' => ligne retenue ou null, 'reason' => motif de refus : 'unknown', 'other_provider', 'ambiguous')
+     */
+    public static function matchaccounts($arrRows, $strUid, $strProviderKey)
+    {
+        $arrExacts = array();
+        $arrLibres = array();
+        $booAutrePortail = false;
+
+        foreach($arrRows as $row) {
+            if (trim((string) $row['sso_uid']) !== (string) $strUid || (string) $strUid === '') continue;
+
+            $strLien = isset($row['sso_provider']) ? (string) $row['sso_provider'] : '';
+
+            if ($strLien === '') $arrLibres[] = $row;
+            elseif ($strLien === (string) $strProviderKey) $arrExacts[] = $row;
+            else $booAutrePortail = true;
+        }
+
+        $arrRetenus = $arrExacts ? $arrExacts : $arrLibres;
+
+        if (count($arrRetenus) == 1) return array('account' => $arrRetenus[0], 'reason' => '');
+        if (count($arrRetenus) > 1) return array('account' => null, 'reason' => 'ambiguous');
+
+        return array('account' => null, 'reason' => $booAutrePortail ? 'other_provider' : 'unknown');
+    }
+
+    /**
+     * Indique si un identifiant SSO est déjà attribué à un autre compte (saisie, import).
+     *
+     * Deux comptes peuvent porter le même identifiant s'ils sont liés à deux portails
+     * différents ; un compte non lié entre en conflit avec tous. La comparaison suit la
+     * collation de la table (casse et accents ignorés) : deux comptes ne diffèrent pas par
+     * la seule casse de leur identifiant, ce qui les rendrait indiscernables à l'écran.
+     *
+     * @param string $strUid identifiant SSO
+     * @param string $strProviderKey portail du compte ('' : aucun)
+     * @param int $intExcludeId compte à ne pas compter (celui que l'on modifie)
+     * @return bool
+     */
+    public static function ssouidconflict($strUid, $strProviderKey, $intExcludeId = 0)
+    {
+        $strUid = trim((string) $strUid);
+        if ($strUid === '') return false;
+
+        $db = db::get();
+        // Base pas encore migrée : l'unicité vaut tous portails confondus
+        $strProviderKey = self::ssoprovidercolumn() ? (string) $strProviderKey : '';
+
+        $db->query("
+            SELECT  id
+            FROM    ploopi_user
+            WHERE   sso_uid = '".$db->addslashes($strUid)."'
+            AND     sso_uid <> ''
+            AND     id <> ".((int) $intExcludeId)."
+            ".($strProviderKey === '' ? '' : "AND (sso_provider = '' OR sso_provider = '".$db->addslashes($strProviderKey)."')")."
+        ");
+
+        return $db->numrows() > 0;
+    }
 
     /**
      * Point d'entrée appelé par le chargeur, avant le traitement du couple
@@ -104,6 +274,11 @@ class auth
         {
             case 'proxy': return self::_authenticate_proxy();
             case 'oidc':  return self::_authenticate_oidc($strScript);
+
+            // Configuration erronée (self::mode()) : ni SSO, ni mot de passe
+            case 'invalid':
+                if (empty($_SESSION['ploopi']['userid'])) $_SESSION['ploopi']['errorcode'] = _PLOOPI_ERROR_SSO_UNAVAILABLE;
+            break;
         }
 
         return false;
@@ -121,8 +296,14 @@ class auth
      */
     private static function _authenticate_proxy()
     {
+        $booConnected = !empty($_SESSION['ploopi']['userid']);
+
         // Contournement du SSO : la requête ne vient pas d'un Reverse Proxy déclaré
         if (!auth_proxy::ischecked()) {
+            // Refus déjà signifié à cette session, désormais anonyme : rien à refaire,
+            // sans quoi chaque requête redirigerait vers elle-même
+            if (!$booConnected && self::isdenied()) return false;
+
             $strRemote = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '?';
             error::syslog(LOG_ALERT, "SSO (Reverse Proxy) : requête refusée, l'adresse {$strRemote} n'est pas un Reverse Proxy déclaré");
             self::denied(_PLOOPI_ERROR_SSO_FAILED, 'contournement du Reverse Proxy SSO');
@@ -131,7 +312,6 @@ class auth
         $arrIdentity = auth_proxy::getidentity();
 
         $strSessionUid = isset($_SESSION['ploopi']['sso']['uid']) ? $_SESSION['ploopi']['sso']['uid'] : '';
-        $booConnected = !empty($_SESSION['ploopi']['userid']);
 
         // Aucune identité transmise : l'utilisateur n'est pas authentifié auprès du SSO
         if ($arrIdentity['uid'] === '') {
@@ -145,6 +325,16 @@ class auth
 
         // Identité inchangée : rien à faire
         if ($booConnected && $strSessionUid !== '' && hash_equals($strSessionUid, $arrIdentity['uid'])) return false;
+
+        // Accès déjà refusé, ou session fermée par l'utilisateur, pour cette même identité :
+        // ne pas relancer l'authentification, qui bouclerait (refus → redirection → refus…)
+        // ou reconnecterait aussitôt. Une autre identité transmise par le proxy (second
+        // utilisateur sur le poste) est résolue normalement ; ?ploopi_sso_retry=1 relance.
+        // Au-delà du seuil d'échecs de l'adresse, la relance d'un refus est ignorée.
+        if (!$booConnected && ((self::isdenied() && !self::_retryrequested()) || (self::isloggedout() && empty($_REQUEST['ploopi_sso_retry'])))) {
+            $strLastUid = isset($_SESSION['ploopi']['sso']['uid']) ? (string)$_SESSION['ploopi']['sso']['uid'] : '';
+            if (hash_equals($strLastUid, $arrIdentity['uid'])) return false;
+        }
 
         // Changement d'utilisateur sur le même poste : la session applicative
         // en cours ne doit surtout pas être réutilisée.
@@ -211,7 +401,8 @@ class auth
 
         // Un accès a déjà été refusé : ne pas relancer d'authentification, sous
         // peine de boucler indéfiniment entre l'application et le portail SSO.
-        if (!empty($_SESSION['ploopi']['sso']['denied']) && empty($_REQUEST['ploopi_sso_retry'])) return false;
+        // Au-delà du seuil d'échecs de l'adresse, la relance est ignorée.
+        if (!empty($_SESSION['ploopi']['sso']['denied']) && !self::_retryrequested()) return false;
 
         // L'utilisateur vient de se déconnecter : on lui laisse la main
         if (!empty($_SESSION['ploopi']['sso']['loggedout']) && empty($_REQUEST['ploopi_sso_retry'])) return false;
@@ -232,6 +423,16 @@ class auth
         if ($objProvider === false) {
             error::syslog(LOG_ERR, 'SSO (OIDC) : aucun fournisseur d\'identités exploitable n\'est déclaré');
             self::denied(_PLOOPI_ERROR_SSO_UNAVAILABLE, 'aucun fournisseur déclaré');
+        }
+
+        // Configuration du fournisseur contrôlée avant d'envoyer le visiteur au portail :
+        // une erreur se lit dans le journal, et non dans un échec obscur au retour
+        $arrControle = $objProvider->validate();
+        foreach ($arrControle['avertissements'] as $strMessage) error::syslog(LOG_WARNING, "SSO (OIDC) : fournisseur « {$objProvider->getid()} » : {$strMessage}");
+        if (!empty($arrControle['erreurs'])) {
+            $strErreurs = implode(' ; ', $arrControle['erreurs']);
+            error::syslog(LOG_ERR, "SSO (OIDC) : configuration du fournisseur « {$objProvider->getid()} » invalide : {$strErreurs}");
+            self::denied(_PLOOPI_ERROR_SSO_UNAVAILABLE, "configuration du fournisseur {$objProvider->getid()} invalide : {$strErreurs}");
         }
 
         unset($_SESSION['ploopi']['sso']);
@@ -278,27 +479,45 @@ class auth
     {
         $db = db::get();
 
-        $db->query("
+        /**
+         * Appariement sur le couple (portail, identifiant), identifiant comparé exactement
+         * (@see matchaccounts). La requête garde l'index pour trouver les
+         * candidats ; la comparaison exacte se fait en PHP, quel que soit le jeu de
+         * caractères de la colonne (un COLLATE utf8_bin échouerait sur une colonne utf8mb4).
+         */
+        $strProviderKey = self::ssoproviderkey($strProvider);
+
+        $rs = $db->query("
             SELECT      *
             FROM        ploopi_user
             WHERE       sso_uid = '".$db->addslashes($strUid)."'
             AND         sso_uid <> ''
         ");
 
-        $intRows = $db->numrows();
+        $arrComptes = array();
+        while ($row = $db->fetchrow($rs)) $arrComptes[] = $row;
 
-        if ($intRows == 0) {
-            error::syslog(LOG_INFO, "SSO : aucun compte Ploopi ne porte l'identifiant « {$strUid} »");
-            self::denied(_PLOOPI_ERROR_SSO_NOACCOUNT, "identifiant {$strUid} inconnu");
+        $arrMatch = self::matchaccounts($arrComptes, $strUid, $strProviderKey);
+
+        switch($arrMatch['reason']) {
+            case 'unknown':
+                error::syslog(LOG_INFO, "SSO : aucun compte Ploopi ne porte l'identifiant « {$strUid} »");
+                self::denied(_PLOOPI_ERROR_SSO_NOACCOUNT, "identifiant {$strUid} inconnu");
+            break;
+
+            case 'other_provider':
+                error::syslog(LOG_WARNING, "SSO : l'identifiant « {$strUid} » transmis par le portail « {$strProviderKey} » appartient à un compte lié à un autre portail");
+                self::denied(_PLOOPI_ERROR_SSO_NOACCOUNT, "identifiant {$strUid} lié à un autre portail que {$strProviderKey}");
+            break;
+
+            case 'ambiguous':
+                // Ne peut survenir qu'en cas d'incohérence des données
+                error::syslog(LOG_ERR, "SSO : l'identifiant « {$strUid} » est porté par plusieurs comptes Ploopi");
+                self::denied(_PLOOPI_ERROR_SSO_NOACCOUNT, "identifiant {$strUid} non unique");
+            break;
         }
 
-        if ($intRows > 1) {
-            // Ne peut survenir qu'en cas d'incohérence des données
-            error::syslog(LOG_ERR, "SSO : l'identifiant « {$strUid} » est porté par plusieurs comptes Ploopi");
-            self::denied(_PLOOPI_ERROR_SSO_NOACCOUNT, "identifiant {$strUid} non unique");
-        }
-
-        $fields = $db->fetchrow();
+        $fields = $arrMatch['account'];
 
         if (!empty($fields['disabled'])) {
             error::syslog(LOG_INFO, "SSO : le compte {$fields['login']} est désactivé");
@@ -314,6 +533,15 @@ class auth
         $objUser = new user();
         if ($objUser->open($fields['id'])) {
             $objUser->fields['sso_rattachement'] = $strRattachement;
+
+            // Compte non lié à un portail : lié à celui de sa première connexion.
+            // Sans la colonne (base pas encore migrée), aucun lien : la connexion aboutit.
+            if (array_key_exists('sso_provider', $objUser->fields) && (string) $objUser->fields['sso_provider'] === '' && $strProviderKey !== '') {
+                $objUser->fields['sso_provider'] = $strProviderKey;
+                $fields['sso_provider'] = $strProviderKey;
+                error::syslog(LOG_INFO, "SSO : le compte {$fields['login']} est lié au portail « {$strProviderKey} » à sa première connexion");
+            }
+
             $objUser->save();
             $fields['sso_rattachement'] = $strRattachement;
         }
@@ -341,10 +569,23 @@ class auth
      */
     public static function denied($intErrorCode, $strDetail = '')
     {
-        if ($strDetail !== '') error::syslog(LOG_INFO, "SSO : accès refusé ({$strDetail})");
+        // Au-delà du seuil d'échecs de l'adresse, le refus n'est plus écrit : une
+        // boucle de refus provoquée (sessions sans cookie, relances) ne remplit ni le journal
+        // des actions ni le journal système. Les refus en deçà, eux, sont tous tracés.
+        list($intNb, $intMaxIp) = self::_ipfailures();
+        $booTrace = $intMaxIp <= 0 || $intNb < $intMaxIp;
+
+        if ($booTrace && $strDetail !== '') error::syslog(LOG_INFO, "SSO : accès refusé ({$strDetail})");
+
+        // Dernier refus tracé de la fenêtre : le passage du seuil est signalé une fois,
+        // pour que l'interruption de la trace soit elle-même tracée
+        if ($intMaxIp > 0 && $intNb == $intMaxIp - 1) {
+            $intDuree = defined('_PLOOPI_JAILING_TIME') ? (int) _PLOOPI_JAILING_TIME : 600;
+            error::syslog(LOG_WARNING, 'SSO : seuil de refus atteint depuis '.implode(',', ip::get())." ; les refus suivants de cette adresse ne sont plus journalisés pendant {$intDuree} s");
+        }
 
         // Tout refus est tracé, motif compris, avec la date, l'heure et l'adresse IP (ANSSI AUTH.3)
-        user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, mb_substr('SSO : '.($strDetail !== '' ? $strDetail : "erreur {$intErrorCode}"), 0, 255), _PLOOPI_MODULE_SYSTEM, _PLOOPI_MODULE_SYSTEM);
+        if ($booTrace) user_action_log::record(_SYSTEM_ACTION_LOGIN_ERR, mb_substr('SSO : '.($strDetail !== '' ? $strDetail : "erreur {$intErrorCode}"), 0, 255), _PLOOPI_MODULE_SYSTEM, _PLOOPI_MODULE_SYSTEM);
 
         // Suppression de l'information de connexion
         $objConnectedUser = new connecteduser();
@@ -355,7 +596,7 @@ class auth
         session_start();
 
         $_SESSION['ploopi']['errorcode'] = $intErrorCode;
-        $_SESSION['ploopi']['sso'] = array('denied' => 1, 'loggedout' => 0);
+        $_SESSION['ploopi']['sso'] = self::deniedcontext();
 
         // Redirection vers le script courant sans sa chaîne de requête : cela
         // évite qu'un rafraîchissement ne rejoue un code d'autorisation déjà
@@ -385,6 +626,7 @@ class auth
         $strProvider = isset($_SESSION['ploopi']['sso']['provider']) ? $_SESSION['ploopi']['sso']['provider'] : '';
         $strRattachement = isset($_SESSION['ploopi']['sso']['rattachement']) ? $_SESSION['ploopi']['sso']['rattachement'] : '';
         $strIdToken = isset($_SESSION['ploopi']['sso_idtoken']) ? $_SESSION['ploopi']['sso_idtoken'] : '';
+        $strUid = isset($_SESSION['ploopi']['sso']['uid']) ? $_SESSION['ploopi']['sso']['uid'] : '';
 
         $strMode = self::getlogoutmode();
 
@@ -398,6 +640,7 @@ class auth
         $_SESSION['ploopi']['sso'] = array(
             'denied'       => 0,
             'loggedout'    => 1,
+            'uid'          => $strUid,
             'rattachement' => $strRattachement,
             'provider'     => $strProvider
         );
@@ -412,6 +655,14 @@ class auth
                 // Point de déconnexion du fournisseur déclaré : URL externe sûre
                 if ($strUrl !== false) output::redirect_trusted($strUrl, false, false);
             }
+        }
+
+        // Reverse Proxy : la session du portail se ferme par l'URL de déconnexion
+        // déclarée par l'administrateur (_PLOOPI_AUTH_PROXY['logout_url'])
+        if ($strMode == 'logout' && self::mode() == 'proxy') {
+            $strUrl = auth_proxy::getlogouturl();
+
+            if ($strUrl !== '') output::redirect_trusted($strUrl, false, false);
         }
 
         // Retour explicite au portail demandé par l'utilisateur.
@@ -528,6 +779,110 @@ class auth
     public static function isdenied() { return !empty($_SESSION['ploopi']['sso']['denied']); }
 
     /**
+     * Indique si l'adresse du visiteur a dépassé le nombre d'échecs de connexion admis
+     * (_PLOOPI_MAX_CONNECTION_ATTEMPS_IP sur _PLOOPI_JAILING_TIME), tous comptes et toutes
+     * méthodes confondus : mot de passe ou refus SSO.
+     *
+     * @return bool true au-delà du seuil ; false sans seuil (0) ou en deçà
+     */
+    public static function ipfailuresexceeded()
+    {
+        list($intNb, $intMaxIp) = self::_ipfailures();
+
+        return $intMaxIp > 0 && $intNb >= $intMaxIp;
+    }
+
+    /**
+     * Échecs de connexion de l'adresse du visiteur sur _PLOOPI_JAILING_TIME, et seuil.
+     *
+     * @return array [nombre d'échecs, seuil] ; [0, 0] sans seuil
+     */
+    private static function _ipfailures()
+    {
+        $intMaxIp = defined('_PLOOPI_MAX_CONNECTION_ATTEMPS_IP') ? (int) _PLOOPI_MAX_CONNECTION_ATTEMPS_IP : 30;
+        if ($intMaxIp <= 0) return array(0, 0);
+
+        $intDuree = defined('_PLOOPI_JAILING_TIME') ? (int) _PLOOPI_JAILING_TIME : 600;
+
+        $db = db::get();
+        $rs = $db->query("
+            SELECT  COUNT(*) AS nb
+            FROM    ploopi_user_action_log
+            WHERE   id_action = "._SYSTEM_ACTION_LOGIN_ERR."
+            AND     ip = '".$db->addslashes(implode(',', ip::get()))."'
+            AND     timestp >= ".(int) date::timestamp_add(date::createtimestamp(), 0, 0, -$intDuree)
+        );
+        $row = $db->fetchrow($rs);
+
+        return array($row ? (int) $row['nb'] : 0, $intMaxIp);
+    }
+
+    /**
+     * Indique si une relance de l'authentification (?ploopi_sso_retry=1) est demandée et
+     * admise. Au-delà du seuil d'échecs de l'adresse, la relance est ignorée : le
+     * refus mémorisé dans la session tient jusqu'à la fin de _PLOOPI_JAILING_TIME, comme
+     * une connexion par mot de passe depuis la même adresse.
+     *
+     * @return bool
+     */
+    private static function _retryrequested()
+    {
+        if (empty($_REQUEST['ploopi_sso_retry'])) return false;
+
+        return !self::ipfailuresexceeded();
+    }
+
+    /**
+     * Contexte SSO d'une session dont l'accès vient d'être refusé.
+     *
+     * En mode Reverse Proxy, l'identité refusée est mémorisée : le refus ne vaut que
+     * pour elle, une autre identité transmise ensuite par le proxy étant résolue.
+     *
+     * @return array contenu de $_SESSION['ploopi']['sso']
+     */
+    public static function deniedcontext()
+    {
+        $arrContext = array('denied' => 1, 'loggedout' => 0);
+
+        if (self::mode() == 'proxy') {
+            $arrIdentity = auth_proxy::getidentity();
+            $arrContext['uid'] = $arrIdentity['uid'];
+        }
+
+        return $arrContext;
+    }
+
+    /**
+     * Revérifie, en mode Reverse Proxy, l'identité d'une session déjà ouverte.
+     *
+     * Appelée par le chargeur sur le chemin qui ne passe pas par
+     * self::authenticate() (opérations rapides d'index-quick.php) : la session est
+     * fermée si la requête ne vient plus d'un proxy déclaré, si l'entête d'identité a
+     * disparu (déconnexion du portail) ou s'il désigne un autre utilisateur. Aucune
+     * session n'est ouverte ici. Sans effet dans les autres modes ou sans session.
+     *
+     * @return void
+     */
+    public static function checkproxysession()
+    {
+        if (self::mode() != 'proxy' || empty($_SESSION['ploopi']['userid'])) return;
+
+        $strSessionUid = isset($_SESSION['ploopi']['sso']['uid']) ? (string)$_SESSION['ploopi']['sso']['uid'] : '';
+
+        if (!auth_proxy::ischecked()) $strMotif = 'requête hors des Reverse Proxy déclarés';
+        else {
+            $arrIdentity = auth_proxy::getidentity();
+
+            if ($arrIdentity['uid'] === '') $strMotif = 'entêtes d\'identité absents';
+            elseif ($strSessionUid === '' || !hash_equals($strSessionUid, $arrIdentity['uid'])) $strMotif = 'identité différente de celle de la session';
+            else return;
+        }
+
+        error::syslog(LOG_INFO, "SSO (Reverse Proxy) : session applicative fermée ({$strMotif})");
+        self::denied(_PLOOPI_ERROR_SSO_FAILED, $strMotif);
+    }
+
+    /**
      * Renvoie l'URL permettant de relancer une authentification auprès du SSO
      *
      * @return string URL absolue
@@ -621,8 +976,12 @@ class auth
 
         $strPath = ltrim($strPath, '/');
 
-        // Écarte les formes susceptibles de sortir du site
-        if ($strPath === '' || strpos($strPath, '//') !== false || strpos($strPath, '\\') !== false || strpos($strPath, ':') !== false || strpos($strPath, '..') !== false) return '';
+        // Écarte les formes susceptibles de sortir du site, brutes ou encodées (%2F%2F,
+        // %2e%2e…) : le chemin est contrôlé tel quel et décodé, jusqu'à deux fois
+        $strDecode = rawurldecode(rawurldecode($strPath));
+        foreach (array($strPath, $strDecode) as $strForme) {
+            if ($strForme === '' || strpos($strForme, '//') !== false || strpos($strForme, '\\') !== false || strpos($strForme, ':') !== false || strpos($strForme, '..') !== false || preg_match('@[\x00-\x1f\x7f]@', $strForme)) return '';
+        }
 
         return $strPath.(empty($arrParsed['query']) ? '' : "?{$arrParsed['query']}");
     }

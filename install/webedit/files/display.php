@@ -73,8 +73,12 @@ $ploopi_additional_javascript = '';
 // Date du jour (utile pour vérifier les dates de publication)
 $today = ploopi\date::createtimestamp();
 
-$type = (empty($_GET['type'])) ? '' : $_GET['type'];
-$webedit_mode = (empty($_GET['webedit_mode'])) ? 'display' : $_GET['webedit_mode'];
+/**
+ * Les brouillons ne se lisent que depuis l'écran « Gestion du contenu », avec le même droit
+ * que lui : au moins une action sur l'instance (le validateur relit ainsi l'article en attente).
+ */
+$type = (isset($_GET['type']) && $_GET['type'] === 'draft' && $_SESSION['ploopi']['connected'] && ploopi\acl::isactionallowed(-1)) ? 'draft' : '';
+$webedit_mode = (isset($_GET['webedit_mode']) && in_array($_GET['webedit_mode'], array('edit', 'render'), true)) ? $_GET['webedit_mode'] : 'display';
 $readonly = (empty($_GET['readonly'])) ? 0 : $_GET['readonly'];
 
 // id article passé en param ?
@@ -83,13 +87,13 @@ $articleid = (!empty($_REQUEST['articleid']) && is_numeric($_REQUEST['articleid'
 // id rubrique passé en param ?
 $headingid = (!empty($_REQUEST['headingid']) && is_numeric($_REQUEST['headingid'])) ? $_REQUEST['headingid'] : '';
 
-// On verif que ce
-
 // code d'erreur renvoyé (principalement 404)
 $intErrorCode = 0;
 
-// vérification des paramètres
-if ($webedit_mode == 'edit' && !(ploopi\acl::isactionallowed(_WEBEDIT_ACTION_ARTICLE_EDIT) || webedit_isEditor($headingid))) $webedit_mode = 'display';
+// Mode édition : il lève le contrôle des rubriques privées et des dates de publication. Il est
+// réservé à qui peut écrire dans la rubrique demandée, et ne vaut que pour un article d'elle
+// (contrôle « article de la rubrique », plus bas).
+if ($webedit_mode == 'edit' && (!$_SESSION['ploopi']['connected'] || empty($headingid) || empty($articleid) || !webedit_isarticleallowed($headingid, false))) $webedit_mode = 'display';
 
 if ($webedit_mode == 'render')
 {
@@ -100,7 +104,7 @@ if ($webedit_mode == 'render')
 // requête de recherche ?
 $query_string = (empty($_REQUEST['query_string'])) ? '' : $_REQUEST['query_string'];
 $query_content_type = (empty($_REQUEST['query_content_type'])) ? '' : $_REQUEST['query_content_type'];
-$query_heading_id = (empty($_REQUEST['query_heading_id'])) ? '' : $_REQUEST['query_heading_id'];
+$query_heading_id = (empty($_REQUEST['query_heading_id']) || !is_numeric($_REQUEST['query_heading_id'])) ? '' : (int) $_REQUEST['query_heading_id'];
 $query_date_b = (empty($_REQUEST['query_date_b'])) ? '' : $_REQUEST['query_date_b'];
 $query_date_e = (empty($_REQUEST['query_date_e'])) ? '' : $_REQUEST['query_date_e'];
 $query_mime_type = (empty($_REQUEST['query_mime_type'])) ? '' : strtolower($_REQUEST['query_mime_type']);
@@ -109,14 +113,17 @@ $advanced_search = (empty($_REQUEST['advanced_search'])) ? false : true;
 // requête sur un tag ?
 $query_tag = (empty($_REQUEST['query_tag'])) ? '' : $_REQUEST['query_tag'];
 
-// module frontoffice ?
-$intTemplateModuleId = (empty($_REQUEST['template_moduleid']) || !is_numeric($_REQUEST['template_moduleid']) || !isset($_SESSION['ploopi']['modules'][$_REQUEST['template_moduleid']]) || !file_exists("./modules/{$_SESSION['ploopi']['modules'][$_REQUEST['template_moduleid']]['moduletype']}/template_content.php")) ? '' : $_REQUEST['template_moduleid'];
+// module frontoffice ? Une instance active, rattachée à l'espace du site
+$intTemplateModuleId = (empty($_REQUEST['template_moduleid']) || !is_numeric($_REQUEST['template_moduleid']) || empty($_SESSION['ploopi']['modules'][$_REQUEST['template_moduleid']]['active']) || empty($_SESSION['ploopi']['workspaces'][$_SESSION['ploopi']['workspaceid']]['modules']) || !in_array($_REQUEST['template_moduleid'], $_SESSION['ploopi']['workspaces'][$_SESSION['ploopi']['workspaceid']]['modules']) || !file_exists("./modules/{$_SESSION['ploopi']['modules'][$_REQUEST['template_moduleid']]['moduletype']}/template_content.php")) ? '' : $_REQUEST['template_moduleid'];
 
 // récupération des rubriques
 $arrHeadings = webedit_getheadings();
 
 // récupération des partages (mode connecté uniquement)
 $arrShares = webedit_getshare();
+
+// Recherche, étiquette ou contenu d'un module : rien à éditer
+if ($query_string != '' || $query_tag != '' || $advanced_search || !empty($intTemplateModuleId)) $webedit_mode = ($webedit_mode == 'edit') ? 'display' : $webedit_mode;
 
 if ($query_string != '') // Recherche intégrale
 {
@@ -168,6 +175,13 @@ else // affichage standard rubrique/page ou blog
                     break;
 
             } while(!empty($objHeading->fields['linkedpage']) && substr($objHeading->fields['linkedpage'],0,1) == 'h');
+
+            // redirection vers une rubrique disparue, ou d'une autre instance
+            if (!isset($arrHeadings['list'][$headingid]))
+            {
+                $headingid = $arrHeadings['tree'][0][0];
+                $intErrorCode = 404;
+            }
         }
 
         if (!$arrHeadings['list'][$headingid]['private'] || isset($arrShares[$arrHeadings['list'][$headingid]['herited_private']]) || isset($_SESSION['webedit']['allowedheading'][$_SESSION['ploopi']['moduleid']][$arrHeadings['list'][$headingid]['herited_private']])) // Rubrique non privée ou accessible par l'utilisateur
@@ -177,8 +191,9 @@ else // affichage standard rubrique/page ou blog
                 case 'article_redirect':
                     if ($arrHeadings['list'][$headingid]['linkedpage'])
                     {
-                        $article = new webedit_article($type);
-                        if (    $article->open($arrHeadings['list'][$headingid]['linkedpage'])
+                        $article = webedit_openarticle($type, $arrHeadings['list'][$headingid]['linkedpage']);
+                        if (    $article
+                            &&  isset($arrHeadings['list'][$article->fields['id_heading']])
                             &&  ($article->fields['timestp_published'] <= $today || $article->fields['timestp_published'] == 0)
                             &&  ($article->fields['timestp_unpublished'] >= $today || $article->fields['timestp_unpublished'] == 0)
                             )
@@ -208,8 +223,10 @@ else // affichage standard rubrique/page ou blog
     {
         if (empty($headingid))
         {
-            $article = new webedit_article($type);
-            if (    $article->open($articleid)
+            // Un article de l'instance, dans une rubrique connue (0 : un bloc)
+            $article = webedit_openarticle($type, $articleid);
+            if (    $article
+                &&  (empty($article->fields['id_heading']) || isset($arrHeadings['list'][$article->fields['id_heading']]))
                 &&  ($article->fields['timestp_published'] <= $today || $article->fields['timestp_published'] == 0)
                 &&  ($article->fields['timestp_unpublished'] >= $today || $article->fields['timestp_unpublished'] == 0)
                 )
@@ -225,9 +242,10 @@ else // affichage standard rubrique/page ou blog
         }
         else
         {
-            if ($webedit_mode != 'edit')
+            // -1 : nouvel article, en édition dans la rubrique demandée
+            if ($webedit_mode != 'edit' || $articleid != -1)
             {
-                $article = new webedit_article($type);
+                $article = webedit_openarticle($type, $articleid);
 
                 /**
                  * L'article doit appartenir à la rubrique demandée. Sans ce contrôle, la
@@ -237,11 +255,14 @@ else // affichage standard rubrique/page ou blog
                  *
                  * Le cas légitime d'un article affiché sous une autre rubrique est celui
                  * d'une rubrique de type « lien » qui le désigne par linkedpage.
+                 *
+                 * Le contrôle vaut aussi en édition : le droit y est vérifié sur la rubrique de
+                 * l'URL, il ne doit pas ouvrir l'article d'une autre.
                  */
-                $booArticleDeLaRubrique = $article->open($articleid)
+                $booArticleDeLaRubrique = $article
                     && (
                         $article->fields['id_heading'] == $headingid
-                     || (!empty($arrHeadings['list'][$headingid]['linkedpage']) && $arrHeadings['list'][$headingid]['linkedpage'] == $articleid)
+                     || ($webedit_mode != 'edit' && !empty($arrHeadings['list'][$headingid]['linkedpage']) && $arrHeadings['list'][$headingid]['linkedpage'] == $articleid)
                     );
 
                 if (!$booArticleDeLaRubrique || empty($arrHeadings['list'][$headingid]))
@@ -250,7 +271,11 @@ else // affichage standard rubrique/page ou blog
                     // renvoi à la racine
                     $headingid = $arrHeadings['tree'][0][0];
                     $intErrorCode = 404;
+                    $webedit_mode = ($webedit_mode == 'edit') ? 'display' : $webedit_mode;
                 }
+                // Article désigné par une rubrique « lien » : s'il est dans une rubrique privée, c'est
+                // elle qui décide de l'accès, comme quand on y vient par la rubrique seule
+                elseif (!empty($arrHeadings['list'][$article->fields['id_heading']]['private'])) $headingid = $article->fields['id_heading'];
             }
         }
     }
@@ -265,13 +290,16 @@ if(isset($arrHeadings['list'][$headingid]['content_type']) && $arrHeadings['list
     $intNumMinBlog = ($_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['nb_art_blog']*($intNumPage-1))+1;
     $intNumMaxBlog = $_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['nb_art_blog']*$intNumPage;
 
+    // Dates de l'URL, reprises dans les liens de la page : des chiffres, ou rien
+    foreach(array('yearmonth', 'year', 'day') as $strParamDate)
+        if (isset($_GET[$strParamDate]) && (!is_string($_GET[$strParamDate]) || !ctype_digit($_GET[$strParamDate]))) unset($_GET[$strParamDate]);
+
     if($headingid)
     {
-        if(!isset($_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['blog'][$headingid]))
-            $_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['blog'][$headingid] = array();
-
-        // Pour facilier la lecture pointeur vers la session de 3km de long
-        $arrSessionBlog = &$_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['blog'][$headingid];
+        // Mois / année du calendrier de la rubrique, lus en session puis réécrits en un bloc (ploopi\session::set)
+        $arrSessionBlogChemin = array('ploopi', 'modules', $_SESSION['ploopi']['moduleid'], 'blog', $headingid);
+        $arrSessionBlog = ploopi\session::get($arrSessionBlogChemin, array());
+        if (!is_array($arrSessionBlog)) $arrSessionBlog = array();
 
         // mois / année passé en parametre pour calendrier
         if(!isset($arrSessionBlog['year'])) $arrSessionBlog['year'] = date('Y');
@@ -286,6 +314,8 @@ if(isset($arrHeadings['list'][$headingid]['content_type']) && $arrHeadings['list
         {
             $arrSessionBlog['year'] = substr($_GET['year'],0,4);
         }
+
+        ploopi\session::set($arrSessionBlogChemin, $arrSessionBlog);
     }
 }
 // FIN DE PARAMETRES POUR LA PARTIE BLOG
@@ -308,7 +338,7 @@ $template_body = self::$template_body = new Template($template_path);
 $template_file = 'index.tpl';
 
 // Inclusion op modules en environnement frontoffice (permet par exemple de connaître le template frontoffice utilisé)
-$_SESSION['ploopi']['frontoffice']['template_path'] = $template_path;
+ploopi\session::set(array('ploopi', 'frontoffice', 'template_path'), $template_path);
 
 if (!empty($_SESSION['ploopi']['frontoffice']['template_path']) && file_exists("{$_SESSION['ploopi']['frontoffice']['template_path']}/class_skin.php"))
 {
@@ -492,6 +522,12 @@ if ($query_string != '' || $advanced_search) // recherche intégrale
                 AND         df.id_docfile = d.id
                 ";
 
+            // Comme pour les articles : hors de ses dates de publication, un article ne livre pas ses documents
+            if ($webedit_mode != 'edit') $sql .= "
+                AND         (a.timestp_published <= $today OR a.timestp_published = 0)
+                AND         (a.timestp_unpublished >= $today OR a.timestp_unpublished = 0)
+                ";
+
             // Recherche pas date
             if (!empty($ts_date_b)) $sql .= " AND d.timestp_create >= '{$ts_date_b}' ";
             if (!empty($ts_date_e)) $sql .= " AND d.timestp_create <= '{$ts_date_e}' ";
@@ -629,7 +665,8 @@ if ($query_string != '' || $advanced_search) // recherche intégrale
                                 }
 
                                 if (!isset($result['kw'])) $result['kw'] = [];
-                                if (!isset($result['stem'])) $result['stem'] = [];
+                                // search_index y compte les racines trouvées, elles-mêmes données par kw
+                                if (!isset($result['stem']) || !is_array($result['stem'])) $result['stem'] = [];
 
                                 $template_body->assign_block_vars('switch_search.result',
                                     array(
@@ -1030,7 +1067,7 @@ elseif($arrHeadings['list'][$headingid]['content_type'] == 'blog' && $webedit_mo
                         }
                         $objCounter->hit();
 
-                        $_SESSION['webedit']['counter'][$row['id']] = '';
+                        ploopi\session::set(array('webedit', 'counter', $row['id']), '');
                     }
 
 
@@ -1483,7 +1520,7 @@ else // affichage standard rubrique/page
             {
                 if (!$readonly)
                 {
-                    if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['display_type'])) $_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['display_type'] = 'beginner';
+                    if (!isset($_SESSION['webedit'][$_SESSION['ploopi']['moduleid']]['display_type'])) ploopi\session::set(array('webedit', $_SESSION['ploopi']['moduleid'], 'display_type'), 'beginner');
 
                     ob_start();
                     ?>
@@ -1561,7 +1598,7 @@ else // affichage standard rubrique/page
                         }
                         $objCounter->hit();
 
-                        $_SESSION['webedit']['counter'][$article->fields['id']] = '';
+                        ploopi\session::set(array('webedit', 'counter', $article->fields['id']), '');
                     }
                 }
             }
@@ -2131,6 +2168,8 @@ if(isset($arrHeadings['list'][$headingid]['content_type']) && $arrHeadings['list
             $arrSessionBlog['year'] = substr($minTimeStpArt,0,4);
             $arrSessionBlog['month'] = substr($minTimeStpArt,4,2);
         }
+
+        ploopi\session::set($arrSessionBlogChemin, $arrSessionBlog);
 
         // Mois avant/après
         $intYearMonthPreced =  date("Ym", mktime(0, 0, 0, intval($arrSessionBlog['month'])-1, 1, intval($arrSessionBlog['year'])));

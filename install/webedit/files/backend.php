@@ -40,8 +40,6 @@ switch ($strbackendtype)
          * Génération du fichier XML pour le nuage de tags en fonction des articles publiés
          */
 
-        $query_tag = (empty($_REQUEST['query_tag'])) ? '' : $_REQUEST['query_tag'];
-
         /**
          * L'identifiant d'instance vient de l'URL et entre dans les requêtes : il doit être
          * entier. Brut, il permettait à un visiteur anonyme d'injecter du SQL.
@@ -53,7 +51,17 @@ switch ($strbackendtype)
         }
         $intModuleId = (int)$_GET['ploopi_moduleid'];
 
-        $objCache = new ploopi\cache($query_tag.'-'.$intModuleId.'.xml', 300);
+        // Instance de webedit rattachée à l'espace servi, comme par include/backend.php
+        $intWorkspaceId = $_SESSION['ploopi']['workspaceid'];
+        if (!isset($_SESSION['ploopi']['workspaces'][$intWorkspaceId]['modules'], $_SESSION['ploopi']['modules'][$intModuleId]['moduletype'])
+            || $_SESSION['ploopi']['modules'][$intModuleId]['moduletype'] != 'webedit'
+            || !in_array($intModuleId, array_map('intval', $_SESSION['ploopi']['workspaces'][$intWorkspaceId]['modules']), true))
+        {
+            ploopi\output::h404();
+            ploopi\system::kill();
+        }
+
+        $objCache = new ploopi\cache('tagcloud3D-m'.$intModuleId.'.xml', 300);
 
         // Vidage du buffer
         ploopi\buffer::clean();
@@ -125,7 +133,6 @@ switch ($strbackendtype)
             foreach ($arrTags as $strTag => $arrTag)
             {
                 $link = $strBasePath.ploopi\str::urlrewrite("index.php?query_tag={$strTag}", webedit_getrewriterules());
-                //$class = ($strTag == $query_tag) ? 'tagcloud3D_selected' : 'tagcloud3D';
                 echo '<a href="'.$link.'" title="'.$strTag.'" rel="tag" style="font-size: '.$arrTag['size'].'pt;" >'.ploopi\str::htmlentities($strTag).'</a>';
             }
             echo '</tags>';
@@ -139,28 +146,37 @@ switch ($strbackendtype)
 
     case 'feedRssAtom' :
 
-        // Format du flux (RSS / ATOM)
-        $format = (empty($_REQUEST['format'])) ? 'atom' : $_REQUEST['format'];
+        /**
+         * Le format et la rubrique viennent de l'URL et nomment le cache : seuls deux formats
+         * et les rubriques de l'instance sont admis.
+         */
+        $format = (isset($_REQUEST['format']) && $_REQUEST['format'] === 'rss') ? 'rss' : 'atom';
+
+        ploopi\module::init('webedit', false, false, false);
+
+        // récupération des rubriques
+        $arrHeadings = webedit_getheadings();
+
+        $intHeadingId = 0;
+        if (isset($_REQUEST['headingid']))
+        {
+            if (!is_string($_REQUEST['headingid']) || !ctype_digit($_REQUEST['headingid']) || !isset($arrHeadings['list'][(int)$_REQUEST['headingid']]))
+            {
+                ploopi\output::h404();
+                ploopi\system::kill();
+            }
+            $intHeadingId = (int)$_REQUEST['headingid'];
+        }
 
         // Mise en cache
         // L'instance entre dans l'identifiant : deux sites d'une installation ne partagent pas leurs flux
-        $objCache = new ploopi\cache($format.'-m'.$_SESSION['ploopi']['moduleid'].(isset($_REQUEST['headingid']) ? "-h{$_REQUEST['headingid']}" : '').'.xml', 300);
+        $objCache = new ploopi\cache($format.'-m'.$_SESSION['ploopi']['moduleid'].($intHeadingId ? "-h{$intHeadingId}" : '').'.xml', 300);
 
         // Vidage du buffer
         ploopi\buffer::clean();
 
         if (!$objCache->start())
         {
-            /**
-             * La classe heading
-             */
-            include_once './modules/webedit/class_heading.php';
-
-            ploopi\module::init('webedit', false, false, false);
-
-            // récupération des rubriques
-            $arrHeadings = webedit_getheadings();
-
             $intTsToday = ploopi\date::createtimestamp();
 
             $feed_title = '';
@@ -176,19 +192,17 @@ switch ($strbackendtype)
             }
 
             // Si une rubrique est définie, le flux porte le titre de la rubrique
-            if (isset($_REQUEST['headingid']))
+            if ($intHeadingId)
             {
-                $objHeading = new webedit_heading();
-                if ($objHeading->open($_REQUEST['headingid']))
+                $arrHeading = $arrHeadings['list'][$intHeadingId];
+                $strLignee = ploopi\db::get()->addslashes("{$arrHeading['parents']};{$intHeadingId}");
+                $where = "AND (heading.id = {$intHeadingId} OR heading.parents = '{$strLignee}' OR heading.parents LIKE '{$strLignee};%')";
+
+                // Le flux est public : celui d'une rubrique privée, vide, n'en livre ni le libellé ni la description
+                if (!$arrHeading['private'])
                 {
-                    $where = "AND (heading.id = {$objHeading->fields['id']} OR heading.parents = '{$objHeading->fields['parents']};{$objHeading->fields['id']}' OR heading.parents LIKE '{$objHeading->fields['parents']};{$objHeading->fields['id']};%')";
-                    $feed_title = trim(trim($feed_title.' - '.$objHeading->fields['label'], ' -'));
-                    $feed_description = $objHeading->fields['description'];
-                }
-                else
-                {
-                    ploopi\output::h404();
-                    ploopi\system::kill();
+                    $feed_title = trim(trim($feed_title.' - '.$arrHeading['label'], ' -'));
+                    $feed_description = $arrHeading['description'];
                 }
             }
             else // sinon du site

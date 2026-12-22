@@ -53,6 +53,19 @@ if ($_SESSION['ploopi']['connected'])
             $arrProfileValues = array();
             foreach($arrProfileFields as $strField) if (isset($_POST["user_{$strField}"])) $arrProfileValues["user_{$strField}"] = $_POST["user_{$strField}"];
 
+            // Adresse de courriel mal formée : l'adresse enregistrée est conservée (contrôle côté serveur,
+            // en plus du contrôle de saisie de l'écran)
+            $booEmailError = false;
+            if (isset($arrProfileValues['user_email']))
+            {
+                $arrProfileValues['user_email'] = is_string($arrProfileValues['user_email']) ? trim($arrProfileValues['user_email']) : '';
+                if ($arrProfileValues['user_email'] != '' && !ploopi\user::isvalidemail($arrProfileValues['user_email']))
+                {
+                    unset($arrProfileValues['user_email']);
+                    $booEmailError = true;
+                }
+            }
+
             $user->setvalues($arrProfileValues, 'user_');
 
             // En mode SSO, le mot de passe Ploopi n'est plus utilisé : la
@@ -89,12 +102,17 @@ if ($_SESSION['ploopi']['connected'])
             }
 
             $user->save();
-            $_SESSION['ploopi']['user'] = $user->fields;
+            ploopi\session::set(array('ploopi', 'user'), $user->fields);
 
             ob_start();
             ?>
             <div style="padding:10px;text-align:center;"><strong>Profil enregistré !</strong></div>
             <?php
+            if ($booEmailError) {
+                ?>
+                <div style="padding:10px;text-align:center;"><strong class="error"><?php echo ploopi\str::nl2br(ploopi\str::htmlentities(_SYSTEM_MSG_EMAILERROR)); ?></strong></div>
+                <?php
+            }
             if ($error) {
                 switch($error)
                 {
@@ -157,7 +175,7 @@ if ($_SESSION['ploopi']['connected'])
                 $db->query("DELETE FROM ploopi_param_user WHERE id_module = "._PLOOPI_MODULE_SYSTEM." AND id_user = {$intUserId} AND name = '".$db->addslashes($strName)."'");
                 $db->query("INSERT INTO ploopi_param_user SET id_module = "._PLOOPI_MODULE_SYSTEM.", id_user = {$intUserId}, name = '".$db->addslashes($strName)."', value = '".$db->addslashes($_POST[$strName])."', id_module_type = 1");
 
-                $_SESSION['ploopi']['modules'][_PLOOPI_MODULE_SYSTEM][$strName] = $_POST[$strName];
+                ploopi\session::set(array('ploopi', 'modules', _PLOOPI_MODULE_SYSTEM, $strName), $_POST[$strName]);
             }
 
             ploopi\system::kill();
@@ -1030,6 +1048,36 @@ if ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['moduleid'] == _PLOO
 
                         ploopi\output::redirect('admin.php');
                     break;
+
+                    // Configuration de PHP : réservée à l'administrateur système, comme l'écran qui la présente
+                    case 'system_tools_phpinfo':
+                        phpinfo();
+                        ?>
+                        <script type="text/javascript">
+                        function system_autofit_iframe()
+                        {
+                            try
+                            {
+                                if (document.getElementById || !window.opera && !document.mimeType && document.all && document.getElementById)
+                                {
+                                    height = this.document.body.scrollHeight + 50;
+                                    if (height < 400) height = 400;
+                                    parent.document.getElementById('system_tools_phpinfo').style.height = height + 'px';
+                                }
+                            }
+                            catch (e)
+                            {
+                                height = this.document.body.offsetHeight;
+                                if (height < 400) height = 400;
+                                parent.document.getElementById('system_tools_phpinfo').style.height = height + 'px';
+                            }
+                        }
+
+                        window.onload = function() { system_autofit_iframe();};
+                        </script>
+                        <?php
+                        ploopi\system::kill();
+                    break;
                 }
             }
 
@@ -1040,12 +1088,34 @@ if ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['moduleid'] == _PLOO
                 // peut être atteint sans qu'elles le soient.
                 if (!function_exists('system_isroleallowed')) include_once './modules/system/include/functions.php';
 
+                // Affectation des rôles et import d'utilisateurs : réservés aux administrateurs
+                // d'espace, comme leurs onglets. Charge du serveur : outil de l'administrateur système.
+                $intOpLevel = 0;
+                if (strpos((string) $ploopi_op, 'system_roleusers') === 0 || $ploopi_op == 'system_user_import') $intOpLevel = _PLOOPI_ID_LEVEL_GROUPADMIN;
+                elseif ($ploopi_op == 'system_serverload') $intOpLevel = _PLOOPI_ID_LEVEL_SYSTEMADMIN;
+                if ($_SESSION['ploopi']['adminlevel'] < $intOpLevel) ploopi\system::kill();
+
+                if (strpos((string) $ploopi_op, 'system_roleusers') === 0)
+                {
+                    // L'espace administré, resté en session, doit être encore de ceux que l'on administre depuis l'espace courant
+                    list($arrRoleWorkspaces) = system_getwg();
+                    if (empty($_SESSION['system']['workspaceid']) || !isset($arrRoleWorkspaces['list'][$_SESSION['system']['workspaceid']])) ploopi\system::kill();
+
+                    // Entiers : la valeur contrôlée est celle qui est enregistrée
+                    foreach(array('system_roleusers_roleid', 'system_roleusers_userid', 'system_roleusers_groupid') as $strRoleParam)
+                    {
+                        if (!isset($_GET[$strRoleParam])) continue;
+                        if (!is_numeric($_GET[$strRoleParam])) ploopi\system::kill();
+                        $_GET[$strRoleParam] = (int) $_GET[$strRoleParam];
+                    }
+                }
+
                 switch($ploopi_op)
                 {
                     /**
                      * Fiche d'un utilisateur pour le tiroir de la liste des utilisateurs
-                     * (gabarits de génération 4). L'utilisateur doit être administrable
-                     * par l'utilisateur connecté (system_user_isadministrable).
+                     * (gabarits de génération 4), en lecture. L'utilisateur doit être dans le
+                     * périmètre de l'administrateur connecté (system_user_isinperimeter).
                      */
                     case 'system_user_card':
                         if (empty($_GET['system_user_id']) || !is_numeric($_GET['system_user_id'])) ploopi\system::kill();
@@ -1053,7 +1123,7 @@ if ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['moduleid'] == _PLOO
                         ploopi\module::init('system', false, false, false);
 
                         $objUser = new ploopi\user();
-                        if (!$objUser->open($_GET['system_user_id']) || !system_user_isadministrable($objUser->fields['id'])) ploopi\system::kill();
+                        if (!$objUser->open($_GET['system_user_id']) || !system_user_isinperimeter($objUser->fields['id'])) ploopi\system::kill();
 
                         // Espace dont on affiche le niveau et les rôles : celui de la liste, s'il est administrable
                         $intContextWorkspace = 0;
@@ -1257,35 +1327,6 @@ if ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['moduleid'] == _PLOO
                         ploopi\system::kill();
                     break;
 
-                    case 'system_tools_phpinfo':
-                        phpinfo();
-                        ?>
-                        <script type="text/javascript">
-                        function system_autofit_iframe()
-                        {
-                            try
-                            {
-                                if (document.getElementById || !window.opera && !document.mimeType && document.all && document.getElementById)
-                                {
-                                    height = this.document.body.scrollHeight + 50;
-                                    if (height < 400) height = 400;
-                                    parent.document.getElementById('system_tools_phpinfo').style.height = height + 'px';
-                                }
-                            }
-                            catch (e)
-                            {
-                                height = this.document.body.offsetHeight;
-                                if (height < 400) height = 400;
-                                parent.document.getElementById('system_tools_phpinfo').style.height = height + 'px';
-                            }
-                        }
-
-                        window.onload = function() { system_autofit_iframe();};
-                        </script>
-                        <?php
-                        ploopi\system::kill();
-                    break;
-
                     case 'system_choose_photo':
                         // Popup de choix d'une photo pour un utilisateur
                         // L'utilisateur visé doit être administrable par l'utilisateur connecté
@@ -1326,7 +1367,7 @@ if ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['moduleid'] == _PLOO
 
                                 $strTmpPath = _PLOOPI_PATHDATA._PLOOPI_SEP.'tmp';
                                 ploopi\fs::makedir($strTmpPath);
-                                $_SESSION['system']['user_photopath'] = tempnam($strTmpPath, '');
+                                ploopi\session::set(array('system', 'user_photopath'), tempnam($strTmpPath, ''));
                                 ploopi\image::resize($_FILES['system_user_photo']['tmp_name'], 0, 100, 150, 'png', 0, $_SESSION['system']['user_photopath']);
                             }
                             ?>
@@ -1346,7 +1387,7 @@ if ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['moduleid'] == _PLOO
                             && system_user_isadministrable($_GET['system_user_id']))
                         {
                             ploopi\session::setvar("deletephoto_{$_GET['system_user_id']}", 1);
-                            $_SESSION['system']['user_photopath'] = '';
+                            ploopi\session::set(array('system', 'user_photopath'), '');
                             ploopi\system::kill();
                         }
                     break;
@@ -1374,7 +1415,9 @@ if ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['moduleid'] == _PLOO
 
                     case 'system_user_import':
 
-                        $_SESSION['system']['user_import'] = array();
+                        // Hors session : cf. system_userimport()
+                        ploopi\session::del(array('system', 'user_import'));
+                        $arrSystemUserImport = array();
 
                         if (!empty($_FILES['system_user_file']) && !empty($_FILES['system_user_file']['name']))
                         {
@@ -1391,11 +1434,13 @@ if ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['moduleid'] == _PLOO
                                 {
                                     if (is_array($arrLineData))
                                     {
-                                        $_SESSION['system']['user_import'][] = $arrLineData;
+                                        $arrSystemUserImport[] = $arrLineData;
                                     }
                                 }
                             }
                         }
+
+                        system_userimport($arrSystemUserImport);
 
                         ploopi\output::redirect("admin.php?usrTabItem=tabUserImport&op=preview");
                     break;

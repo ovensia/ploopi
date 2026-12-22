@@ -48,14 +48,14 @@ $objSkin = ploopi\skin::get();
 $db = ploopi\db::get();
 
 // Photo temporaire d'une saisie précédente abandonnée
-if (isset($_SESSION['system']['user_photopath'])) unset($_SESSION['system']['user_photopath']);
+if (isset($_SESSION['system']['user_photopath'])) ploopi\session::del(array('system', 'user_photopath'));
 
 $user = new ploopi\user();
 
 if ($booProfile)
 {
     $user->open($_SESSION['ploopi']['userid']);
-    $booReadonly = ploopi\param::get('system_profile_edit_allowed') == '0';
+    $booReadonly = ploopi\param::get('system_profile_edit_allowed', _PLOOPI_MODULE_SYSTEM) == '0';
 }
 else
 {
@@ -152,7 +152,8 @@ $arrErrors = array(
     'oldpassword' => _SYSTEM_MSG_OLDPASSWORDERROR,
     'passrejected' => strip_tags(str_replace('<BR>', ' ', _SYSTEM_MSG_LOGINPASSWORDERROR)),
     'login' => _SYSTEM_MSG_LOGINERROR,
-    'save' => _SYSTEM_MSG_SAVEUSERERROR
+    'save' => _SYSTEM_MSG_SAVEUSERERROR,
+    'email' => _SYSTEM_MSG_EMAILERROR
 );
 if (isset($_REQUEST['error']) && isset($arrErrors[$_REQUEST['error']])) echo ui::callout('danger', ploopi\str::nl2br(ui::e($arrErrors[$_REQUEST['error']])));
 
@@ -296,6 +297,21 @@ if (ploopi\auth::issso())
         if (!empty($_SESSION['system']['save_user_ssoerror'])) $strSsoHint = '<span class="p4-text-danger">'.ui::e(str_replace('<SSO_UID>', $_SESSION['system']['save_user_ssoerror'], _SYSTEM_USERF_SSO_UID_EXISTS)).'</span>';
         echo ui::field(_SYSTEM_LABEL_SSO_UID, ui::input('user_sso_uid', $user->fields['sso_uid'], array('maxlength' => 255, 'autocomplete' => 'off', 'class' => 'p4-input p4-mono')), array('for' => 'user_sso_uid', 'width' => 'c12', 'hint' => $strSsoHint));
     }
+
+    // Portail auquel le compte est lié : clé d'appariement (portail, identifiant)
+    $arrSsoProviders = ploopi\auth::ssoproviders();
+    $strSsoProvider = isset($user->fields['sso_provider']) ? (string) $user->fields['sso_provider'] : '';
+    $strSsoProviderLabel = $strSsoProvider === '' ? _SYSTEM_LABEL_SSO_PROVIDER_ANY : (isset($arrSsoProviders[$strSsoProvider]) ? "{$arrSsoProviders[$strSsoProvider]} ({$strSsoProvider})" : $strSsoProvider);
+    if ($booProfile || $booReadonly) echo ui::field(_SYSTEM_LABEL_SSO_PROVIDER, ui::readonly($strSsoProviderLabel), array('width' => 'c12'));
+    else
+    {
+        $arrChoix = array();
+        foreach($arrSsoProviders as $strId => $strLabel) $arrChoix[$strId] = $strLabel === $strId ? $strId : "{$strLabel} ({$strId})";
+        // Portail enregistré mais plus déclaré : affiché et conservé tant qu'un administrateur n'en choisit pas un autre
+        if ($strSsoProvider !== '' && !isset($arrChoix[$strSsoProvider])) $arrChoix[$strSsoProvider] = $strSsoProvider;
+        echo ui::field(_SYSTEM_LABEL_SSO_PROVIDER, ui::select('user_sso_provider', $arrChoix, $strSsoProvider, array('empty' => _SYSTEM_LABEL_SSO_PROVIDER_ANY)), array('for' => 'user_sso_provider', 'width' => 'c12', 'hint' => ui::e(_SYSTEM_LABEL_SSO_PROVIDER_HELP)));
+    }
+
     if ($user->fields['sso_rattachement'] != '') echo ui::field(_SYSTEM_LABEL_SSO_RATTACHEMENT, ui::readonly($user->fields['sso_rattachement']), array('width' => 'c12'));
 }
 

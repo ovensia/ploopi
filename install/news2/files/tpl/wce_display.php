@@ -109,7 +109,7 @@ if (file_exists("./templates/frontoffice/{$template_name}/{$fileTpl}.tpl")) {
 				'BACKGROUND' => news2\tools::url($news_fields['background']),
 				'LINK' => "modcontent=".$obj['module_id']."&newsid={$news_fields['id']}",
 				'CAT_ID' => $news_fields['id_cat'],
-				'CAT_LABEL' => $category
+				'CAT_LABEL' => str::htmlentities($category, ENT_QUOTES | ENT_HTML5)
 			));
 		}
     }

@@ -390,6 +390,18 @@ $strEnvAdmin = $doc_connecter(cfg('admin_login'), cfg('admin_password'));
 $arrRep = $doc_op($strEnvAdmin, 'doc_filedownload', '&docfile_md5id='.$arrDocs['public']['md5']);
 T::vrai('témoin : l\'administrateur télécharge le document public', strpos($arrRep['body'], 'contenu publie') !== false, "HTTP {$arrRep['code']}");
 
+/**
+ * Le module est déclaré prêt (_DOC_SESSION) : ses écrans s'exécutent session refermée. Les
+ * critères de recherche, écrits par ploopi\session::set() après la libération, sont
+ * retrouvés à la requête suivante, et le contexte de la page n'est pas emporté.
+ */
+$arrRep = H::req('/admin.php?ploopi_env='.urlencode($strEnvAdmin));
+T::vrai('module prêt : explorateur servi', $arrRep['code'] === 200 && stripos($arrRep['headers'], 'Ploopi-Connected: 1') !== false, "HTTP {$arrRep['code']}");
+H::req('/admin-light.php?ploopi_op=doc_search_next&doc_search_keywords=motcle15&ploopi_env='.urlencode($strEnvAdmin));
+$arrRep = H::req('/admin.php?op=doc_search&currentfolder=0&ploopi_env='.urlencode($strEnvAdmin));
+T::contient('module prêt : critère de recherche retrouvé à la requête suivante', 'motcle15', $arrRep['body']);
+T::eq('module prêt : le contexte de la session reste celui de la page', $strEnvAdmin, H::env());
+
 // Le document d'un dossier privé d'autrui : refusé à un utilisateur sans droit
 foreach (array('doc_filedownload', 'doc_fileview') as $strOp)
 {

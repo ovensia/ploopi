@@ -136,8 +136,7 @@ echo ploopi\skin::get()->close_simplebloc();
 /**
  * Modification d'une news
  */
-$news = new news2\news2();
-if (!empty($_GET['id']) && is_numeric($_GET['id']) && $news->open($_GET['id'])) {
+if (ploopi\acl::isactionallowed(tools::ACTION_MODIFY) && !is_null(tools::openNews($_GET['id'] ?? null, $this->getModuleId()))) {
     include_once 'write.php';
 }
 

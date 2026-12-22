@@ -58,7 +58,7 @@ switch($op)
 {
     case 'forms_save':
         // Paramétrage de l'archivage : droit dédié, sur un formulaire de l'instance courante
-        if (ploopi\acl::isactionallowed(_FORMS_ACTION_BACKUP) && isset($_POST['forms_id']) && ($objForm = formsForm::openInModule($_POST['forms_id'])))
+        if (ploopi\acl::isactionallowed(_FORMS_ACTION_BACKUP) && isset($_POST['forms_id']) && ($objForm = formsForm::openInModule($_POST['forms_id'])) && $objForm->isAccessible())
         {
             $objForm->fields['autobackup'] = isset($_POST['forms_autobackup']) ? (int)$_POST['forms_autobackup'] : 0;
             $objForm->fields['autobackup_date'] = ploopi\date::local2timestamp($_POST['forms_autobackup_date']);
@@ -76,13 +76,17 @@ switch($op)
             $objForm = formsForm::openInModule(isset($_GET['forms_id']) ? $_GET['forms_id'] : null);
 
             /**
-             * Ouvrir une réponse existante pour la modifier : mêmes conditions que le
-             * bouton « Modifier » de la liste des réponses
+             * Le formulaire et la réponse doivent être visibles comme dans la liste des
+             * réponses, et la réponse modifiable, comme par le bouton « Modifier », pour être
+             * ouverte en modification. public_forms_display.php ne lit que cette réponse.
              */
-            if ($objForm && $op == 'forms_reply_modify')
+            $intReplyId = null;
+            if ($objForm && !$objForm->isAccessible()) $objForm = false;
+            if ($objForm && $op != 'forms_reply_add')
             {
-                $objRecord = new formsRecord($objForm);
-                if (empty($_GET['record_id']) || !is_numeric($_GET['record_id']) || !$objRecord->open($_GET['record_id']) || !$objForm->isRecordEditable($objRecord->fields, _FORMS_ACTION_ADDREPLY)) $objForm = false;
+                $objRecord = $objForm->openVisibleRecord(isset($_GET['record_id']) ? $_GET['record_id'] : null);
+                if (!$objRecord || ($op == 'forms_reply_modify' && !$objForm->isRecordEditable($objRecord->fields, _FORMS_ACTION_ADDREPLY))) $objForm = false;
+                else $intReplyId = $objRecord->fields['#id'];
             }
 
             if ($objForm)
@@ -112,8 +116,8 @@ switch($op)
 
             if ($op == 'forms_deletedata')
             {
-                // Même droit que le bouton « Supprimer les données filtrées »
-                if (ploopi\acl::isactionallowed(_FORMS_ACTION_DELETE)) $objForm->deleteData();
+                // Mêmes droits que le bouton « Supprimer les données filtrées », qui fait partie du filtre
+                if (ploopi\acl::isactionallowed(_FORMS_ACTION_DELETE) && ploopi\acl::isactionallowed(_FORMS_ACTION_FILTER)) $objForm->deleteData();
                 ploopi\output::redirect("admin.php?op=forms_viewreplies&forms_id={$objForm->fields['id']}");
             }
             else

@@ -41,6 +41,12 @@ switch($ploopi_op)
     break;
 
     case 'annotation_taghistory':
+        // Seulement les annotations des modules des espaces de l'utilisateur, quel
+        // que soit le gabarit ; ['workspaces'] contient aussi les espaces auxquels il n'est pas rattaché
+        $arrAnnoModules = array((int) _PLOOPI_MODULE_SYSTEM);
+        foreach($_SESSION['ploopi']['workspaces'] as $arrAnnoEspace) if (!empty($arrAnnoEspace['adminlevel']) && !empty($arrAnnoEspace['modules'])) $arrAnnoModules = array_merge($arrAnnoModules, array_map('intval', $arrAnnoEspace['modules']));
+        $strAnnoModules = implode(',', array_unique($arrAnnoModules));
+
         // Gabarit ploopi4 : fenêtre refondue, fermeture déléguée (js/annotation.js)
         if (ploopi\skin::get()->version() >= 4)
         {
@@ -61,6 +67,7 @@ switch($ploopi_op)
                 LEFT JOIN   ploopi_user u ON u.id = a.id_user
                 LEFT JOIN   ploopi_mb_object o ON o.id = a.id_object AND o.id_module_type = m.id_module_type
                 WHERE       (a.private = 0 OR a.id_user = ".((int) $_SESSION['ploopi']['userid']).")
+                AND         a.id_module IN ({$strAnnoModules})
                 ORDER BY    a.date_annotation DESC
             ");
             ?>
@@ -80,9 +87,9 @@ switch($ploopi_op)
                         $strLien = '';
                         if ($fields['id_record'] != '' && $fields['script'] != '')
                         {
-                            $strLien = 'admin.php?ploopi_mainmenu=1&'.str_replace(array('<IDRECORD>', '<IDMODULE>', '<IDWORKSPACE>'), array($fields['id_record'], $fields['id_module'], $fields['id_workspace']), $fields['script']);
+                            $strLien = 'admin.php?ploopi_mainmenu=1&'.ploopi\mb_object::getscript($fields['script'], $fields['id_record'], $fields['id_module'], $fields['id_workspace']);
                         }
-                        $strObjet = implode(' / ', array_filter(array($fields['module_name'], $fields['object_name'], $fields['object_label']), 'strlen'));
+                        $strObjet = implode(' / ', array_filter(array((string) $fields['module_name'], (string) $fields['object_name'], (string) $fields['object_label']), 'strlen'));
                         ?>
                         <li>
                             <div class="p4-anno-history-meta">
@@ -118,11 +125,6 @@ switch($ploopi_op)
             <div class="ploopi_annotation_popup_list">
             <?php
 
-            // Seulement les annotations des modules des espaces de l'utilisateur
-            $arrAnnoModules = array((int) _PLOOPI_MODULE_SYSTEM);
-            foreach($_SESSION['ploopi']['workspaces'] as $arrAnnoEspace) if (!empty($arrAnnoEspace['modules'])) $arrAnnoModules = array_merge($arrAnnoModules, array_map('intval', $arrAnnoEspace['modules']));
-            $arrAnnoModules = array_unique($arrAnnoModules);
-
             $select =   "
                         SELECT      a.*,
                                     o.script,
@@ -141,7 +143,7 @@ switch($ploopi_op)
                         LEFT JOIN   ploopi_mb_object o ON o.id = a.id_object AND o.id_module_type = m.id_module_type
 
                         WHERE       (a.private = 0 OR a.id_user = ".((int) $_SESSION['ploopi']['userid']).")
-                        AND         a.id_module IN (".implode(',', $arrAnnoModules).")
+                        AND         a.id_module IN ({$strAnnoModules})
 
                         ORDER BY    a.date_annotation DESC
                         ";
@@ -159,21 +161,9 @@ switch($ploopi_op)
                     <?php
                     if ($fields['id_record'] != '')
                     {
-                        $object_script = str_replace(
-                                                    array(
-                                                        '<IDRECORD>',
-                                                        '<IDMODULE>',
-                                                        '<IDWORKSPACE>'
-                                                    ),
-                                                    array(
-                                                        $fields['id_record'],
-                                                        $fields['id_module'],
-                                                        $fields['id_workspace']
-                                                    ),
-                                                    $fields['script']
-                                        );
+                        $object_script = ploopi\mb_object::getscript($fields['script'], $fields['id_record'], $fields['id_module'], $fields['id_workspace']);
                         ?>
-                        <div style="clear:both;padding-top:4px;text-align:right;"><a href="<?php echo "admin.php?ploopi_mainmenu=1&{$object_script}"; ?>"><?php echo ploopi\str::htmlentities("{$fields['module_name']} / {$fields['object_name']} / {$fields['object_label']}"); ?></a></div>
+                        <div style="clear:both;padding-top:4px;text-align:right;"><a href="<?php echo ploopi\str::htmlentities("admin.php?ploopi_mainmenu=1&{$object_script}"); ?>"><?php echo ploopi\str::htmlentities("{$fields['module_name']} / {$fields['object_name']} / {$fields['object_label']}"); ?></a></div>
                         <?php
                     }
                     ?>
@@ -231,22 +221,27 @@ switch($ploopi_op)
     break;
 
     case 'annotation_save':
-        if (!empty($_POST['id_annotation']))
+        if (!empty($_POST['id_annotation']) && is_string($_POST['id_annotation']) && isset($_SESSION['annotation'][$_POST['id_annotation']]['id_module']))
         {
             $annotation = new ploopi\annotation();
-            $annotation->setvalues($_POST,'ploopi_annotation_');
+            $annotation->init_description();
+            // Champs du formulaire seulement : ni clé primaire ni colonne imposée par le client
+            if (isset($_POST['ploopi_annotation_content'])) $annotation->fields['content'] = (string) $_POST['ploopi_annotation_content'];
+            $annotation->fields['private'] = empty($_POST['ploopi_annotation_private']) ? 0 : 1;
 
             $annotation->fields['id_object'] = $_SESSION['annotation'][$_POST['id_annotation']]['id_object'];
             $annotation->fields['id_record'] = $_SESSION['annotation'][$_POST['id_annotation']]['id_record'];
             $annotation->fields['object_label'] = $_SESSION['annotation'][$_POST['id_annotation']]['object_label'];
 
             if (isset($_POST['ploopi_annotationtags'])) $annotation->tags = $_POST['ploopi_annotationtags'];
-            if (!isset($_POST['ploopi_annotation_private'])) $annotation->fields['private'] = 0;
 
             $annotation->fields['date_annotation'] = ploopi\date::createtimestamp();
             $annotation->setuwm();
 
-            if (!empty($_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']])) $annotation->fields['id_module_type'] = $_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['id_module_type'];
+            // Instance du bloc affiché, pas celle de la requête
+            $intAnnoModule = (int) $_SESSION['annotation'][$_POST['id_annotation']]['id_module'];
+            $annotation->fields['id_module'] = $intAnnoModule;
+            if (!empty($_SESSION['ploopi']['modules'][$intAnnoModule])) $annotation->fields['id_module_type'] = $_SESSION['ploopi']['modules'][$intAnnoModule]['id_module_type'];
             $annotation->save();
             ?>
             <script type="text/javascript">
@@ -261,8 +256,8 @@ switch($ploopi_op)
     case 'annotation_show':
         if (isset($_GET['object_id']))
         {
-            if (isset($_SESSION['ploopi']['annotation']['show'][$_GET['object_id']])) unset($_SESSION['ploopi']['annotation']['show'][$_GET['object_id']]);
-            else $_SESSION['ploopi']['annotation']['show'][$_GET['object_id']] = 1;
+            if (isset($_SESSION['ploopi']['annotation']['show'][$_GET['object_id']])) ploopi\session::del(array('ploopi', 'annotation', 'show', $_GET['object_id']));
+            else ploopi\session::set(array('ploopi', 'annotation', 'show', $_GET['object_id']), 1);
         }
     break;
 }

@@ -89,18 +89,21 @@ $toolbar['tools'] =
         'icon'  => "{$_SESSION['ploopi']['template_path']}/img/system/icons/tab_tools.png"
     );
 
-if (!empty($_GET['sysToolbarItem']))  $_SESSION['system']['sysToolbarItem'] = $_GET['sysToolbarItem'];
-if (!isset($_SESSION['system']['sysToolbarItem'])) $_SESSION['system']['sysToolbarItem'] = '';
+if (!empty($_GET['sysToolbarItem']))  ploopi\session::set(array('system', 'sysToolbarItem'), $_GET['sysToolbarItem']);
+if (!isset($_SESSION['system']['sysToolbarItem'])) ploopi\session::set(array('system', 'sysToolbarItem'), '');
 
 // ploopi4 : les écrans sont des entrées du menu latéral, la barre d'outils ferait doublon
 if (ploopi\skin::get()->version() >= 4)
 {
-    if (!isset($toolbar[$_SESSION['system']['sysToolbarItem']])) $_SESSION['system']['sysToolbarItem'] = key($toolbar);
+    if (!isset($toolbar[$_SESSION['system']['sysToolbarItem']])) ploopi\session::set(array('system', 'sysToolbarItem'), key($toolbar));
     include './modules/system/admin_system_p4.php';
     return;
 }
 
-echo ploopi\skin::get()->create_toolbar($toolbar,$_SESSION['system']['sysToolbarItem']);
+// Onglet choisi, corrigé par create_toolbar() (passage par référence) : réécrit par ploopi\session::set()
+$strSystemSel = isset($_SESSION['system']['sysToolbarItem']) ? $_SESSION['system']['sysToolbarItem'] : null;
+echo ploopi\skin::get()->create_toolbar($toolbar, $strSystemSel);
+if (!isset($_SESSION['system']['sysToolbarItem']) || $_SESSION['system']['sysToolbarItem'] !== $strSystemSel) ploopi\session::set(array('system', 'sysToolbarItem'), $strSystemSel);
 ?>
 
 <div>

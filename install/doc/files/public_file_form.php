@@ -51,6 +51,19 @@ $max_filesize = doc_max_filesize();
 
 $newfile = !(isset($_GET['docfile_md5id']) && $docfile->openmd5($_GET['docfile_md5id']));
 
+/**
+ * La fiche montre le nom, la description, les métadonnées, les mots-clés tirés du contenu
+ * et l'historique : elle est soumise au même contrôle que le téléchargement.
+ */
+if (!$newfile && !doc_file_isreadable($docfile->fields))
+{
+    ?>
+    <div class="doc_fileform_title">Document inaccessible</div>
+    <div class="doc_fileform_main" style="padding:4px;">Ce document n'existe pas ou vous n'y avez pas accès.</div>
+    <?php
+    return;
+}
+
 $booServerModeAvailable = (_PLOOPI_PATHSHARED != '' && file_exists(_PLOOPI_PATHSHARED) && is_readable(_PLOOPI_PATHSHARED));
 
 /**
@@ -266,7 +279,7 @@ else
             case 'open':
                 $arrRenderer = doc_getrenderer($docfile->fields['extension']);
 
-                if (empty($_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['doc_viewerheight'])) $_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['doc_viewerheight'] = '600';
+                if (empty($_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['doc_viewerheight'])) ploopi\session::set(array('ploopi', 'modules', $_SESSION['ploopi']['moduleid'], 'doc_viewerheight'), '600');
 
                 switch($arrRenderer[0])
                 {
@@ -277,8 +290,7 @@ else
                         <script>hljs.initHighlightingOnLoad();</script>
                         <div style="border:1px solid #c0c0c0;margin:4px;padding:4px;background-color:#ffffff;height:<?php echo ploopi\str::htmlentities($_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['doc_viewerheight']); ?>px;overflow:auto;">
                         <?php
-                        $strFileContent = file_get_contents($docfile->getfilepath());
-                        $strFileContent = mb_convert_encoding($strFileContent, 'ISO-8859-15', mb_detect_encoding($strFileContent,  mb_detect_order(), true));
+                        $strFileContent = doc_gettextcontent($docfile->getfilepath());
                         $strLines = implode('<br />', range(1, count(explode("\n", $strFileContent))));
                         echo "<div class=\"doc_hl-content\"><table><tr><td class=\"doc_hl-num\">\n$strLines\n</td><td><pre><code class=\"{$arrRenderer[1]}\">".$strFileContent."\n</code></pre></td></tr></table></div>"
                         ?></div>
@@ -300,7 +312,7 @@ else
                         ?>
                         <div style="border:1px solid #c0c0c0;margin:4px;padding:4px;background-color:#ffffff;height:<?php echo ploopi\str::htmlentities($_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['doc_viewerheight']); ?>px;overflow:auto;">
                         <?php
-                        $strFileContent = file_get_contents($docfile->getfilepath());
+                        $strFileContent = doc_gettextcontent($docfile->getfilepath());
                         $strLines = implode('<br />', range(1, count(explode("\n", $strFileContent))));
                         echo "<div class=\"doc_hl-content\"><table><tr><td class=\"doc_hl-num\">\n$strLines\n</td><td class=\"doc_hl-src\">\n<pre>{$strFileContent}\n</pre></td></tr></table></div>"
                         ?>

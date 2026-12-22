@@ -37,7 +37,7 @@
 
 $objSkin = ploopi\skin::get();
 
-if (!isset($tabs[$_SESSION['system']['usrTabItem']])) $_SESSION['system']['usrTabItem'] = 'tabUserList';
+if (!isset($tabs[$_SESSION['system']['usrTabItem']])) ploopi\session::set(array('system', 'usrTabItem'), 'tabUserList');
 
 $strUsrTab = $_SESSION['system']['usrTabItem'];
 $booGroupsFamily = in_array($strUsrTab, array('tabGroupList', 'tabGroupAttach'));

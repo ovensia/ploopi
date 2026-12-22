@@ -64,6 +64,10 @@ class directory_heading extends ploopi\data_object
     {
         $db = ploopi\db::get();
 
+        // Position et rubrique mère entrent dans les requêtes ci-dessous : entiers, sans exception
+        foreach (array('position', 'id_heading') as $strChamp) $this->fields[$strChamp] = isset($this->fields[$strChamp]) ? (int) $this->fields[$strChamp] : 0;
+        $this->position = (int) $this->position;
+
         if ($this->new) $this->setuwm();
         else
         {

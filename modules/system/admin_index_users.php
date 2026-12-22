@@ -38,17 +38,31 @@
  * Un utilisateur existant ne se consulte, ne se modifie et ne se supprime que s'il
  * relève de l'administrateur connecté (rattaché à un espace ou à un groupe qu'il
  * administre) : l'identifiant transmis n'est pas forcément celui d'une ligne de la
- * liste affichée.
+ * liste affichée. Vrai pour toute opération, l'onglet « Ajouter » ouvrant lui aussi la fiche
+ * désignée ; rattacher et détacher font leur propre contrôle, plus bas.
  */
-if (in_array($op, array('save_user', 'modify_user', 'delete_user')) && !empty($_GET['user_id']))
+if (!in_array($op, array('attach_user', 'detach_user'), true) && !empty($_GET['user_id']))
 {
     if (!is_numeric($_GET['user_id']) || !system_user_isadministrable($_GET['user_id'])) ploopi\output::redirect('admin.php');
 }
+
+/**
+ * Placer un utilisateur dans un groupe (création, rattachement, import) ne se fait que si le
+ * niveau que donne ce groupe, parents compris, ne dépasse pas celui de l'administrateur.
+ */
+if ($_SESSION['system']['level'] == _SYSTEM_GROUPS && (in_array($op, array('attach_user', 'import')) || ($op == 'save_user' && empty($_GET['user_id']))))
+{
+    if (!system_group_isjoinable($groupid)) ploopi\output::redirect('admin.php');
+}
+
+// Import : réservé aux administrateurs d'espace, comme son onglet
+if ($op == 'import' && $_SESSION['ploopi']['adminlevel'] < _PLOOPI_ID_LEVEL_GROUPADMIN) ploopi\output::redirect('admin.php');
 
 switch($op)
 {
     case 'save_user':
         $user = new ploopi\user();
+        $booCreation = empty($_GET['user_id']);
 
         // ouverture utilisateur si existant
         if (!empty($_GET['user_id']))
@@ -62,7 +76,7 @@ switch($op)
         {
             if (empty($_POST['user_login'])) ploopi\output::redirect('admin.php');
 
-            $_SESSION['system']['save_user'] = $_POST;
+            ploopi\session::set(array('system', 'save_user'), $_POST);
 
             if (!isset($_GET['confirm'])) // pas de confirmation de création demandée
             {
@@ -99,34 +113,39 @@ switch($op)
          * Sans lui, deux comptes pourraient porter le même identifiant et
          * l'appariement à la connexion deviendrait ambigu.
          */
-        if (!empty($_POST['user_sso_uid']))
+        /**
+         * Portail auquel le compte est lié : un portail déclaré, ou aucun (lié à sa
+         * première connexion). Une autre valeur est ignorée.
+         */
+        if (isset($_POST['user_sso_provider']) && (!is_string($_POST['user_sso_provider']) || ($_POST['user_sso_provider'] !== '' && !array_key_exists($_POST['user_sso_provider'], ploopi\auth::ssoproviders()))))
+            unset($_POST['user_sso_provider']);
+        // Base pas encore migrée : pas de colonne où l'enregistrer
+        if (!ploopi\auth::ssoprovidercolumn()) unset($_POST['user_sso_provider']);
+
+        if (!empty($_POST['user_sso_uid']) && is_string($_POST['user_sso_uid']))
         {
             $strSsoUid = trim($_POST['user_sso_uid']);
+            $_POST['user_sso_uid'] = $strSsoUid;
 
-            $strQuery = "
-                SELECT  id
-                FROM    ploopi_user
-                WHERE   sso_uid = '".ploopi\db::get()->addslashes($strSsoUid)."'
-                AND     sso_uid <> ''
-            ";
+            // Portail retenu : celui du formulaire, sinon celui déjà enregistré
+            $strSsoProvider = isset($_POST['user_sso_provider']) ? $_POST['user_sso_provider'] : (isset($user->fields['sso_provider']) ? (string) $user->fields['sso_provider'] : '');
+
+            // Un seul portail déclaré : le compte lui est lié d'office
+            if ($strSsoProvider === '' && ploopi\auth::ssoprovidercolumn() && ($strSsoProvider = ploopi\auth::ssodefaultportal()) !== '') $_POST['user_sso_provider'] = $strSsoProvider;
 
             // En modification, le compte courant n'est évidemment pas un doublon de lui-même
-            if (!$user->new) $strQuery .= ' AND id <> '.intval($user->fields['id']);
-
-            ploopi\db::get()->query($strQuery);
-
-            if (ploopi\db::get()->numrows())
+            if (ploopi\auth::ssouidconflict($strSsoUid, $strSsoProvider, $user->new ? 0 : (int) $user->fields['id']))
             {
-                $_SESSION['system']['save_user'] = $_POST;
-                $_SESSION['system']['save_user_ssoerror'] = $strSsoUid;
+                ploopi\session::set(array('system', 'save_user'), $_POST);
+                ploopi\session::set(array('system', 'save_user_ssoerror'), $strSsoUid);
 
                 ploopi\output::redirect($user->new ? 'admin.php?op=manage_account' : 'admin.php?op=manage_account&user_id='.intval($user->fields['id']));
             }
         }
 
         // on efface la sauvegarde des données utilisateur si elles existent
-        if (isset($_SESSION['system']['save_user'])) unset($_SESSION['system']['save_user']);
-        if (isset($_SESSION['system']['save_user_ssoerror'])) unset($_SESSION['system']['save_user_ssoerror']);
+        if (isset($_SESSION['system']['save_user'])) ploopi\session::del(array('system', 'save_user'));
+        if (isset($_SESSION['system']['save_user_ssoerror'])) ploopi\session::del(array('system', 'save_user_ssoerror'));
 
         if (!isset($_POST['user_ticketsbyemail'])) $user->fields['ticketsbyemail'] = 0;
         if (!isset($_POST['user_password_force_update'])) $user->fields['password_force_update'] = 0;
@@ -136,8 +155,30 @@ switch($op)
         if (isset($_POST['user_date_expire'])) $_POST['user_date_expire'] = empty($_POST['user_date_expire']) ? 0 : ploopi\date::local2timestamp($_POST['user_date_expire']);
         if (isset($_POST['user_password_validity'])) $_POST['user_password_validity'] = (int) $_POST['user_password_validity'];
 
-        // Ni la clé ni l'empreinte du mot de passe ne viennent du formulaire
-        $user->setvalues(array_diff_key($_POST, array_flip(array('user_id', 'user_password', 'user_password_last_update', 'user_date_creation', 'user_last_connection'))), 'user_');
+        // Adresse de courriel : format contrôlé côté serveur (le contrôle de saisie de l'écran
+        // ne suffit pas) ; rien n'est enregistré, retour à la fiche avec la saisie
+        if (isset($_POST['user_email']))
+        {
+            $_POST['user_email'] = is_string($_POST['user_email']) ? trim($_POST['user_email']) : '';
+            if ($_POST['user_email'] != '' && !ploopi\user::isvalidemail($_POST['user_email']))
+            {
+                if ($user->new)
+                {
+                    ploopi\session::set(array('system', 'save_user'), array_diff_key($_POST, array_flip(array('usernewpass', 'usernewpass_confirm'))));
+                    ploopi\output::redirect('admin.php?wspToolbarItem=tabUsers&usrTabItem=tabUserAdd&error=email');
+                }
+                ploopi\output::redirect('admin.php?op=modify_user&user_id='.intval($user->fields['id']).'&error=email');
+            }
+        }
+
+        // Seuls les champs de l'écran : ni la clé, ni l'empreinte du mot de passe, ni l'état des
+        // tentatives de connexion ; l'identifiant, à la création seulement
+        $user->setvalues(system_allowedvalues($_POST, 'user_', array_merge($user->new ? array('login') : array(), array(
+            'civility', 'lastname', 'firstname', 'email', 'phone', 'fax', 'mobile', 'address', 'postalcode', 'city', 'country',
+            'building', 'floor', 'office', 'entity', 'service', 'service2', 'function', 'rank', 'number', 'comments', 'color',
+            'timezone', 'servertimezone', 'ticketsbyemail', 'date_expire', 'disabled', 'password_force_update', 'password_validity',
+            'sso_uid', 'sso_provider'
+        ))), 'user_');
 
         /**
          * En mode SSO, le mot de passe Ploopi n'est plus utilisé : toute
@@ -195,7 +236,7 @@ switch($op)
         // (différent de sa confirmation, refusé) ; retour au formulaire avec la saisie
         if ($user->new && ($error != '' || !$passwordok))
         {
-            $_SESSION['system']['save_user'] = array_diff_key($_POST, array_flip(array('usernewpass', 'usernewpass_confirm')));
+            ploopi\session::set(array('system', 'save_user'), array_diff_key($_POST, array_flip(array('usernewpass', 'usernewpass_confirm'))));
             ploopi\output::redirect('admin.php?wspToolbarItem=tabUsers&usrTabItem=tabUserAdd&error='.($error != '' ? $error : 'password'));
         }
 
@@ -206,7 +247,7 @@ switch($op)
             // journalisation, ni courriel, ni rattachement ; retour au formulaire
             if (!$user->save())
             {
-                $_SESSION['system']['save_user'] = array_diff_key($_POST, array_flip(array('usernewpass', 'usernewpass_confirm')));
+                ploopi\session::set(array('system', 'save_user'), array_diff_key($_POST, array_flip(array('usernewpass', 'usernewpass_confirm'))));
                 ploopi\output::redirect('admin.php?wspToolbarItem=tabUsers&usrTabItem=tabUserAdd&error=save');
             }
 
@@ -264,7 +305,7 @@ switch($op)
 
             // photo temporaire présente => copie dans le dossier définitif
             rename($_SESSION['system']['user_photopath'], $user->getphotopath());
-            unset($_SESSION['system']['user_photopath']);
+            ploopi\session::del(array('system', 'user_photopath'));
         }
 
         // Suppression photo
@@ -285,7 +326,8 @@ switch($op)
             }
         }
 
-        if ($_SESSION['system']['level'] == _SYSTEM_GROUPS && !empty($groupid))
+        // Rattachement au groupe : à la création seulement (un compte existant passe par attach_user)
+        if ($booCreation && $_SESSION['system']['level'] == _SYSTEM_GROUPS && !empty($groupid))
         {
             $group_user = new ploopi\group_user();
             $group_user->open($groupid, $user->fields['id']);
@@ -352,8 +394,8 @@ if ($_SESSION['system']['level'] == _SYSTEM_GROUPS)
     }
 }
 
-if (!empty($_GET['usrTabItem']))  $_SESSION['system']['usrTabItem'] = $_GET['usrTabItem'];
-if (!isset($_SESSION['system']['usrTabItem'])) $_SESSION['system']['usrTabItem'] = '';
+if (!empty($_GET['usrTabItem']))  ploopi\session::set(array('system', 'usrTabItem'), $_GET['usrTabItem']);
+if (!isset($_SESSION['system']['usrTabItem'])) ploopi\session::set(array('system', 'usrTabItem'), '');
 
 // ploopi4 : liste et sous-écrans dans la carte de l'entité, sans onglets de second niveau
 $booSystemP4 = ploopi\skin::get()->version() >= 4;
@@ -361,7 +403,10 @@ $booSystemP4 = ploopi\skin::get()->version() >= 4;
 if ($booSystemP4) include './modules/system/admin_workspaces_users_head.php';
 else
 {
-    echo ploopi\skin::get()->create_tabs($tabs, $_SESSION['system']['usrTabItem']);
+    // Onglet choisi, corrigé par create_tabs() (passage par référence) : réécrit par ploopi\session::set()
+    $strSystemSel = isset($_SESSION['system']['usrTabItem']) ? $_SESSION['system']['usrTabItem'] : null;
+    echo ploopi\skin::get()->create_tabs($tabs, $strSystemSel);
+    if (!isset($_SESSION['system']['usrTabItem']) || $_SESSION['system']['usrTabItem'] !== $strSystemSel) ploopi\session::set(array('system', 'usrTabItem'), $strSystemSel);
     echo ploopi\skin::get()->open_simplebloc();
 }
 
@@ -406,8 +451,8 @@ switch($_SESSION['system']['usrTabItem'])
                     if (!$workspace_group->open($workspaceid,$_GET['orgid']) || $workspace_group->fields['adminlevel'] > $_SESSION['ploopi']['adminlevel']) ploopi\output::redirect('admin.php');
                     $workspace_group->delete();
 
-                    unset($_SESSION['system']['groups']);
-                    unset($_SESSION['system']['workspaces']);
+                    ploopi\session::del(array('system', 'groups'));
+                    ploopi\session::del(array('system', 'workspaces'));
 
                     ploopi\output::redirect("admin.php?reloadsession");
                 }
@@ -427,14 +472,15 @@ switch($_SESSION['system']['usrTabItem'])
         {
             case 'attach_group':
                 case _SYSTEM_GROUPS :
-                    if (!empty($_GET['orgid']) && is_numeric($_GET['orgid']) && system_group_isattachable($_GET['orgid']))
+                    // Une seule conversion : la valeur contrôlée est celle qui est enregistrée
+                    $intOrgId = !empty($_GET['orgid']) && is_numeric($_GET['orgid']) ? (int) $_GET['orgid'] : 0;
+                    $org = new ploopi\group();
+                    if ($intOrgId > 0 && system_group_isattachable($intOrgId) && $org->open($intOrgId))
                     {
-                        $org = new ploopi\group();
-                        $org->open($_GET['orgid']);
                         $org->attachtogroup($workspaceid);
 
-                        unset($_SESSION['system']['groups']);
-                        unset($_SESSION['system']['workspaces']);
+                        ploopi\session::del(array('system', 'groups'));
+                        ploopi\session::del(array('system', 'workspaces'));
 
                         ploopi\user_action_log::record(_SYSTEM_ACTION_ATTACHGROUP, "{$org->fields['label']} (id:{$org->fields['id']}) => {$workspace->fields['label']} (id:$workspaceid)");
                         ploopi\output::redirect("admin.php?reloadsession");
@@ -457,22 +503,21 @@ switch($_SESSION['system']['usrTabItem'])
         switch($op)
         {
             case 'attach_user':
-                if (isset($_GET['userid']) && is_numeric($_GET['userid']) && system_user_isattachable($_GET['userid']))
+                // Une seule conversion : la valeur contrôlée est celle qui est enregistrée
+                $intAttachUserId = isset($_GET['userid']) && is_numeric($_GET['userid']) ? (int) $_GET['userid'] : 0;
+                $user = new ploopi\user();
+                if ($intAttachUserId > 0 && system_user_isattachable($intAttachUserId) && $user->open($intAttachUserId))
                 {
                     $alphaTabItem = isset($_GET['alphaTabItem']) ? $_GET['alphaTabItem'] : '';
                     switch ($_SESSION['system']['level'])
                     {
                         case _SYSTEM_GROUPS :
-                            $user = new ploopi\user();
-                            $user->open($_GET['userid']);
                             $user->attachtogroup($groupid);
                             ploopi\user_action_log::record(_SYSTEM_ACTION_ATTACHUSER, "{$user->fields['login']} - {$user->fields['lastname']} {$user->fields['firstname']} (id:{$user->fields['id']}) => {$group->fields['label']} (id:$groupid)");
                             ploopi\output::redirect("admin.php?reloadsession&alphaTabItem={$alphaTabItem}");
                         break;
 
                         case _SYSTEM_WORKSPACES :
-                            $user = new ploopi\user();
-                            $user->open($_GET['userid']);
                             $user->attachtoworkspace($workspaceid);
                             ploopi\user_action_log::record(_SYSTEM_ACTION_ATTACHUSER, "{$user->fields['login']} - {$user->fields['lastname']} {$user->fields['firstname']} (id:{$user->fields['id']}) => {$workspace->fields['label']} (id:$workspaceid)");
                             ploopi\output::redirect("admin.php?reloadsession&alphaTabItem={$alphaTabItem}");
@@ -546,7 +591,7 @@ switch($_SESSION['system']['usrTabItem'])
 
             case 'attach_user':
                 // on efface la sauvegarde des données utilisateur si elles existent
-                if (isset($_SESSION['system']['save_user'])) unset($_SESSION['system']['save_user']);
+                if (isset($_SESSION['system']['save_user'])) ploopi\session::del(array('system', 'save_user'));
 
                 $user = new ploopi\user();
                 if (isset($_GET['user_id']) && is_numeric($_GET['user_id']) && system_user_isattachable($_GET['user_id']) && $user->open($_GET['user_id']))
@@ -746,23 +791,37 @@ switch($_SESSION['system']['usrTabItem'])
             break;
 
             case 'import':
-                $_SESSION['system']['user_import_errors'] = array();
+                // Erreurs d'import, rangées en un bloc une fois l'import traité (ploopi\session::set)
+                $arrSystemImportErrors = array();
 
-                if (!empty($_SESSION['system']['user_import']))
+                $arrSystemUserImport = system_userimport();
+
+                // Colonnes admises : celles de l'écran, ni la clé, ni l'état du compte
+                $arrImportFields = array(
+                    'login', 'password', 'civility', 'lastname', 'firstname', 'email', 'phone', 'fax', 'mobile', 'address', 'postalcode',
+                    'city', 'country', 'building', 'floor', 'office', 'entity', 'service', 'service2', 'function', 'rank', 'number',
+                    'comments', 'color', 'timezone', 'servertimezone', 'ticketsbyemail', 'date_expire', 'disabled',
+                    'password_force_update', 'password_validity', 'sso_uid', 'sso_provider'
+                );
+
+                if (!empty($arrSystemUserImport))
                 {
-                    for ($intI = 1; $intI < count($_SESSION['system']['user_import']); $intI++)
+                    for ($intI = 1; $intI < count($arrSystemUserImport); $intI++)
                     {
                         $objUser = new ploopi\user();
                         $objUser->init_description();
 
                         $intJ = 0;
-                        foreach($_SESSION['system']['user_import'][0] as $strFieldName)
+                        foreach($arrSystemUserImport[0] as $strFieldName)
                         {
-                            if (isset($_SESSION['system']['user_import'][$intI][$intJ]))
+                            if (isset($arrSystemUserImport[$intI][$intJ]))
                             {
-                                if ($strFieldName != 'id' && isset($objUser->fields[$strFieldName])) // le champ existe
+                                // Un champ proposé par l'écran d'import, et qui existe
+                                if (in_array($strFieldName, $arrImportFields, true) && isset($objUser->fields[$strFieldName]))
                                 {
-                                    $objUser->fields[$strFieldName] = $_SESSION['system']['user_import'][$intI][$intJ];
+                                    // Même filtre qu'à la saisie, mot de passe compris : celui que tape
+                                    // l'utilisateur à la connexion est filtré aussi
+                                    $objUser->fields[$strFieldName] = ploopi\security::filtervar($arrSystemUserImport[$intI][$intJ]);
                                 }
                             }
                             $intJ++;
@@ -773,9 +832,18 @@ switch($_SESSION['system']['usrTabItem'])
                         // matricule ne peut désigner qu'un seul compte.
                         $strImportWhere = "login = '".ploopi\db::get()->addslashes($objUser->fields['login'])."'";
 
-                        if (!empty($objUser->fields['sso_uid'])) {
-                            $strImportWhere .= " OR sso_uid = '".ploopi\db::get()->addslashes($objUser->fields['sso_uid'])."'";
+                        // Comme à la saisie : l'identifiant SSO est apparié tel que le portail le transmet, sans espaces autour
+                        if (isset($objUser->fields['sso_uid'])) $objUser->fields['sso_uid'] = trim((string) $objUser->fields['sso_uid']);
+
+                        // Portail du compte : un portail déclaré, sinon aucun (lié à sa première connexion)
+                        if (isset($objUser->fields['sso_provider'])) {
+                            $objUser->fields['sso_provider'] = trim((string) $objUser->fields['sso_provider']);
+                            if ($objUser->fields['sso_provider'] !== '' && !array_key_exists($objUser->fields['sso_provider'], ploopi\auth::ssoproviders())) $objUser->fields['sso_provider'] = '';
                         }
+
+                        // Un seul portail déclaré : le compte lui est lié d'office
+                        if (!empty($objUser->fields['sso_uid']) && empty($objUser->fields['sso_provider']) && ploopi\auth::ssoprovidercolumn() && ($strImportPortail = ploopi\auth::ssodefaultportal()) !== '')
+                            $objUser->fields['sso_provider'] = $strImportPortail;
 
                         ploopi\db::get()->query("
                             SELECT  login
@@ -783,12 +851,37 @@ switch($_SESSION['system']['usrTabItem'])
                             WHERE   {$strImportWhere}
                         ");
 
-                        if (!ploopi\db::get()->numrows()) // ok pas de login ni d'identifiant SSO identique dans la BDD
+                        // Adresse de courriel mal formée : le compte est créé sans adresse, l'anomalie est rapportée
+                        if (isset($objUser->fields['email']))
                         {
-                            $objUser->setpassword($objUser->fields['password']);
+                            $objUser->fields['email'] = trim((string) $objUser->fields['email']);
+                            if ($objUser->fields['email'] != '' && !ploopi\user::isvalidemail($objUser->fields['email']))
+                            {
+                                $arrSystemImportErrors[] = "Adresse de courriel mal formée pour le login '{$objUser->fields['login']}' : '{$objUser->fields['email']}' (compte créé sans adresse)";
+                                $objUser->fields['email'] = '';
+                            }
+                        }
 
-                            // On ajoute l'utilisateur
-                            $objUser->save();
+                        // Mot de passe : même règle qu'à la saisie ; sans objet quand la connexion ne
+                        // passe que par le portail SSO
+                        $strImportPassword = (string) $objUser->fields['password'];
+
+                        if (ploopi\auth::ispasswordallowed() && !ploopi\security::passwordallowed($strImportPassword))
+                        {
+                            $arrSystemImportErrors[] = "Mot de passe refusé pour le login '{$objUser->fields['login']}' : trop court ou trop simple (compte non créé)";
+                        }
+                        // Ni login identique, ni identifiant SSO déjà attribué pour ce portail
+                        elseif (!ploopi\db::get()->numrows() && !ploopi\auth::ssouidconflict(isset($objUser->fields['sso_uid']) ? $objUser->fields['sso_uid'] : '', isset($objUser->fields['sso_provider']) ? $objUser->fields['sso_provider'] : ''))
+                        {
+                            if (ploopi\auth::ispasswordallowed()) $objUser->setpassword($strImportPassword);
+                            else $objUser->fields['password'] = '';
+
+                            // On ajoute l'utilisateur (échec : ni courriel, ni rattachement)
+                            if (!$objUser->save())
+                            {
+                                $arrSystemImportErrors[] = "Enregistrement refusé pour le login '{$objUser->fields['login']}'";
+                                continue;
+                            }
 
                             // Envoi du mail de création utilisateur
                             if ($_SESSION['system']['level'] == _SYSTEM_GROUPS && ploopi\param::get('system_new_user_mail')) {
@@ -803,7 +896,7 @@ switch($_SESSION['system']['usrTabItem'])
                                             '{login}' => $objUser->fields['login'],
                                             '{lastname}' => $objUser->fields['lastname'],
                                             '{firstname}' => $objUser->fields['firstname'],
-                                            '{password}' => $_POST['usernewpass'],
+                                            '{password}' => $strImportPassword,
                                             '{email}' => $objUser->fields['email'],
                                             '{date}' => date('d/m/Y'),
                                             '{time}' => date('H:i:s'),
@@ -834,10 +927,15 @@ switch($_SESSION['system']['usrTabItem'])
                         }
                         else
                         {
-                            $_SESSION['system']['user_import_errors'][] = "Un utilisateur existe déjà avec le login '{$objUser->fields['login']}'";
+                            $arrSystemImportErrors[] = "Un utilisateur existe déjà avec le login '{$objUser->fields['login']}'";
                         }
                     }
                 }
+
+                ploopi\session::set(array('system', 'user_import_errors'), $arrSystemImportErrors);
+
+                // Import traité : le fichier, mots de passe compris, n'est pas conservé
+                system_userimport(array());
 
                 ploopi\output::redirect("admin.php?usrTabItem=tabUserImport&op=end");
             break;

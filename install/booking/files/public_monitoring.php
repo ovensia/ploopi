@@ -57,7 +57,7 @@ if (!isset($arrSearchPattern['booking_event_requestedby'])) $arrSearchPattern['b
 if (!isset($arrSearchPattern['booking_event_from'])) $arrSearchPattern['booking_event_from'] = '';
 if (!isset($arrSearchPattern['booking_event_to'])) $arrSearchPattern['booking_event_to'] = '';
 
-$_SESSION['booking'][$_SESSION['ploopi']['moduleid']]['monitoring_request'] = $arrSearchPattern;
+ploopi\session::set(array('booking', $_SESSION['ploopi']['moduleid'], 'monitoring_request'), $arrSearchPattern);
 
 // Récupération de la liste des ressources
 $arrMenu = array();

@@ -239,7 +239,7 @@ if (isset($_REQUEST['ploopi_op']))
 
                 if (!$booCode)
                 {
-                    $_SESSION['ploopi']['errorcode'] = _PLOOPI_ERROR_LOSTPASSWORD_EXPIRED;
+                    ploopi\session::set(array('ploopi', 'errorcode'), _PLOOPI_ERROR_LOSTPASSWORD_EXPIRED);
                     ploopi\output::redirect('admin.php');
                 }
 
@@ -260,7 +260,7 @@ if (isset($_REQUEST['ploopi_op']))
                         $confirmation_code->delete();
                         ploopi\user_action_log::record(_SYSTEM_ACTION_LOGIN_OK, "mot de passe réinitialisé ({$row['id']})", _PLOOPI_MODULE_SYSTEM, _PLOOPI_MODULE_SYSTEM);
 
-                        $_SESSION['ploopi']['msgcode'] = _PLOOPI_MSG_PASSWORDSENT;
+                        ploopi\session::set(array('ploopi', 'msgcode'), _PLOOPI_MSG_PASSWORDSENT);
                         ploopi\output::redirect('admin.php');
                     }
                 }
@@ -325,8 +325,8 @@ if (isset($_REQUEST['ploopi_op']))
             }
             elseif ($ploopi_op == 'ploopi_lostpassword_confirm') $intError = _PLOOPI_ERROR_LOSTPASSWORD_EXPIRED;
 
-            if (isset($intError)) $_SESSION['ploopi']['errorcode'] = $intError;
-            else $_SESSION['ploopi']['msgcode'] = $intMsg;
+            if (isset($intError)) ploopi\session::set(array('ploopi', 'errorcode'), $intError);
+            else ploopi\session::set(array('ploopi', 'msgcode'), $intMsg);
 
             ploopi\output::redirect('admin.php');
         break;
@@ -340,7 +340,7 @@ if (isset($_REQUEST['ploopi_op']))
             {
                 // Identifiant recopié dans le JavaScript de chaque jour : un identifiant simple, rien d'autre
                 if (!preg_match('/^[A-Za-z_][A-Za-z0-9_-]*$/', $_REQUEST['inputfield_id'])) ploopi\system::kill();
-                $_SESSION['calendar']['inputfield_id'] = $_REQUEST['inputfield_id'];
+                ploopi\session::set(array('calendar', 'inputfield_id'), $_REQUEST['inputfield_id']);
             }
 
             if (empty($_SESSION['calendar']['inputfield_id'])) ploopi\system::kill();
@@ -376,9 +376,9 @@ if (isset($_REQUEST['ploopi_op']))
                     break;
                 }
 
-                $_SESSION['calendar']['selected_month'] = $sel_month;
-                $_SESSION['calendar']['selected_day'] = $sel_day;
-                $_SESSION['calendar']['selected_year'] = $sel_year;
+                ploopi\session::set(array('calendar', 'selected_month'), $sel_month);
+                ploopi\session::set(array('calendar', 'selected_day'), $sel_day);
+                ploopi\session::set(array('calendar', 'selected_year'), $sel_year);
             }
             elseif (isset($_REQUEST['calendar_month']) && isset($_REQUEST['calendar_year']))
             {
@@ -389,9 +389,9 @@ if (isset($_REQUEST['ploopi_op']))
             // Vérifications basiques
             if (empty($_SESSION['calendar']['selected_day']) || empty($_SESSION['calendar']['selected_year']) || empty($_SESSION['calendar']['selected_month']) || empty($_SESSION['calendar']['selected_day']) || $_SESSION['calendar']['selected_month'] < 1 || $_SESSION['calendar']['selected_month'] > 12 || $_SESSION['calendar']['selected_day'] < 1 || $_SESSION['calendar']['selected_day'] > 31)
             {
-                $_SESSION['calendar']['selected_month'] = date('n');
-                $_SESSION['calendar']['selected_day'] = date('d');
-                $_SESSION['calendar']['selected_year'] = date('Y');
+                ploopi\session::set(array('calendar', 'selected_month'), date('n'));
+                ploopi\session::set(array('calendar', 'selected_day'), date('d'));
+                ploopi\session::set(array('calendar', 'selected_year'), date('Y'));
             }
 
             if (empty($month) || empty($year) || $month < 1 || $month > 12)
@@ -557,10 +557,10 @@ if (isset($_REQUEST['ploopi_op']))
             // Envoi de la photo d'un utilisateur vers le client
             $objUser = new ploopi\user();
             /**
-             * Session connectée, ou URL chiffrée par le serveur (objet WCE de system en
-             * frontoffice)
+             * Session connectée, ou identifiant chiffré par le serveur (objet WCE de system en
+             * frontoffice). Lu dans $_REQUEST, où la valeur chiffrée prime quelle que soit la méthode
              */
-            if ((!empty($_SESSION['ploopi']['connected']) || ploopi\loader::urlchiffree()) && !empty($_GET['ploopi_user_id']) && is_numeric($_GET['ploopi_user_id']) && $objUser->open($_GET['ploopi_user_id']))
+            if ((!empty($_SESSION['ploopi']['connected']) || ploopi\loader::paramschiffres('ploopi_op', 'ploopi_user_id')) && !empty($_REQUEST['ploopi_user_id']) && is_numeric($_REQUEST['ploopi_user_id']) && $objUser->open($_REQUEST['ploopi_user_id']))
             {
                 $strPhotoPath = $objUser->getphotopath();
                 if (file_exists($strPhotoPath)) ploopi\fs::downloadfile($strPhotoPath, 'user.png', false, false);
@@ -599,6 +599,10 @@ if (isset($_REQUEST['ploopi_op']))
             include_once './include/op/subscription.php';
             include_once './include/op/validation.php';
             include_once './include/op/tickets.php';
+
+            // Opération du module system, prêt (_SYSTEM_SESSION) : exécutée sans tenir le verrou de session
+            if (is_string($ploopi_op) && strpos($ploopi_op, 'system_') === 0) ploopi\session::releasefor('system');
+
             include_once './modules/system/op.php';
         }
         else ploopi\error::syslog(LOG_INFO, "Jeton absent ou non valide, opération '{$ploopi_op}' ignorée");
@@ -608,7 +612,7 @@ if (isset($_REQUEST['ploopi_op']))
         {
             case 'ploopi.switchdisplay':
                 // Valeur réécrite dans un attribut style : block ou none, rien d'autre
-                if (!empty($_GET['id']) && isset($_GET['display']) && in_array($_GET['display'], array('block', 'none'), true)) $_SESSION['ploopi']['switchdisplay'][$_GET['id']] = $_GET['display'];
+                if (!empty($_GET['id']) && isset($_GET['display']) && in_array($_GET['display'], array('block', 'none'), true)) ploopi\session::set(array('ploopi', 'switchdisplay', $_GET['id']), $_GET['display']);
                 ploopi\system::kill();
             break;
 
@@ -827,6 +831,9 @@ if (isset($_REQUEST['ploopi_op']))
                             ploopi\error::syslog(LOG_INFO, "Jeton absent ou non valide, opération '{$ploopi_op}' du module {$strModuleType} ignorée");
                             continue;
                         }
+
+                        // Opération d'un module prêt (_<MODULE>_SESSION), reconnue à son préfixe : exécutée sans tenir le verrou de session
+                        if (is_string($ploopi_op) && strpos($ploopi_op, $strModuleType.'_') === 0) ploopi\session::releasefor($strModuleType);
 
                         include_once $ploopi_mod_opfile;
                     }

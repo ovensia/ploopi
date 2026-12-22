@@ -96,12 +96,64 @@ class formsField extends ploopi\data_object
     }
 
     /**
-     * Met à jour les formules de champs calculés lors d'un changement de position
+     * Retourne le chemin du fichier joint à une réponse, s'il se trouve bien dans le dossier de
+     * cette réponse. Le nom vient de la base, où un import a pu l'écrire tel quel.
+     *
+     * @param formsForm $objForm formulaire
+     * @param integer $intRecordId réponse
+     * @param string $strFileName nom enregistré
+     * @return string|false chemin réel, false si le fichier est absent ou hors du dossier
+     */
+    public static function getStoredFile($objForm, $intRecordId, $strFileName)
+    {
+        $strFileName = (string)$strFileName;
+        if ($strFileName === '' || strpbrk($strFileName, "/\0") !== false) return false;
+
+        $strDir = realpath(self::getFilePath($objForm->fields['id'], (int)$intRecordId, '', $objForm->fields['id_module']));
+        $strPath = $strDir === false ? false : realpath($strDir._PLOOPI_SEP.$strFileName);
+
+        return $strPath !== false && is_file($strPath) && dirname($strPath) === $strDir ? $strPath : false;
+    }
+
+    /**
+     * Ouvre le champ visé par une liste liée (type « tablelink »).
+     *
+     * Les valeurs du champ visé sont montrées à qui remplit le formulaire : un champ réservé aux
+     * administrateurs n'est servi qu'à un administrateur du module dont il relève.
+     *
+     * @param mixed $mixId identifiant du champ visé
+     * @return formsField|false
+     */
+    public static function openLinked($mixId)
+    {
+        $objField = new self();
+        $objForm = new formsForm();
+
+        if (empty($mixId) || !is_numeric($mixId) || !$objField->open($mixId) || !$objField->hasColumn() || !$objForm->open($objField->fields['id_form'])) return false;
+        if ($objField->fields['option_adminonly'] && !ploopi\acl::isactionallowed(_FORMS_ACTION_ADMIN, -1, $objForm->fields['id_module'])) return false;
+
+        return $objField;
+    }
+
+    /**
+     * Indique si le champ a une colonne dans la table de données : ni séparateur, ni contenu
+     * HTML, ni captcha
+     *
+     * @return boolean
+     */
+    public function hasColumn()
+    {
+        return empty($this->fields['separator']) && empty($this->fields['html']) && empty($this->fields['captcha']) && !empty($this->fields['fieldname']);
+    }
+
+    /**
+     * Met à jour les formules de champs calculés d'un formulaire lors d'un changement de position
      */
 
-    private static function _updateFormulas($arrPositions)
+    private static function _updateFormulas($arrPositions, $intIdForm)
     {
         $objCol = new ploopi\data_object_collection('formsField');
+        $objCol->add_where('id_form = %d', $intIdForm);
         $objCol->add_where("type = 'calculation'");
         $objCol->add_where("formula != ''");
         foreach($objCol->get_objects() as $objField)
@@ -193,6 +245,8 @@ class formsField extends ploopi\data_object
         $db = ploopi\db::get();
 
         if (empty($this->fields['separator']) && empty($this->fields['html']) && empty($this->fields['captcha'])) $this->_createPhysicalName();
+        // Pas de colonne, donc pas de nom physique : il ne serait assaini nulle part
+        else $this->fields['fieldname'] = '';
 
         if ($this->fields['type'] == 'calculation') $this->fields['format'] = 'float';
 
@@ -312,7 +366,7 @@ class formsField extends ploopi\data_object
         /**
          * Mise à jour des formules de champs calculés
          */
-        if (!empty($arrPositions)) self::_updateFormulas($arrPositions);
+        if (!empty($arrPositions)) self::_updateFormulas($arrPositions, $this->fields['id_form']);
 
         /**
          * Mise à jour des données de champs calculés
@@ -338,7 +392,7 @@ class formsField extends ploopi\data_object
 
         $arrPositions = array();
 
-        if (!$this->fields['separator'] && !$this->fields['captcha'])
+        if ($this->hasColumn())
         {
             /**
              * Suppression physique
@@ -360,7 +414,7 @@ class formsField extends ploopi\data_object
          */
         $db->query("UPDATE `ploopi_mod_forms_field` SET position = position - 1 WHERE position > {$this->fields['position']} AND id_form = {$this->fields['id_form']}");
 
-        if (!empty($arrPositions)) self::_updateFormulas($arrPositions);
+        if (!empty($arrPositions)) self::_updateFormulas($arrPositions, $this->fields['id_form']);
 
         return parent::delete();
     }
@@ -459,7 +513,7 @@ class formsField extends ploopi\data_object
                 switch($this->fields['format'])
                 {
                     case 'string':
-                        $intSize = $this->fields['maxlength'];
+                        $intSize = (int)$this->fields['maxlength'];
                         if ($intSize <= 0 || $intSize > 255) $intSize = 255;
                         $strType = "VARCHAR({$intSize}) DEFAULT NULL";
                     break;
@@ -500,15 +554,19 @@ class formsField extends ploopi\data_object
      */
     public function getValues($arrParams = null, $booDistinct = true)
     {
+        if (!$this->hasColumn()) return array();
+
+        $strFieldName = self::quotename($this->fields['fieldname']);
+
         $objForm = new formsForm();
         if ($objForm->open($this->fields['id_form']))
         {
             $objQuery = new ploopi\query_select();
             $objQuery->add_from($objForm->getDataTableName());
-            $objQuery->add_select(($booDistinct ? 'DISTINCT ' : '').$this->fields['fieldname']);
-            $objQuery->add_orderby($this->fields['fieldname']);
+            $objQuery->add_select(($booDistinct ? 'DISTINCT ' : '').$strFieldName);
+            $objQuery->add_orderby($strFieldName);
             // Application du filtre
-            if (!empty($arrParams)) foreach($arrParams as $strField => $strValue) $objQuery->add_where("{$strField} = %s", $strValue);
+            if (!empty($arrParams)) foreach($arrParams as $strField => $strValue) $objQuery->add_where(self::quotename($strField).' = %s', $strValue);
             return $objQuery->execute()->getarray(true);
         }
 

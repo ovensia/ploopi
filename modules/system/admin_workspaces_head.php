@@ -36,7 +36,7 @@
 $objSkin = ploopi\skin::get();
 
 // Onglet courant : celui demandé s'il existe pour cette entité, la liste des utilisateurs sinon
-if (!isset($toolbar[$_SESSION['system']['wspToolbarItem']])) $_SESSION['system']['wspToolbarItem'] = isset($toolbar['tabUsers']) ? 'tabUsers' : key($toolbar);
+if (!isset($toolbar[$_SESSION['system']['wspToolbarItem']])) ploopi\session::set(array('system', 'wspToolbarItem'), isset($toolbar['tabUsers']) ? 'tabUsers' : key($toolbar));
 
 $booGroup = $_SESSION['system']['level'] == _SYSTEM_GROUPS;
 

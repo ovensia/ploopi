@@ -649,7 +649,13 @@ class dbreport_query extends ploopi\data_object
             $strQueryField = "`{$row['tablename']}`.`{$row['fieldname']}`";
 
             // Fonction contrôlée aussi à l'exécution (rapport enregistré avant le contrôle) : ignorée si refusée
-            if ($row['function'] != '' && dbreport::isFunctionAllowed($row['function']))  $strQueryField = str_replace('%', $strQueryField, $row['function']);
+            // $strQueryField entre dans les clauses formatées (SELECT, WHERE), $strOrderField dans ORDER BY, qui ne l'est pas
+            $strOrderField = $strQueryField;
+            if ($row['function'] != '' && dbreport::isFunctionAllowed($row['function']))
+            {
+                $strOrderField = dbreport::applyFunction($row['function'], $strQueryField);
+                $strQueryField = dbreport::applyFunction($row['function'], $strQueryField, true);
+            }
             if ($row['function_group'] != '' && !dbreport::isFunctionAllowed($row['function_group'])) $row['function_group'] = '';
             // Critères : opérateurs de la liste proposée seulement (la branche par défaut l'insère tel quel)
             foreach (array('type_criteria', 'type_or') as $strCritKey) if ($row[$strCritKey] != '' && !array_key_exists($row[$strCritKey], dbreport::getCriterias())) $row[$strCritKey] = '';
@@ -795,7 +801,14 @@ class dbreport_query extends ploopi\data_object
                 $row['query_label'] = $strLabel = ($row['label']) ? $row['label'] : $strDefaultLabel;
                 $this->arrFields[$row['id']] = $row;
 
-                if ($row['function_group'] != '')  $strSqlSelect = str_replace('%', $strSqlSelect, $row['function_group']);
+                // Les valeurs (intervalles) sont placées avant l'application de la fonction : celle-ci
+                // s'applique à du SQL complet, sans marqueur de paramètre
+                if ($row['function_group'] != '')
+                {
+                    $strSqlSelect = ploopi\sqlformat::replace(array('rawsql' => $strSqlSelect, 'values' => $arrSelectParams));
+                    $strSqlSelect = str_replace('%', '%%', dbreport::applyFunction($row['function_group'], $strSqlSelect));
+                    $arrSelectParams = array();
+                }
 
                 // On ajoute la clause SELECT
                 $this->objQuery->add_select("{$strSqlSelect} AS ".self::_sqlLabel($strLabel, true), $arrSelectParams);
@@ -808,10 +821,14 @@ class dbreport_query extends ploopi\data_object
                 }
             }
             else {
-                if ($row['function_group'] != '')  $strQueryField = str_replace('%', $strQueryField, $row['function_group']);
+                if ($row['function_group'] != '')
+                {
+                    $strOrderField = dbreport::applyFunction($row['function_group'], $strOrderField);
+                    $strQueryField = dbreport::applyFunction($row['function_group'], $strQueryField, true);
+                }
 
                 // Gestion du tri pour un champ non visible
-                if ($row['sort'] != '') $this->objQuery->add_orderby($strQueryField.' '.strtoupper($row['sort']));
+                if ($row['sort'] != '') $this->objQuery->add_orderby($strOrderField.' '.strtoupper($row['sort']));
             }
             // FIN de if ($row['visible'])
 
@@ -1308,6 +1325,13 @@ class dbreport_query extends ploopi\data_object
 
         $intSize = 0;
 
+        // Formule neutralisée : même règle que ploopi\arr::tocsv()
+        $funcCellule = function($str) {
+            $str = (string) $str;
+            if (!is_numeric($str) && preg_match('/^[=+\-@\t\r]/', $str)) $str = "'".$str;
+            return '"'.str_replace('"', '""', $str).'"';
+        };
+
         if (($objRs = $this->getrs()) !== false) {
             $first = true;
 
@@ -1318,7 +1342,7 @@ class dbreport_query extends ploopi\data_object
                         $line = '';
                         foreach(array_keys($row) as $str) {
                             if ($line != '') $line .= ',';
-                            $line .= '"'.str_replace('"', '""', $str).'"';
+                            $line .= $funcCellule($str);
                         }
                         $line .= "\n";
                         echo $line;
@@ -1331,7 +1355,7 @@ class dbreport_query extends ploopi\data_object
                 $line = '';
                 foreach($row as $key => $str) {
                     if ($line != '') $line .= ',';
-                    $line .= '"'.str_replace('"', '""', $str).'"';
+                    $line .= $funcCellule($str);
                 }
                 $line .= "\n";
                 echo $line;
@@ -1351,6 +1375,41 @@ class dbreport_query extends ploopi\data_object
         ploopi\system::kill();
     }
 
+
+    /**
+     * Type MIME d'un format d'export. Un contenu non balisé (requête SQL, tableau, sérialisation) est
+     * du texte, quel que soit ce que la table des types en dit : les données n'y sont pas échappées.
+     *
+     * @param string $strFormat format, en minuscules
+     * @return string type MIME
+     */
+    public static function getmimetype($strFormat)
+    {
+        if (in_array($strFormat, array('sql', 'txt', 'ser', 'raw'), true)) return 'text/plain';
+        if (in_array($strFormat, array('json', 'json_opt'), true)) return 'application/json';
+
+        return ploopi\fs::getmimetype("dbreport.{$strFormat}");
+    }
+
+    /**
+     * Pose les en-têtes du fichier exporté, d'après le contenu du buffer de sortie
+     *
+     * @param string $strFormat format, en minuscules
+     * @param string $strFileName Nom du fichier
+     * @param string $strContentDisposition Type de disposition parmi 'attachment', 'inline'
+     */
+    public static function setheaders($strFormat, $strFileName = null, $strContentDisposition = 'attachment')
+    {
+        if (is_null($strFileName)) $strFileName = "dbreport.{$strFormat}";
+
+        header('Content-Type: '.self::getmimetype($strFormat).'; charset=UTF-8');
+        header('Content-Disposition: '.$strContentDisposition.'; Filename="'.$strFileName.'"');
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private');
+        header('Pragma: private');
+        header('Content-Length: '.ob_get_length());
+        header("X-Ploopi: Download"); // Permet d'indiquer au gestionnaire de buffer qu'il s'agit d'un téléchargement de fichier @see ploopi\buffer::callback
+    }
 
     /**
      * Génère le contenu du fichier
@@ -1478,17 +1537,7 @@ class dbreport_query extends ploopi\data_object
             break;
         }
 
-        if ($booSetHeaders)
-        {
-            if (is_null($strFileName)) $strFileName = "dbreport.{$strFormat}";
-
-            header('Content-Type: '.ploopi\fs::getmimetype($strFileName).'; charset='.$strCharset);
-            header('Content-Disposition: '.$strContentDisposition.'; Filename="'.$strFileName.'"');
-            header('Cache-Control: private');
-            header('Pragma: private');
-            header('Content-Length: '.ob_get_length());
-            header("X-Ploopi: Download"); // Permet d'indiquer au gestionnaire de buffer qu'il s'agit d'un téléchargement de fichier @see ploopi\buffer::callback
-        }
+        if ($booSetHeaders) self::setheaders($strFormat, $strFileName, $strContentDisposition);
     }
 
     /**
@@ -1503,11 +1552,11 @@ class dbreport_query extends ploopi\data_object
         // Construction de la chaine de paramètres
         $arrUrlParams = array();
         $arrUrlParams['format'] = 'format=xml';
-        if (!empty($this->fields['ws_code'])) $arrUrlParams['code'] = "code={$this->fields['ws_code']}";
+        if (!empty($this->fields['ws_code'])) $arrUrlParams['code'] = 'code='.rawurlencode($this->fields['ws_code']);
 
-        foreach($arrParams as $strParam => $row) $arrUrlParams[$strParam] = "{$strParam}=";
+        foreach($arrParams as $strParam => $row) $arrUrlParams[$strParam] = rawurlencode($strParam).'=';
 
-        return _PLOOPI_BASEPATH."/wsdbr/{$this->fields['ws_id']}?".implode('&', $arrUrlParams);
+        return _PLOOPI_BASEPATH.'/wsdbr/'.rawurlencode($this->fields['ws_id']).'?'.implode('&', $arrUrlParams);
     }
 
     /**

@@ -411,31 +411,61 @@ abstract class str {
     /**
      * Rend les liens d'un texte cliquables
      *
+     * Le texte peut être du HTML (message) : seul ce qui est hors des balises, et hors d'un lien
+     * existant, est repris.
+     *
      * @param string $text le texte à traiter
      * @return string le texte modifié
      */
 
     public static function make_links($text)
     {
-        $text = preg_replace(array(
-            '!(^|([^\'"]\s*))([hf][tps]{2,4}:\/\/[^\s<>"\'()]{4,})!mi',
-            '!<a href="([^"]+)[\.:,\]]">!',
-            '!([\.:,\]])</a>!',
-        ), array(
-            '$2<a href="$3">$3</a>',
-            '<a href="$1">',
-            '</a>$1',
-        ),
-        $text);
+        // Adresses web, sauf collées à un guillemet ; la ponctuation finale reste hors du lien
+        $text = self::_replace_text($text, '#(?<![\'"])[hf][tps]{2,4}://[^\s<>"\'()]{4,}#i', function($arrMatches) {
+            $strUrl = $arrMatches[0];
+            $strFin = '';
+            if (strpos('.:,]', substr($strUrl, -1)) !== false)
+            {
+                $strFin = substr($strUrl, -1);
+                $strUrl = substr($strUrl, 0, -1);
+            }
 
-        $text = preg_replace_callback('/(([_A-Za-z0-9-\+]+)(\\.[_A-Za-z0-9-]+)*@([A-Za-z0-9-]+)(\\.[A-Za-z0-9-]+)*)/i', function($matches) {
-            return stripslashes(strlen($matches[2])> 0 ? '<a href="mailto:'.$matches[0].'">'.$matches[0].'</a>' : $matches[0]);
-        }, $text);
+            return "<a href=\"{$strUrl}\">{$strUrl}</a>{$strFin}";
+        });
 
-
-        return $text;
+        // Adresses de courriel, hors des liens que l'on vient de poser
+        return self::_replace_text($text, '/[_A-Za-z0-9\-\+]+(\.[_A-Za-z0-9\-]+)*@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*/', function($arrMatches) {
+            return "<a href=\"mailto:{$arrMatches[0]}\">{$arrMatches[0]}</a>";
+        });
     }
 
+    /**
+     * Applique un remplacement au texte d'un contenu HTML : ni aux balises, ni au contenu des liens
+     *
+     * @param string $strHtml contenu
+     * @param string $strMotif expression régulière
+     * @param callable $funcRemplacement fonction de remplacement (preg_replace_callback)
+     * @return string contenu modifié
+     */
+
+    private static function _replace_text($strHtml, $strMotif, $funcRemplacement)
+    {
+        // Une balise s'arrête au premier « > » hors guillemets ; à défaut (guillemets dépareillés), au premier « > »
+        $arrParties = preg_split('@(<[/!]?[a-z](?:[^>"\']++|"[^"]*"|\'[^\']*\')*+>|<[/!]?[a-z][^>]*>)@i', (string) $strHtml, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($arrParties === false) return $strHtml;
+
+        $booLien = false;
+        foreach ($arrParties as $intI => $strPartie)
+        {
+            if ($intI % 2)
+            {
+                if (preg_match('@^<(/?)a[\s>/]@i', $strPartie, $arrBalise)) $booLien = ($arrBalise[1] === '');
+            }
+            elseif (!$booLien && $strPartie !== '') $arrParties[$intI] = preg_replace_callback($strMotif, $funcRemplacement, $strPartie) ?? $strPartie;
+        }
+
+        return implode('', $arrParties);
+    }
 
     /**
      * Encode et affiche une variable au format JSON et modifie les entêtes du document. Compatible x-json
@@ -632,9 +662,9 @@ abstract class str {
                     fclose($handle);
                 }
 
-                $_SESSION['ploopi']['commonwords'] = array_flip(preg_split("/[\n]/", str_replace("\r",'',$filecontent)));
+                session::set(array('ploopi', 'commonwords'), array_flip(preg_split("/[\n]/", str_replace("\r",'',$filecontent))));
             }
-            else $_SESSION['ploopi']['commonwords'] = array();
+            else session::set(array('ploopi', 'commonwords'), array());
         }
 
         if ($getstem) {

@@ -210,10 +210,10 @@ abstract class search_index
                 fclose($handle);
             }
 
-            $_SESSION['ploopi']['commonwords'] = array_flip(preg_split("/[\n]/", str_replace("\r",'',$filecontent)));
+            session::set(array('ploopi', 'commonwords'), array_flip(preg_split("/[\n]/", str_replace("\r",'',$filecontent))));
         }
 
-        if (empty($_SESSION['ploopi']['commonwords'])) $_SESSION['ploopi']['commonwords'] = array();
+        if (empty($_SESSION['ploopi']['commonwords'])) session::set(array('ploopi', 'commonwords'), array());
 
         // TRAITEMENT DU CONTENT
         foreach (str::splitwords($content) as $kw)

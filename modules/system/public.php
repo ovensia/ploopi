@@ -83,7 +83,7 @@ switch($op)
     case 'save_user':
 
         // Protection contre modification
-        if (ploopi\param::get('system_profile_edit_allowed') == '0') ploopi\output::redirect("admin.php?op=profile");
+        if (ploopi\param::get('system_profile_edit_allowed', _PLOOPI_MODULE_SYSTEM) == '0') ploopi\output::redirect("admin.php?op=profile");
 
         $user = new ploopi\user();
         $user->open($_SESSION['ploopi']['userid']);
@@ -95,6 +95,19 @@ switch($op)
         $arrProfileFields = array('lastname', 'firstname', 'civility', 'entity', 'service', 'service2', 'function', 'rank', 'number', 'phone', 'mobile', 'fax', 'email', 'building', 'floor', 'office', 'address', 'postalcode', 'city', 'country', 'ticketsbyemail', 'servertimezone', 'timezone', 'color', 'comments');
         $arrProfileValues = array();
         foreach($arrProfileFields as $strField) if (isset($_POST["user_{$strField}"])) $arrProfileValues["user_{$strField}"] = $_POST["user_{$strField}"];
+
+        // Adresse de courriel mal formée : l'adresse enregistrée est conservée (contrôle côté serveur,
+        // en plus du contrôle de saisie de l'écran)
+        $booEmailError = false;
+        if (isset($arrProfileValues['user_email']))
+        {
+            $arrProfileValues['user_email'] = is_string($arrProfileValues['user_email']) ? trim($arrProfileValues['user_email']) : '';
+            if ($arrProfileValues['user_email'] != '' && !ploopi\user::isvalidemail($arrProfileValues['user_email']))
+            {
+                unset($arrProfileValues['user_email']);
+                $booEmailError = true;
+            }
+        }
 
         $user->setvalues($arrProfileValues, 'user_');
 
@@ -141,12 +154,13 @@ switch($op)
 
             // photo temporaire présente => copie dans le dossier définitif
             rename($_SESSION['system']['user_photopath'], $user->getphotopath());
-            unset($_SESSION['system']['user_photopath']);
+            ploopi\session::del(array('system', 'user_photopath'));
         }
 
         // Suppression photo
         if (ploopi\session::getvar("deletephoto_{$user->fields['id']}")) $user->deletephoto();
 
+        if ($error == '' && $booEmailError) $error = 'email';
         if ($error) ploopi\output::redirect("admin.php?op=profile&error={$error}");
         else ploopi\output::redirect("admin.php?op=profile&reloadsession");
     break;

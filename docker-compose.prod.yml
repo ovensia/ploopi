@@ -56,12 +56,22 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"                         # HTTP/3
+    networks:
+      default:
+        # Seule adresse dont Apache croit X-Forwarded-For (docker/remoteip.conf)
+        ipv4_address: 172.31.250.250
     environment:
       PLOOPI_DOMAIN: ${PLOOPI_DOMAIN:?à renseigner dans .env}
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data                      # certificats : à conserver
       - caddy_config:/config
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24             # fixe l'adresse de Caddy, cf. docker/remoteip.conf
 
 volumes:
   donnees_db:

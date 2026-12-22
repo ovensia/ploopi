@@ -41,18 +41,29 @@ include_once './include/classes/form.php';
 
 $objDbrQuery = new dbreport_query();
 
-if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) && $objDbrQuery->open($_GET['dbreport_query_id']))
+/**
+ * Identifiant lu une seule fois, dans l'URL, puis contrôle sur la requête ouverte : comme
+ * dans la liste, requête de l'instance courante et d'un espace visible.
+ */
+$intDbreportQueryId = dbreport_request_id('dbreport_query_id');
+
+if (is_int($intDbreportQueryId) && $objDbrQuery->open($intDbreportQueryId) && dbreport_query_isvisible($objDbrQuery->fields))
 {
     if ($objDbrQuery->fields['locked'] && !ploopi\acl::isactionallowed(dbreport::_ACTION_LOCK)) ploopi\system::logout();
 
     echo ploopi\skin::get()->open_simplebloc('Modification de la requête &laquo; '.ploopi\str::htmlentities($objDbrQuery->fields['label']).' &raquo;');
+
+    if (isset($_GET['dbreport_error']) && $_GET['dbreport_error'] == 'ws_id')
+    {
+        ?><div class="error" style="padding:4px;">L'identifiant de webservice demandé est déjà utilisé par une autre requête : il n'a pas été modifié.</div><?php
+    }
     ?>
     <div class="ploopi_tabs" style="border:0;">
-        <a title="Ajouter des tables à la requête" style="font-weight:bold;" href="#" data-ploopi-topopup="dbreport_querytable_add" data-ploopi-width="400" data-ploopi-method="POST" data-ploopi-query="<?php echo ploopi\crypt::queryencode("ploopi_op=dbreport_querytable_add&dbreport_query_id={$_GET['dbreport_query_id']}"); ?>"><img src="./modules/dbreport/img/ico_add_table.png" /><span>Ajouter des tables</span></a>
-        <a title="Ajouter des champs à la requête" style="font-weight:bold;" href="#" data-ploopi-topopup="dbreport_queryfield_add" data-ploopi-width="650" data-ploopi-method="POST" data-ploopi-query="<?php echo ploopi\crypt::queryencode("ploopi_op=dbreport_queryfield_add&dbreport_query_id={$_GET['dbreport_query_id']}"); ?>"><img src="./modules/dbreport/img/ico_add_field.png" /><span>Ajouter des champs</span></a>
-        <a title="Paramètres de la requête" href="#" data-ploopi-topopup="dbreport_query_modify" data-ploopi-width="400" data-ploopi-method="POST" data-ploopi-query="<?php echo ploopi\crypt::queryencode("ploopi_op=dbreport_query_modify&dbreport_query_id={$_GET['dbreport_query_id']}"); ?>"><img src="./modules/dbreport/img/ico_param.png" /><span>Paramètres</span></a>
-        <a title="Exécuter / Exporter la requête" href="#" data-ploopi-topopup="dbreport_query_export_popup" data-ploopi-width="550" data-ploopi-method="POST" data-ploopi-query="<?php echo ploopi\crypt::queryencode("ploopi_op=dbreport_query_export&dbreport_query_id={$_GET['dbreport_query_id']}"); ?>"><img src="./modules/dbreport/img/ico_execute.png" /><span>Exécuter / Exporter</span></a>
-        <a title="Cloner la requête" data-ploopi-confirm="Êtes vous certains de vouloir cloner cette requête ?" href="<?php echo ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_query_clone&dbreport_query_id={$_GET['dbreport_query_id']}"); ?>"><img src="./modules/dbreport/img/ico_clone.png" /><span>Cloner</span></a>
+        <a title="Ajouter des tables à la requête" style="font-weight:bold;" href="#" data-ploopi-topopup="dbreport_querytable_add" data-ploopi-width="400" data-ploopi-method="POST" data-ploopi-query="<?php echo ploopi\crypt::queryencode("ploopi_op=dbreport_querytable_add&dbreport_query_id={$intDbreportQueryId}"); ?>"><img src="./modules/dbreport/img/ico_add_table.png" /><span>Ajouter des tables</span></a>
+        <a title="Ajouter des champs à la requête" style="font-weight:bold;" href="#" data-ploopi-topopup="dbreport_queryfield_add" data-ploopi-width="650" data-ploopi-method="POST" data-ploopi-query="<?php echo ploopi\crypt::queryencode("ploopi_op=dbreport_queryfield_add&dbreport_query_id={$intDbreportQueryId}"); ?>"><img src="./modules/dbreport/img/ico_add_field.png" /><span>Ajouter des champs</span></a>
+        <a title="Paramètres de la requête" href="#" data-ploopi-topopup="dbreport_query_modify" data-ploopi-width="400" data-ploopi-method="POST" data-ploopi-query="<?php echo ploopi\crypt::queryencode("ploopi_op=dbreport_query_modify&dbreport_query_id={$intDbreportQueryId}"); ?>"><img src="./modules/dbreport/img/ico_param.png" /><span>Paramètres</span></a>
+        <a title="Exécuter / Exporter la requête" href="#" data-ploopi-topopup="dbreport_query_export_popup" data-ploopi-width="550" data-ploopi-method="POST" data-ploopi-query="<?php echo ploopi\crypt::queryencode("ploopi_op=dbreport_query_export&dbreport_query_id={$intDbreportQueryId}"); ?>"><img src="./modules/dbreport/img/ico_execute.png" /><span>Exécuter / Exporter</span></a>
+        <a title="Cloner la requête" data-ploopi-confirm="Êtes vous certains de vouloir cloner cette requête ?" href="<?php echo ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_query_clone&dbreport_query_id={$intDbreportQueryId}"); ?>"><img src="./modules/dbreport/img/ico_clone.png" /><span>Cloner</span></a>
         <a title="Retour à la liste des requêtes" href="<?php echo ploopi\crypt::urlencode('admin.php'); ?>"><img src="./modules/dbreport/img/ico_back.png" /><span>Retour à la liste des requêtes</span></a>
     </div>
 
@@ -66,8 +77,8 @@ if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) 
         $objQuery->add_from('ploopi_mb_schema mbs');
         $objQuery->add_where('tablesrc.tablename = mbs.tablesrc');
         $objQuery->add_where('tabledest.tablename = mbs.tabledest');
-        $objQuery->add_where('tablesrc.id_query = %d', $_GET['dbreport_query_id']);
-        $objQuery->add_where('tabledest.id_query = %d', $_GET['dbreport_query_id']);
+        $objQuery->add_where('tablesrc.id_query = %d', $intDbreportQueryId);
+        $objQuery->add_where('tabledest.id_query = %d', $intDbreportQueryId);
         $objRs = $objQuery->execute();
 
         // Tables de relations/dépendances
@@ -93,7 +104,7 @@ if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) 
         $objQuery->add_select('drt.tablename, drt.id, mbt.label');
         $objQuery->add_from('ploopi_mod_dbreport_querytable drt');
         $objQuery->add_from('ploopi_mb_table mbt');
-        $objQuery->add_where('id_query = %d', $_GET['dbreport_query_id']);
+        $objQuery->add_where('id_query = %d', $intDbreportQueryId);
         $objQuery->add_where('drt.tablename = mbt.name');
         $objQuery->add_orderby('drt.tablename');
 
@@ -120,7 +131,7 @@ if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) 
                     if (!isset($arrTableToKeep[$rowTable['tablename']]))
                     {
                         ?>
-                        <a title="Supprimer la table &laquo; <?php echo ploopi\str::htmlentities($rowTable['label']);?> &raquo;" data-ploopi-confirm="Êtes-vous certain de vouloir supprimer cette table ?" href="<?php echo ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_querytable_delete&dbreport_query_id={$_GET['dbreport_query_id']}&dbreport_querytable_id={$rowTable['id']}"); ?>"><img src="./modules/dbreport/img/ico_close.png" /></a>
+                        <a title="Supprimer la table &laquo; <?php echo ploopi\str::htmlentities($rowTable['label']);?> &raquo;" data-ploopi-confirm="Êtes-vous certain de vouloir supprimer cette table ?" href="<?php echo ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_querytable_delete&dbreport_query_id={$intDbreportQueryId}&dbreport_querytable_id={$rowTable['id']}"); ?>"><img src="./modules/dbreport/img/ico_close.png" /></a>
                         <?php
                     }
                     ?>
@@ -161,7 +172,7 @@ if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) 
         // Sélection des relations de la requete courante
         $objQuery = new ploopi\query_select();
         $objQuery->add_from('ploopi_mod_dbreport_queryrelation qr');
-        $objQuery->add_where('qr.id_query = %d', $_GET['dbreport_query_id']);
+        $objQuery->add_where('qr.id_query = %d', $intDbreportQueryId);
         $objRs = $objQuery->execute();
 
 
@@ -336,7 +347,7 @@ if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) 
         $objQuery->add_from('ploopi_mb_field mbf');
         $objQuery->add_from('ploopi_mb_table mbt');
         $objQuery->add_from('ploopi_module_type mt');
-        $objQuery->add_where('dqf.id_query = %d', $_GET['dbreport_query_id']);
+        $objQuery->add_where('dqf.id_query = %d', $intDbreportQueryId);
         $objQuery->add_where('dqf.tablename = mbt.name');
         $objQuery->add_where('dqf.fieldname = mbf.name');
         $objQuery->add_where('dqf.tablename = mbf.tablename');
@@ -380,14 +391,14 @@ if (isset($_GET['dbreport_query_id']) && is_numeric($_GET['dbreport_query_id']) 
                     'or' => array('label' => ploopi\str::htmlentities($strOr), 'style' => $strStyle),
                     'actions' => array(
                         'label' => '
-                            <a title="Supprimer le champ" data-ploopi-confirm="Êtes vous certain de vouloir supprimer cette ligne ?" href="'.ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_queryfield_delete&dbreport_query_id={$_GET['dbreport_query_id']}&dbreport_queryfield_id={$row['id']}").'"><img src="./modules/dbreport/img/ico_delete.png" /></a>
+                            <a title="Supprimer le champ" data-ploopi-confirm="Êtes vous certain de vouloir supprimer cette ligne ?" href="'.ploopi\crypt::urlencode("admin-light.php?ploopi_op=dbreport_queryfield_delete&dbreport_query_id={$intDbreportQueryId}&dbreport_queryfield_id={$row['id']}").'"><img src="./modules/dbreport/img/ico_delete.png" /></a>
                         '
                     ),
                     'position' => array('label' => ploopi\str::htmlentities($row['position']), 'sort_label' => $row['position'])
                 ),
                 'description' => 'Modifier le champ',
                 'link' => '#',
-                'option' => 'data-ploopi-topopup="dbreport_queryfield_modify" data-ploopi-width="600" data-ploopi-method="POST" data-ploopi-query="'.ploopi\crypt::queryencode("ploopi_op=dbreport_queryfield_modify&dbreport_query_id={$_GET['dbreport_query_id']}&dbreport_queryfield_id={$row['id']}").'"',
+                'option' => 'data-ploopi-topopup="dbreport_queryfield_modify" data-ploopi-width="600" data-ploopi-method="POST" data-ploopi-query="'.ploopi\crypt::queryencode("ploopi_op=dbreport_queryfield_modify&dbreport_query_id={$intDbreportQueryId}&dbreport_queryfield_id={$row['id']}").'"',
                 'style' => ''
             );
 

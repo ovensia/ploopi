@@ -95,6 +95,13 @@ l'habillage n'est pas renseigné.
 
 **Retour arrière** : remettre `ploopi2` au même endroit.
 
+> [!WARNING]
+> **Mode SSO : `ploopi3` n'est pas pris en charge.** Sa page de connexion ne porte pas les
+> écrans du SSO (message de refus, « Se reconnecter », « Retour SSO ») : en mode `oidc` ou
+> `proxy`, elle affiche un formulaire identifiant / mot de passe que le serveur refuse. Un
+> site raccordé à un SSO utilise `ploopi4` ou l'une de ses déclinaisons (ou `ploopi2`).
+> Voir `doc/sso/README.md`.
+
 ## 5. Contraste
 
 Les variables visent des rapports nets, au-delà du minimum AA : texte courant 16:1,

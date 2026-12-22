@@ -83,14 +83,14 @@ class share extends data_object
 
         $strShareId = is_null($strForceShareId) ? self::generateid($id_object, $id_record, $id_module) : $strForceShareId;
 
-        $_SESSION['ploopi']['share'][$strShareId] = array('users_selected' => array(), 'groups_selected' => array());
+        session::set(array('ploopi', 'share', $strShareId), array('users_selected' => array(), 'groups_selected' => array()));
 
         $db->query("
             SELECT  id_share, type_share
             FROM    ploopi_share
             WHERE   id_object = {$id_object}
-            AND     id_record = '".addslashes((string) $id_record)."'
-            AND     id_module = '".addslashes($id_module)."'
+            AND     id_record = '".$db->addslashes((string) $id_record)."'
+            AND     id_module = '".$db->addslashes($id_module)."'
         ");
 
         while ($row = $db->fetchrow())
@@ -98,11 +98,11 @@ class share extends data_object
             switch($row['type_share'])
             {
                 case 'user':
-                    $_SESSION['ploopi']['share'][$strShareId]['users_selected'][$row['id_share']] = $row['id_share'];
+                    session::set(array('ploopi', 'share', $strShareId, 'users_selected', $row['id_share']), $row['id_share']);
                 break;
 
                 case 'group':
-                    $_SESSION['ploopi']['share'][$strShareId]['groups_selected'][$row['id_share']] = $row['id_share'];
+                    session::set(array('ploopi', 'share', $strShareId, 'groups_selected', $row['id_share']), $row['id_share']);
                 break;
             }
         }
@@ -156,7 +156,7 @@ class share extends data_object
 
         $strShareId = is_null($strForceShareId) ? self::generateid($id_object, $id_record, $id_module) : $strForceShareId;
 
-        $db->query("DELETE FROM ploopi_share WHERE id_object = {$id_object} AND id_record = '".addslashes((string) $id_record)."' AND id_module = {$id_module}");
+        $db->query("DELETE FROM ploopi_share WHERE id_object = {$id_object} AND id_record = '".$db->addslashes((string) $id_record)."' AND id_module = {$id_module}");
 
         if (!empty($_SESSION['ploopi']['share'][$strShareId]['users_selected']))
         {
@@ -194,7 +194,7 @@ class share extends data_object
             }
         }
 
-        unset($_SESSION['ploopi']['share'][$strShareId]);
+        session::del(array('ploopi', 'share', $strShareId));
     }
 
     /**

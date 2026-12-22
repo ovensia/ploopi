@@ -419,15 +419,16 @@ class formsArithmeticParser
         {
             // Analyse des paramètres de la fonction
             $v = array();
-            foreach($this->arrExpr as $strExpr) $v[] = $strExpr->getVal();
+            // Un champ vide vaut 0 : sans valeur, « pow(,2) » n'est pas du PHP (ParseError)
+            foreach($this->arrExpr as $strExpr) { $mixVal = $strExpr->getVal(); $v[] = is_null($mixVal) ? 0 : $mixVal; }
 
             $res = null;
 
             // Evaluation via le parser PHP
             ploopi\error::unset_handler();
             // Evaluation de l'expression
-            eval("\$res = {$this->strFunc}(".implode(',', $v).");");
-            ploopi\error::set_handler();
+            try { eval("\$res = {$this->strFunc}(".implode(',', $v).");"); }
+            finally { ploopi\error::set_handler(); }
 
             if(is_null($res)) throw new Exception ("Erreur lors de l'évaluation de l'expression {$this->strFunc}(".implode(',', $v).");");
 
@@ -468,10 +469,11 @@ class formsArithmeticParser
         {
             $a = $this->objExprB->getVal();
 
-            if ($a == 0)
+            // % travaille sur des entiers : 0,5 y vaut 0 (DivisionByZeroError)
+            if ((int) $a == 0)
                 throw new Exception('Division par 0');
             else
-                return $this->objExprA->getVal() % $a;
+                return (int) $this->objExprA->getVal() % (int) $a;
         }
         else if ($this->strOperator == '^')
         {

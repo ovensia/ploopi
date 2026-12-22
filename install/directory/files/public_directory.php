@@ -87,23 +87,23 @@ switch($_SESSION['directory']['directoryTabItem'])
      */
 
     case 'tabSearch':
-        if (isset($_POST['fulltext']))  $_SESSION['directory']['search']['fulltext'] = $_POST['fulltext'];
-        if (isset($_POST['lastname']))  $_SESSION['directory']['search']['lastname'] = $_POST['lastname'];
-        if (isset($_POST['firstname'])) $_SESSION['directory']['search']['firstname'] = $_POST['firstname'];
-        if (isset($_POST['service']))   $_SESSION['directory']['search']['service'] = $_POST['service'];
-        if (isset($_POST['function']))  $_SESSION['directory']['search']['function'] = $_POST['function'];
-        if (isset($_POST['city']))      $_SESSION['directory']['search']['city'] = $_POST['city'];
-        if (isset($_POST['country']))   $_SESSION['directory']['search']['country'] = $_POST['country'];
-        if (isset($_POST['group']))     $_SESSION['directory']['search']['group'] = $_POST['group'];
+        if (isset($_POST['fulltext']))  ploopi\session::set(array('directory', 'search', 'fulltext'), $_POST['fulltext']);
+        if (isset($_POST['lastname']))  ploopi\session::set(array('directory', 'search', 'lastname'), $_POST['lastname']);
+        if (isset($_POST['firstname'])) ploopi\session::set(array('directory', 'search', 'firstname'), $_POST['firstname']);
+        if (isset($_POST['service']))   ploopi\session::set(array('directory', 'search', 'service'), $_POST['service']);
+        if (isset($_POST['function']))  ploopi\session::set(array('directory', 'search', 'function'), $_POST['function']);
+        if (isset($_POST['city']))      ploopi\session::set(array('directory', 'search', 'city'), $_POST['city']);
+        if (isset($_POST['country']))   ploopi\session::set(array('directory', 'search', 'country'), $_POST['country']);
+        if (isset($_POST['group']))     ploopi\session::set(array('directory', 'search', 'group'), $_POST['group']);
 
-        if (!isset($_SESSION['directory']['search']['fulltext']))   $_SESSION['directory']['search']['fulltext'] = '';
-        if (!isset($_SESSION['directory']['search']['lastname']))   $_SESSION['directory']['search']['lastname'] = '';
-        if (!isset($_SESSION['directory']['search']['firstname']))  $_SESSION['directory']['search']['firstname'] = '';
-        if (!isset($_SESSION['directory']['search']['service']))    $_SESSION['directory']['search']['service'] = '';
-        if (!isset($_SESSION['directory']['search']['function']))   $_SESSION['directory']['search']['function'] = '';
-        if (!isset($_SESSION['directory']['search']['city']))       $_SESSION['directory']['search']['city'] = '';
-        if (!isset($_SESSION['directory']['search']['country']))    $_SESSION['directory']['search']['country'] = '';
-        if (!isset($_SESSION['directory']['search']['group']))      $_SESSION['directory']['search']['group'] = '';
+        if (!isset($_SESSION['directory']['search']['fulltext']))   ploopi\session::set(array('directory', 'search', 'fulltext'), '');
+        if (!isset($_SESSION['directory']['search']['lastname']))   ploopi\session::set(array('directory', 'search', 'lastname'), '');
+        if (!isset($_SESSION['directory']['search']['firstname']))  ploopi\session::set(array('directory', 'search', 'firstname'), '');
+        if (!isset($_SESSION['directory']['search']['service']))    ploopi\session::set(array('directory', 'search', 'service'), '');
+        if (!isset($_SESSION['directory']['search']['function']))   ploopi\session::set(array('directory', 'search', 'function'), '');
+        if (!isset($_SESSION['directory']['search']['city']))       ploopi\session::set(array('directory', 'search', 'city'), '');
+        if (!isset($_SESSION['directory']['search']['country']))    ploopi\session::set(array('directory', 'search', 'country'), '');
+        if (!isset($_SESSION['directory']['search']['group']))      ploopi\session::set(array('directory', 'search', 'group'), '');
 
         ?>
         <div class="directory_search">
@@ -307,8 +307,8 @@ switch($_SESSION['directory']['directoryTabItem'])
 
     case 'tabFavorites':
 
-        if (!empty($_GET['directory_favorites_id_list']) && is_numeric($_GET['directory_favorites_id_list'])) $_SESSION['directory']['id_list'] = $_GET['directory_favorites_id_list'];
-        if (!isset($_SESSION['directory']['id_list'])) $_SESSION['directory']['id_list'] = 0;
+        if (!empty($_GET['directory_favorites_id_list']) && is_numeric($_GET['directory_favorites_id_list'])) ploopi\session::set(array('directory', 'id_list'), $_GET['directory_favorites_id_list']);
+        if (!isset($_SESSION['directory']['id_list'])) ploopi\session::set(array('directory', 'id_list'), 0);
 
         $id_list = $_SESSION['directory']['id_list'];
         ?>
@@ -575,8 +575,8 @@ switch($_SESSION['directory']['directoryTabItem'])
 
         if (empty($arrHeadings['tree'][0])) $arrHeadings['tree'][0][] = 0;
 
-        if (isset($_REQUEST['directory_heading_id'])) $_SESSION['directory']['directory_heading_id'] = $_REQUEST['directory_heading_id'];
-        if (empty($_SESSION['directory']['directory_heading_id'])) $_SESSION['directory']['directory_heading_id'] = current($arrHeadings['tree'][0]);
+        if (isset($_REQUEST['directory_heading_id'])) ploopi\session::set(array('directory', 'directory_heading_id'), is_scalar($_REQUEST['directory_heading_id']) ? (int) $_REQUEST['directory_heading_id'] : 0);
+        if (empty($_SESSION['directory']['directory_heading_id'])) ploopi\session::set(array('directory', 'directory_heading_id'), current($arrHeadings['tree'][0]));
 
         // Id de la rubrique sélectionnée
         $intHeadingId = $_SESSION['directory']['directory_heading_id'];
@@ -667,7 +667,7 @@ switch($_SESSION['directory']['directoryTabItem'])
                         {
                             ?>
                             <div class="ploopi_tabs">
-                                <a href="javascript:void(0);" onclick="javascript:if (confirm('Êtes vous certain de vouloir supprimer <?php printf("%s %s", ploopi\str::htmlentities($arrHeadingLabel[$intDepth][1]), ploopi\str::htmlentities($arrHeadingLabel[$intDepth][2])); ?> (et les sous-rubriques attachées) ?')) document.location.href='<?php echo ploopi\crypt::urlencode("admin.php?ploopi_op=directory_heading_delete&directory_heading_id={$objHeading->fields['id']}"); ?>';return false;"><img src="./modules/directory/img/ico_delete.png">Supprimer</a>
+                                <a href="javascript:void(0);" onclick="javascript:if (confirm(<?php echo ploopi\str::htmlentities(json_encode("Êtes vous certain de vouloir supprimer {$arrHeadingLabel[$intDepth][1]} {$arrHeadingLabel[$intDepth][2]} (et les sous-rubriques attachées) ?", JSON_INVALID_UTF8_SUBSTITUTE)); ?>)) document.location.href='<?php echo ploopi\crypt::urlencode("admin.php?ploopi_op=directory_heading_delete&directory_heading_id={$objHeading->fields['id']}"); ?>';return false;"><img src="./modules/directory/img/ico_delete.png">Supprimer</a>
                                 <a href="<?php echo ploopi\crypt::urlencode("admin.php?ploopi_op=directory_heading_add&directory_heading_id_heading={$objHeading->fields['id']}"); ?>"><img src="./modules/directory/img/ico_new.png">Ajouter <?php printf("%s %s", ploopi\str::htmlentities($arrHeadingLabel[$intDepth+1][0]), ploopi\str::htmlentities($arrHeadingLabel[$intDepth+1][2])); ?></a>
                                 <?php if (ploopi\acl::isadmin()) { ?><a href="<?php echo ploopi\crypt::urlencode("admin.php?ploopi_op=directory_heading_add&directory_heading_id_heading=0"); ?>"><img src="./modules/directory/img/ico_newroot.png">Ajouter <?php printf("%s %s", ploopi\str::htmlentities($arrHeadingLabel[1][0]), ploopi\str::htmlentities($arrHeadingLabel[1][2])); ?></a><?php } ?>
                             </div>
@@ -790,7 +790,7 @@ switch($_SESSION['directory']['directoryTabItem'])
                                 ?>
                                 <div style="clear:both;padding:4px;">
                                     <fieldset class="fieldset" style="padding:6px;">
-                                        <legend><strong>Gestionnaires <?php if ($intWfHeadingId != $intHeadingId) echo "<em>(Hérités de &laquo; <a href=\"".ploopi\crypt::urlencode("admin.php?directory_heading_id={$intWfHeadingId}")."\">{$arrHeadings['list'][$intWfHeadingId]['label']}</a> &raquo;)</em>"; ?></strong></legend>
+                                        <legend><strong>Gestionnaires <?php if ($intWfHeadingId != $intHeadingId) echo "<em>(Hérités de &laquo; <a href=\"".ploopi\crypt::urlencode("admin.php?directory_heading_id={$intWfHeadingId}")."\">".ploopi\str::htmlentities($arrHeadings['list'][$intWfHeadingId]['label'])."</a> &raquo;)</em>"; ?></strong></legend>
 
                                         <p class="ploopi_va" style="padding:0 2px 2px 2px;">
                                             <?php
@@ -849,7 +849,7 @@ switch($_SESSION['directory']['directoryTabItem'])
                             <div class="directory_shared_managers">
                                 <div style="float:left;">
                                     <em>
-                                        <strong>Gestionnaires <?php if ($intWfHeadingId != $intHeadingId) echo "(Hérités de &laquo; <a href=\"".ploopi\crypt::urlencode("admin.php?directory_heading_id={$intWfHeadingId}")."\">{$arrHeadings['list'][$intWfHeadingId]['label']}</a> &raquo;)"; ?></strong>:
+                                        <strong>Gestionnaires <?php if ($intWfHeadingId != $intHeadingId) echo "(Hérités de &laquo; <a href=\"".ploopi\crypt::urlencode("admin.php?directory_heading_id={$intWfHeadingId}")."\">".ploopi\str::htmlentities($arrHeadings['list'][$intWfHeadingId]['label'])."</a> &raquo;)"; ?></strong>:
 
                                         <div style="clear:both;padding:4px;">
                                             <p class="ploopi_va" style="padding:0 2px 2px 2px;">

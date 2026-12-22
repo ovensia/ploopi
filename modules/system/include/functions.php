@@ -553,15 +553,16 @@ function system_tree_counts()
 }
 
 /**
- * Indique si l'utilisateur connecté peut administrer un utilisateur : administrateur
- * système, ou utilisateur rattaché (directement ou par un groupe) à un espace ou à
- * un groupe que l'administrateur courant voit dans l'arborescence (system_getwg).
+ * Indique si un utilisateur est dans le périmètre de l'administrateur connecté :
+ * administrateur système, ou utilisateur rattaché (directement ou par un groupe) à un
+ * espace ou à un groupe que l'administrateur courant voit dans l'arborescence
+ * (system_getwg). Suffit à le consulter, pas à le modifier : cf. system_user_isadministrable().
  *
  * @param int $intUserId identifiant de l'utilisateur
- * @return boolean true si l'utilisateur est administrable
+ * @return boolean true si l'utilisateur est dans le périmètre
  */
 
-function system_user_isadministrable($intUserId)
+function system_user_isinperimeter($intUserId)
 {
     if ($_SESSION['ploopi']['adminlevel'] >= _PLOOPI_ID_LEVEL_SYSTEMADMIN) return true;
     if (!ploopi\acl::ismanager()) return false;
@@ -581,9 +582,81 @@ function system_user_isadministrable($intUserId)
 }
 
 /**
+ * Indique si l'utilisateur connecté peut administrer un utilisateur (fiche, mot de passe,
+ * photo, suppression) : il est dans son périmètre, et son niveau le plus élevé dans les
+ * espaces ne dépasse pas le sien. On reste toujours
+ * administrable par soi-même.
+ *
+ * @param int $intUserId identifiant de l'utilisateur
+ * @return boolean true si l'utilisateur est administrable
+ */
+
+function system_user_isadministrable($intUserId)
+{
+    if ($_SESSION['ploopi']['adminlevel'] >= _PLOOPI_ID_LEVEL_SYSTEMADMIN) return true;
+    if (!system_user_isinperimeter($intUserId)) return false;
+    if ((int) $intUserId === (int) $_SESSION['ploopi']['userid']) return true;
+
+    $arrLevels = system_users_maxlevel(array($intUserId));
+
+    return $arrLevels[(int) $intUserId] <= $_SESSION['ploopi']['adminlevel'];
+}
+
+/**
+ * Niveau le plus élevé que donnent des groupes dans les espaces : le leur, ou celui d'un
+ * groupe parent (l'appartenance à un sous-groupe vaut pour ses parents, cf.
+ * ploopi\user::getworkspaces()).
+ *
+ * @param array $arrGroupIds identifiants des groupes
+ * @return array niveau le plus élevé par identifiant (0 si aucun rattachement)
+ */
+
+function system_groups_maxlevel($arrGroupIds)
+{
+    $arrGroupIds = array_unique(array_map('intval', $arrGroupIds));
+    $arrLevels = array_fill_keys($arrGroupIds, 0);
+    if (empty($arrGroupIds)) return $arrLevels;
+
+    $db = ploopi\db::get();
+
+    // Ascendance de chaque groupe, lui compris
+    $arrLines = array();
+    $rs = $db->query("SELECT id, parents FROM ploopi_group WHERE id IN (".implode(',', $arrGroupIds).")");
+    while ($row = $db->fetchrow($rs)) $arrLines[$row['id']] = array_merge(ploopi\system::parentids($row['parents']), array((int) $row['id']));
+    if (empty($arrLines)) return $arrLevels;
+
+    $arrGroupLevels = array();
+    $rs = $db->query("SELECT id_group, MAX(adminlevel) AS adminlevel FROM ploopi_workspace_group WHERE id_group IN (".implode(',', array_unique(array_merge(...array_values($arrLines)))).") GROUP BY id_group");
+    while ($row = $db->fetchrow($rs)) $arrGroupLevels[$row['id_group']] = (int) $row['adminlevel'];
+
+    foreach($arrLines as $intGroupId => $arrIds)
+        foreach($arrIds as $intId)
+            if (isset($arrGroupLevels[$intId])) $arrLevels[$intGroupId] = max($arrLevels[$intGroupId], $arrGroupLevels[$intId]);
+
+    return $arrLevels;
+}
+
+/**
+ * Indique si l'administrateur connecté peut placer un utilisateur dans un groupe : le
+ * niveau que donne le groupe, parents compris, ne dépasse pas le sien.
+ *
+ * @param int $intGroupId identifiant du groupe
+ * @return boolean true si un utilisateur peut être placé dans le groupe
+ */
+
+function system_group_isjoinable($intGroupId)
+{
+    if ($_SESSION['ploopi']['adminlevel'] >= _PLOOPI_ID_LEVEL_SYSTEMADMIN) return true;
+
+    $arrLevels = system_groups_maxlevel(array($intGroupId));
+
+    return $arrLevels[(int) $intGroupId] <= $_SESSION['ploopi']['adminlevel'];
+}
+
+/**
  * Niveau le plus élevé d'utilisateurs dans les espaces : rattachement direct
- * (ploopi_workspace_user) ou par un groupe (ploopi_workspace_group). Un rattachement à
- * un groupe ne porte pas de niveau : c'est celui-ci qui compte pour le détacher.
+ * (ploopi_workspace_user) ou par un groupe, parents compris (system_groups_maxlevel). Un
+ * rattachement à un groupe ne porte pas de niveau : c'est celui-ci qui compte pour le détacher.
  *
  * @param array $arrUserIds identifiants des utilisateurs
  * @return array niveau le plus élevé par identifiant (0 si aucun rattachement)
@@ -598,14 +671,37 @@ function system_users_maxlevel($arrUserIds)
     $db = ploopi\db::get();
     $strIds = implode(',', $arrUserIds);
 
-    $rs = $db->query("
-        SELECT  id_user, MAX(adminlevel) AS adminlevel FROM ploopi_workspace_user WHERE id_user IN ({$strIds}) GROUP BY id_user
-        UNION ALL
-        SELECT  gu.id_user, MAX(wg.adminlevel) FROM ploopi_group_user gu INNER JOIN ploopi_workspace_group wg ON wg.id_group = gu.id_group WHERE gu.id_user IN ({$strIds}) GROUP BY gu.id_user
-    ");
-    while ($row = $db->fetchrow($rs)) $arrLevels[$row['id_user']] = max($arrLevels[$row['id_user']], (int) $row['adminlevel']);
+    $rs = $db->query("SELECT id_user, MAX(adminlevel) AS adminlevel FROM ploopi_workspace_user WHERE id_user IN ({$strIds}) GROUP BY id_user");
+    while ($row = $db->fetchrow($rs)) $arrLevels[$row['id_user']] = (int) $row['adminlevel'];
+
+    $arrUserGroups = array();
+    $rs = $db->query("SELECT id_user, id_group FROM ploopi_group_user WHERE id_user IN ({$strIds})");
+    while ($row = $db->fetchrow($rs)) $arrUserGroups[] = $row;
+
+    $arrGroupLevels = system_groups_maxlevel(array_column($arrUserGroups, 'id_group'));
+    foreach($arrUserGroups as $row) $arrLevels[$row['id_user']] = max($arrLevels[$row['id_user']], $arrGroupLevels[$row['id_group']]);
 
     return $arrLevels;
+}
+
+/**
+ * Valeurs d'un formulaire réduites aux colonnes qu'il propose. Une liste blanche, et non les
+ * colonnes à exclure. Seules les valeurs simples sont gardées.
+ *
+ * @param array $arrInput valeurs reçues
+ * @param string $strPrefix préfixe des champs ('user_', 'group_'…)
+ * @param array $arrColumns colonnes admises, sans préfixe
+ * @return array valeurs admises, clés préfixées, à passer à setvalues()
+ */
+
+function system_allowedvalues($arrInput, $strPrefix, $arrColumns)
+{
+    $arrValues = array();
+
+    foreach($arrColumns as $strColumn)
+        if (isset($arrInput[$strPrefix.$strColumn]) && is_scalar($arrInput[$strPrefix.$strColumn])) $arrValues[$strPrefix.$strColumn] = $arrInput[$strPrefix.$strColumn];
+
+    return $arrValues;
 }
 
 /**
@@ -644,10 +740,30 @@ function system_attach_groups()
 }
 
 /**
+ * Condition SQL des utilisateurs sans groupe qu'un administrateur peut rattacher à un groupe :
+ * aucun espace non plus, ou un espace de son périmètre (tous pour l'administrateur système).
+ *
+ * @return string condition SQL, sur l'alias « u » de ploopi_user
+ */
+
+function system_attach_orphansql()
+{
+    global $workspaces;
+
+    $strSql = 'u.id NOT IN (SELECT id_user FROM ploopi_group_user)';
+    if (ploopi\acl::isadmin()) return $strSql;
+
+    $strIds = empty($workspaces['list']) ? '0' : implode(',', array_map('intval', array_keys($workspaces['list'])));
+
+    return "({$strSql} AND (u.id NOT IN (SELECT id_user FROM ploopi_workspace_user) OR u.id IN (SELECT id_user FROM ploopi_workspace_user WHERE id_workspace IN ({$strIds}))))";
+}
+
+/**
  * Indique si un utilisateur peut être rattaché à l'entité courante de l'administration
  * (groupe ou espace) : il n'y est pas déjà, et il appartient à un groupe que
  * l'administrateur peut proposer (tous pour l'administrateur système). Dans un groupe,
- * les utilisateurs rattachés à aucun groupe sont aussi proposés.
+ * les utilisateurs rattachés à aucun groupe sont aussi proposés, s'ils ne relèvent pas d'un
+ * espace hors du périmètre (system_attach_orphansql).
  *
  * @param int $intUserId identifiant de l'utilisateur
  * @return boolean true si l'utilisateur peut être rattaché
@@ -665,7 +781,7 @@ function system_user_isattachable($intUserId)
     if ($_SESSION['system']['level'] == _SYSTEM_GROUPS)
     {
         if ($db->numrows($db->query("SELECT id_user FROM ploopi_group_user WHERE id_group = ".((int) $groupid)." AND id_user = {$intUserId}"))) return false;
-        if (!$db->numrows($db->query("SELECT id_user FROM ploopi_group_user WHERE id_user = {$intUserId}"))) return true;
+        if ($db->numrows($db->query("SELECT u.id FROM ploopi_user u WHERE u.id = {$intUserId} AND ".system_attach_orphansql()))) return true;
     }
     else
     {
@@ -703,21 +819,46 @@ function system_group_isattachable($intGroupId)
     return isset($workspaces['list'][$workspaceid]['groups'][$intGroupId]);
 }
 
-function system_updateparents($idgroup=0,$parents='',$depth=1)
+/**
+ * Recalcule les colonnes 'parents' et 'depth' à partir du rattachement (id_group,
+ * id_workspace), en parcourant l'arbre depuis la racine. Pour les groupes, toutes les valeurs
+ * sont recalculées. Pour les espaces de travail, seules sont réécrites celles dont 'parents'
+ * n'est pas une liste d'identifiants (valeur altérée en base) : une valeur bien formée mais
+ * incohérente avec id_workspace reste telle quelle, pour ne déplacer aucun espace d'une base
+ * ancienne. Ce recalcul est un nettoyage, pas une protection : tout lecteur SQL de 'parents'
+ * passe par ploopi\system::parentids().
+ *
+ * @param int $idgroup identifiant du nœud dont on traite les enfants (0 : racine)
+ * @param string $parents ascendance du nœud
+ * @param int $depth profondeur des enfants
+ * @param string $strType 'group' ou 'workspace' ; vide (appel initial) : les deux arborescences
+ */
+
+function system_updateparents($idgroup=0,$parents='',$depth=1,$strType='')
 {
+    if ($strType != 'group' && $strType != 'workspace')
+    {
+        system_updateparents(0, '', 1, 'group');
+        system_updateparents(0, '', 1, 'workspace');
+        return;
+    }
+
     $db = ploopi\db::get();
 
-    $select = "SELECT * FROM ploopi_group WHERE id_group = $idgroup AND id <> $idgroup";
-    $result = $db->query($select);
+    $idgroup = (int) $idgroup;
+    $depth = (int) $depth;
+    $strParentField = "id_{$strType}";
+
+    $result = $db->query("SELECT id, parents, depth FROM ploopi_{$strType} WHERE {$strParentField} = {$idgroup} AND id <> {$idgroup}");
 
     if ($parents!='') $parents .= ';';
     $parents .= $idgroup;
 
     while ($fields = $db->fetchrow($result))
     {
-        $update = "UPDATE ploopi_group SET parents = '$parents', depth = $depth WHERE id = $fields[id]";
-        $db->query($update);
-        system_updateparents($fields['id'],$parents,$depth+1);
+        $booRepair = $strType == 'group' ? ((string) $fields['parents'] !== $parents || (int) $fields['depth'] !== $depth) : !preg_match('/^[0-9]+(;[0-9]+)*\z/', (string) $fields['parents']);
+        if ($booRepair) $db->query("UPDATE ploopi_{$strType} SET parents = '{$parents}', depth = {$depth} WHERE id = ".((int) $fields['id']));
+        system_updateparents($fields['id'],$parents,$depth+1,$strType);
     }
 }
 
@@ -953,7 +1094,8 @@ function system_getparents($parents, $type)
 {
     $db = ploopi\db::get();
 
-    $parents = str_replace(';',',',$parents);
+    $parents = implode(',', ploopi\system::parentids($parents));
+    if ($parents === '') $parents = '0';
 
     $select = "SELECT * FROM ploopi_{$type} WHERE id IN ({$parents}) ORDER BY depth";
     $result = $db->query($select);
@@ -987,7 +1129,8 @@ function system_isroleallowed($intRole, $intWorkspace)
     ");
     $arrWorkspace = $db->fetchrow();
 
-    $strParents = empty($arrWorkspace['parents']) ? '0' : str_replace(';', ',', trim($arrWorkspace['parents'], ';'));
+    $strParents = empty($arrWorkspace['parents']) ? '0' : implode(',', ploopi\system::parentids($arrWorkspace['parents']));
+    if ($strParents === '') $strParents = '0';
 
     $db->query("
         SELECT      r.id
@@ -1299,11 +1442,7 @@ function system_search_results($strKeywords, $mixModule = '', $intLimit = 0, $ar
         $strFunc = "{$strType}_record_isenabled";
         if (function_exists($strFunc) && !$strFunc($row['id_object'], $row['id_record'], $row['id_module'])) continue;
 
-        $strScript = str_replace(
-            array('<IDRECORD>', '<IDMODULE>', '<IDWORKSPACE>'),
-            array($row['id_record'], $row['id_module'], $row['id_workspace']),
-            (string) $arrObjectTypes[$row['id_module']]['objects'][$row['id_object']]['script']
-        );
+        $strScript = ploopi\mb_object::getscript($arrObjectTypes[$row['id_module']]['objects'][$row['id_object']]['script'], $row['id_record'], $row['id_module'], $row['id_workspace']);
 
         $arrResults[] = $row + array(
             'module' => $arrObjectTypes[$row['id_module']]['label'],
@@ -1367,4 +1506,31 @@ function system_phpinfo_rows()
     }
 
     return $arrRows;
+}
+
+/**
+ * Fichier CSV d'un import d'utilisateurs, entre son dépôt, son aperçu et son traitement.
+ *
+ * Il était gardé en session : relu, désérialisé et réécrit à chaque requête de
+ * l'administrateur, vignettes et appels AJAX compris, jusqu'à sa déconnexion. Il est rangé
+ * dans une variable sérialisée (ploopi\serializedvar), attachée à la session et supprimée
+ * avec elle, et retiré dès l'import traité.
+ *
+ * @param array|null $arrLignes lignes à enregistrer, tableau vide pour les retirer, null pour lire
+ * @return array lignes du fichier (ligne 0 : noms des colonnes)
+ */
+function system_userimport($arrLignes = null)
+{
+    $objVar = new ploopi\serializedvar('system_user_import');
+
+    if (is_null($arrLignes))
+    {
+        $arrLignes = $objVar->read();
+        return is_array($arrLignes) ? $arrLignes : array();
+    }
+
+    if (empty($arrLignes)) $objVar->destroy();
+    else $objVar->save($arrLignes);
+
+    return $arrLignes;
 }

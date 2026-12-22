@@ -1,3 +1,26 @@
+== Module DIRECTORY - version 2.5.16 =================================================
+
+2026-12-21  Ovensia
+
+* Sécurité : les formulaires (contact, rubrique, numéro abrégé) ne reprennent que leurs
+  propres champs, et leurs valeurs numériques sont typées.
+* Sécurité : un contact personnel n'est lisible que par son propriétaire (fiche, favoris,
+  export) ; la photo d'un contact ne se change qu'avec le droit de le modifier.
+* Sécurité : nom des documents joints, libellés de rubrique et valeurs d'un CSV importé
+  filtrés et échappés ; mode d'affichage du site limité aux valeurs connues.
+* Correction : le choix d'une photo depuis le formulaire d'un contact ne répondait
+  plus depuis la version 2.5.13.
+
+== Module DIRECTORY - version 2.5.15 =================================================
+
+2026-12-18  Ovensia
+
+* Le module se déclare prêt pour la libération anticipée du verrou de session
+  (_DIRECTORY_SESSION) : ses écrans et ses opérations ne retiennent plus les autres
+  requêtes de l'utilisateur. Ses écritures en session (onglet courant, critères de
+  recherche, liste de favoris, rubrique, photo en attente, recherche du frontoffice)
+  passent par ploopi\session::set() / del().
+
 == Module DIRECTORY - version 2.5.14 =================================================
 
 2026-11-07  Ovensia <stephane@ovensia.fr>

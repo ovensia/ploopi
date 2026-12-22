@@ -41,58 +41,69 @@ switch($ploopi_op)
 
     case 'subscription_save':
         $strNext = '';
-        if (!empty($_POST['ploopi_subscription_id']))
+
+        // Un bloc d'abonnement ouvert par cette session (subscription::display), pour cet utilisateur
+        $strSubscriptionId = isset($_POST['ploopi_subscription_id']) && is_string($_POST['ploopi_subscription_id']) ? $_POST['ploopi_subscription_id'] : '';
+        if ($strSubscriptionId === '' || !isset($_SESSION['subscription'][$strSubscriptionId]['id_module'])) ploopi\system::kill();
+        $arrSubscription = $_SESSION['subscription'][$strSubscriptionId];
+        if ($arrSubscription['id_user'] != $_SESSION['ploopi']['userid']) ploopi\system::kill();
+
+        // Actions proposées par le bloc : entiers, dans la liste donnée par le module s'il y en a une
+        $arrSubscriptionActions = isset($_POST['ploopi_subscription_action']) && is_array($_POST['ploopi_subscription_action']) ? array_values(array_filter($_POST['ploopi_subscription_action'], 'is_numeric')) : array();
+        $arrSubscriptionActions = array_unique(array_map('intval', $arrSubscriptionActions));
+        if (!empty($arrSubscription['allowedactions']) && !in_array(0, $arrSubscriptionActions, true)) $arrSubscriptionActions = array_intersect($arrSubscriptionActions, array_map('intval', $arrSubscription['allowedactions']));
+
+        if (!empty($arrSubscriptionActions))
         {
-            if (!empty($_POST['ploopi_subscription_action']))
+            $objSubscription = new ploopi\subscription();
+
+            if ($objSubscription->open($strSubscriptionId)) // abonnement existant
             {
-                $objSubscription = new ploopi\subscription();
+                if ($objSubscription->fields['id_user'] != $_SESSION['ploopi']['userid']) ploopi\system::kill();
+                $objSubscription->clean();
+            }
+            else // nouvel abonnement
+            {
+                $objSubscription->fields['id'] = $strSubscriptionId;
+                $objSubscription->fields['id_object'] = $arrSubscription['id_object'];
+                $objSubscription->fields['id_record'] = $arrSubscription['id_record'];
+                // Instance du bloc affiché, qui peut n'être plus celle de la requête
+                $objSubscription->fields['id_module'] = $arrSubscription['id_module'];
+                $objSubscription->fields['id_user'] = $_SESSION['ploopi']['userid'];
+            }
 
-                if ($objSubscription->open($_POST['ploopi_subscription_id'])) // abonnement existant
-                {
-                    $objSubscription->clean();
-                }
-                else // nouvel abonnement
-                {
-                    $objSubscription->fields['id'] = $_POST['ploopi_subscription_id'];
-                    $objSubscription->fields['id_object'] = $_SESSION['subscription'][$_POST['ploopi_subscription_id']]['id_object'];
-                    $objSubscription->fields['id_record'] = $_SESSION['subscription'][$_POST['ploopi_subscription_id']]['id_record'];
-                    $objSubscription->fields['id_module'] = $_SESSION['ploopi']['moduleid'];
-                    $objSubscription->fields['id_user'] = $_SESSION['ploopi']['userid'];
-                }
-
-                if ($_POST['ploopi_subscription_action'][0] == 0) // abonnement à toutes les actions
-                {
-                    $objSubscription->fields['allactions'] = 1;
-                    $objSubscription->save();
-                }
-                else
-                {
-                    $objSubscription->fields['allactions'] = 0;
-                    $objSubscription->save();
-                    foreach($_POST['ploopi_subscription_action'] as $intActionId)
-                    {
-                        $objSubscriptionAction = new ploopi\subscription_action();
-                        $objSubscriptionAction->fields['id_action'] = $intActionId;
-                        $objSubscriptionAction->fields['id_subscription'] = $_POST['ploopi_subscription_id'];
-                        $objSubscriptionAction->save();
-                    }
-                }
-                $strNext = 'subscribed';
+            if (in_array(0, $arrSubscriptionActions, true)) // abonnement à toutes les actions
+            {
+                $objSubscription->fields['allactions'] = 1;
+                $objSubscription->save();
             }
             else
             {
-                $objSubscription = new ploopi\subscription();
-                if ($objSubscription->open($_POST['ploopi_subscription_id'])) // abonnement existant
+                $objSubscription->fields['allactions'] = 0;
+                $objSubscription->save();
+                foreach($arrSubscriptionActions as $intActionId)
                 {
-                    $objSubscription->delete(); // on le supprime
-                    $strNext = 'unsubscribed';
+                    $objSubscriptionAction = new ploopi\subscription_action();
+                    $objSubscriptionAction->fields['id_action'] = $intActionId;
+                    $objSubscriptionAction->fields['id_subscription'] = $strSubscriptionId;
+                    $objSubscriptionAction->save();
                 }
+            }
+            $strNext = 'subscribed';
+        }
+        else
+        {
+            $objSubscription = new ploopi\subscription();
+            if ($objSubscription->open($strSubscriptionId) && $objSubscription->fields['id_user'] == $_SESSION['ploopi']['userid']) // abonnement existant
+            {
+                $objSubscription->delete(); // on le supprime
+                $strNext = 'unsubscribed';
             }
         }
 
         ?>
         <script type="text/javascript" nonce="<?php echo ploopi\csp::nonce(); ?>">
-            window.parent.ploopi.subscription.display('<?php echo ploopi\str::htmlentities($_POST['ploopi_subscription_id']); ?>', '<?php echo $strNext ?>');
+            window.parent.ploopi.subscription.display('<?php echo ploopi\str::htmlentities($strSubscriptionId); ?>', '<?php echo $strNext ?>');
         </script>
         <?php
 

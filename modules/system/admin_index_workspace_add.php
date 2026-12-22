@@ -168,7 +168,7 @@ echo ploopi\skin::get()->open_simplebloc();
         if ($_SESSION['ploopi']['adminlevel'] >= _PLOOPI_ID_LEVEL_GROUPADMIN)
         {
             ?>
-            <textarea type="text" class="text" name="workspace_mail_model" id="workspace_mail_model"><?php echo $workspace->fields['mail_model']; ?></textarea>
+            <textarea type="text" class="text" name="workspace_mail_model" id="workspace_mail_model"><?php echo ploopi\str::htmlentities((string) $workspace->fields['mail_model']); ?></textarea>
             <?php
         }
         else echo '<span>'.ploopi\str::htmlentities($workspace->fields['iprules']).'</span>';

@@ -37,7 +37,7 @@ $arrHeadings = $_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['
  * Création du tableau des favoris
  */
 
-if (!empty($_GET['directory_favorites_id_list']) && is_numeric($_GET['directory_favorites_id_list'])) $_SESSION['directory']['id_list'] = $_GET['directory_favorites_id_list'];
+if (!empty($_GET['directory_favorites_id_list']) && is_numeric($_GET['directory_favorites_id_list'])) ploopi\session::set(array('directory', 'id_list'), $_GET['directory_favorites_id_list']);
 $id_list = $_SESSION['directory']['id_list'];
 
 $where = (empty($id_list)) ? '' : " AND f.id_list = {$id_list}";
@@ -63,6 +63,10 @@ $arrColumns['actions_right']['actions'] = array('label' => '&nbsp;', 'width' => 
 
 $result = array();
 
+// Un contact personnel d'autrui, enregistré en favori ou retiré de sa rubrique depuis, n'est pas listé
+// (même règle que directory_contact_isreadable)
+$strWhereContact = ploopi\acl::isadmin() ? '' : " AND (c.id_heading > 0 OR c.id_user = {$_SESSION['ploopi']['userid']})";
+
 $sql =  "
         SELECT  c.*, 'contact' as usertype, '' as login
 
@@ -72,6 +76,7 @@ $sql =  "
         WHERE   f.id_user = {$_SESSION['ploopi']['userid']}
         AND     f.id_contact = c.id
         {$where}
+        {$strWhereContact}
 
         GROUP BY c.id
         ";

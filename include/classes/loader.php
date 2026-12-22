@@ -53,6 +53,14 @@ abstract class loader
     private static $booRevalidation = false;
 
     /**
+     * Vrai quand la requête en cours a ouvert la session par un identifiant et un mot de
+     * passe vérifiés (self::loginrequete).
+     *
+     * @var boolean
+     */
+    private static $booLoginRequete = false;
+
+    /**
      * Vrai quand les paramètres de la requête arrivent chiffrés (ploopi_url) : produits
      * par le serveur, donc pas choisis par le visiteur.
      *
@@ -61,11 +69,29 @@ abstract class loader
     private static $booUrlChiffree = false;
 
     /**
+     * Noms des paramètres venus de l'URL chiffrée (ploopi_url)
+     *
+     * @var array
+     */
+    private static $arrParamsChiffres = array();
+
+    /**
      * Les paramètres de la requête arrivent-ils chiffrés (ploopi_url) ?
      *
      * @return boolean
      */
     public static function urlchiffree() { return self::$booUrlChiffree; }
+
+    /**
+     * Ces paramètres viennent-ils tous de l'URL chiffrée ?
+     *
+     * urlchiffree() ne dit rien de l'origine de chaque paramètre. Un paramètre
+     * chiffré prime toujours sur le même en clair.
+     *
+     * @param string ...$arrNoms noms des paramètres
+     * @return boolean
+     */
+    public static function paramschiffres(...$arrNoms) { return !empty($arrNoms) && !array_diff($arrNoms, array_keys(self::$arrParamsChiffres)); }
 
     /**
      * Script principal appelé
@@ -284,12 +310,23 @@ abstract class loader
          */
         include_once './include/constants.php';
 
+        // Hôte de la requête : _PLOOPI_BASEPATH en dérive
+        self::_checkhost();
+
         // Chargement des dépendances pour l'écriture du log dans le buffer (cas particulier, autoloader non fonctionnel)
         if (defined('_PLOOPI_ACTIVELOG') && _PLOOPI_ACTIVELOG) include_once './include/classes/log.php';
 
         /**
          * Initialisation du gestionnaire de session
          */
+
+        /**
+         * Requête servie sans session (robots.txt, rapport CSP, flux et webservice anonymes) :
+         * $_SESSION est rempli en mémoire comme pour un visiteur anonyme, mais rien n'est
+         * enregistré, aucun cookie n'est émis et aucun verrou n'est pris.
+         */
+        $booSession = $arrOptions['session'];
+        if ($arrOptions['session'] && self::_sanssession()) $arrOptions['session'] = false;
 
         if ($arrOptions['session'] && _PLOOPI_SESSION_HANDLER != 'php') {
 
@@ -330,7 +367,15 @@ abstract class loader
              */
             self::_sessionini('session.gc_probability', '10');
             self::_sessionini('session.gc_maxlifetime', (string) _PLOOPI_SESSIONTIME);
+
+            // Identifiant mal formé ignoré avant que PHP ne le lise
+            if (isset($_COOKIE[session_name()]) && !session::isvalidid($_COOKIE[session_name()])) unset($_COOKIE[session_name()]);
+
             session_start();
+
+            // Variables sérialisées (serializedvar) : rangées dans _PLOOPI_PATHDATA/session même
+            // sous le gestionnaire « php », dont le ramasse-miettes ne connaît pas ce dossier
+            if (_PLOOPI_SESSION_HANDLER == 'php' && mt_rand(1, 1000) == 1) session::gc_files((int) _PLOOPI_SESSIONTIME);
         }
 
         /**
@@ -343,7 +388,7 @@ abstract class loader
          */
         if ($arrOptions['importgpr']) self::_importgpr();
 
-        if ($arrOptions['session']) {
+        if ($booSession) {
             /**
              * Séquence de logout
              * En mode SSO, la déconnexion est prise en charge par la façade
@@ -351,7 +396,7 @@ abstract class loader
              * session applicative ou ferme également la session du portail.
              */
             // Déconnexion d'une session connectée : jeton exigé
-            if (isset($_REQUEST['ploopi_logout']) && self::checktoken()) {
+            if ($arrOptions['session'] && isset($_REQUEST['ploopi_logout']) && self::checktoken()) {
                 if (auth::issso()) auth::logout();
                 else system::logout(0, 0, false);
             }
@@ -427,6 +472,91 @@ abstract class loader
     }
 
     /**
+     * Indique si la requête peut être servie sans session enregistrée.
+     *
+     * Chaque requête sans cookie ouvrait une session : un robot qui relit robots.txt ou un
+     * agrégateur qui relève un flux en créait une par passage, et le rapport CSP d'un
+     * navigateur attendait le verrou de la page en cours de chargement.
+     *
+     * - robots.txt et le rapport CSP ne lisent pas la session : jamais de session ;
+     * - backend.php et webservice.php : pas de session pour un client sans cookie de session
+     *   qui ne s'identifie pas dans la requête (ploopi_login). Un client qui présente un
+     *   cookie garde sa session.
+     *
+     * Le chemin est lu comme dans self::_rewrite(), qui ne s'exécute qu'après le démarrage
+     * de la session. Les chemins réécrits par un module (rewrite.php) gardent leur session.
+     *
+     * @return boolean true si la session ne doit pas être démarrée
+     */
+
+    private static function _sanssession()
+    {
+        if (!isset($_SERVER['REDIRECT_STATUS']) || $_SERVER['REDIRECT_STATUS'] != '200' || empty($_SERVER['REQUEST_URI'])) return false;
+
+        $strPath = (string) @parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH);
+        if (_PLOOPI_SELFPATH != '' && strpos($strPath, _PLOOPI_SELFPATH) === 0) $strPath = substr($strPath, strlen(_PLOOPI_SELFPATH));
+
+        switch ($strPath)
+        {
+            case '/robots.txt':
+                return true;
+
+            case '/index-quick.php':
+                return isset($_GET['ploopi_op']) && $_GET['ploopi_op'] === 'ploopi_csp_report';
+
+            case '/backend.php':
+            case '/webservice.php':
+                return !isset($_GET['ploopi_login']) && !isset($_POST['ploopi_login']) && !isset($_COOKIE[session_name()]);
+        }
+
+        return false;
+    }
+
+    /**
+     * Refuse une requête dont l'hôte (entête Host) n'est pas déclaré.
+     *
+     * _PLOOPI_BASEPATH, et avec elle les liens absolus, la politique CSP et les redirections,
+     * dérive de l'entête Host, que le client choisit. Sont acceptés : localhost, l'hôte de
+     * _PLOOPI_PUBLIC_URL, ceux de _PLOOPI_TRUSTED_HOSTS (adresse IP, nom de supervision…) et
+     * ceux déclarés en clair dans les domaines d'un espace (les jokers « * » ne déclarent rien).
+     * Si rien n'est déclaré en clair nulle part (configuration antérieure à l'assistant, sans
+     * _PLOOPI_PUBLIC_URL), la requête est servie : refuser rendrait le site injoignable.
+     */
+
+    private static function _checkhost()
+    {
+        if (php_sapi_name() == 'cli' || empty($_SERVER['HTTP_HOST'])) return;
+
+        $strHote = strtolower(preg_replace('@:\d+$@', '', trim((string) $_SERVER['HTTP_HOST'])));
+        if (in_array($strHote, array('localhost', '127.0.0.1', '[::1]'), true)) return;
+
+        $arrListes = array();
+        if (defined('_PLOOPI_PUBLIC_URL') && _PLOOPI_PUBLIC_URL != '') $arrListes[] = (string) parse_url(_PLOOPI_PUBLIC_URL, PHP_URL_HOST);
+        if (defined('_PLOOPI_TRUSTED_HOSTS')) $arrListes[] = (string) _PLOOPI_TRUSTED_HOSTS;
+        if (system::trustedhost($strHote, $arrListes)) return;
+
+        $db = db::get();
+        $rs = $db->query('SELECT frontoffice_domainlist, backoffice_domainlist FROM ploopi_workspace');
+        while ($row = $db->fetchrow($rs)) { $arrListes[] = $row['frontoffice_domainlist']; $arrListes[] = $row['backoffice_domainlist']; }
+        if (system::trustedhost($strHote, $arrListes)) return;
+
+        // Aucun hôte déclaré en clair : impossible de trancher, la requête est servie
+        $booDeclare = false;
+        foreach ($arrListes as $strListe)
+            foreach (preg_split('/[\s,;]+/', (string) $strListe) as $strDomaine)
+                if (trim($strDomaine) !== '' && strpos($strDomaine, '*') === false) $booDeclare = true;
+        if (!$booDeclare) return;
+
+        error::syslog(LOG_WARNING, 'Hôte non déclaré refusé : '.substr(preg_replace('/[^a-z0-9.:\[\]-]/', '?', $strHote), 0, 100));
+
+        buffer::clean();
+        http_response_code(400);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo "Hôte non déclaré.\nDéclarer cet hôte dans _PLOOPI_TRUSTED_HOSTS (config/config.php) ou dans les domaines d'un espace.";
+        system::kill();
+    }
+
+    /**
      * Filtre les superglobales $_GET / $_POST / $_REQUEST / $_COOKIE / $_SERVER
      * Déchiffre l'URL si elle est chiffrée.
      *
@@ -460,6 +590,7 @@ abstract class loader
                     else {$strKey = $strParam; $strValue = '';}
 
                     $strKey = urldecode($strKey);
+                    if ($strPloopiUrl !== false) self::$arrParamsChiffres[$strKey] = true;
 
                     // Variable structurée ?
                     // Traitement des variables de type var[dimension1][dimension2]=value
@@ -625,25 +756,23 @@ abstract class loader
     }
 
     /**
-     * Supprime les jetons anti-CSRF périmés et limite le nombre de jetons conservés.
+     * Attribue à la session son jeton anti-CSRF, si elle n'en a pas encore.
      *
-     * Un jeton n'est valide que tant qu'il figure en session (self::checktoken) :
-     * cette purge est donc ce qui fait expirer les jetons, en backoffice comme en
-     * frontoffice connecté.
+     * Le jeton est tiré une fois par session : session::reset() l'efface à la connexion
+     * comme à la déconnexion, il change donc avec l'identité. Un jeton par page obligeait
+     * chaque requête à écrire en session (jusqu'à _PLOOPI_TOKENMAX jetons conservés), ce
+     * qui interdisait de la refermer tôt, et périmait les pages restées ouvertes.
      *
-     * @see _PLOOPI_TOKENTIME
-     * @see _PLOOPI_TOKENMAX
+     * $_SESSION['ploopi']['tokens'] est conservé pour le code qui le lit : il ne contient
+     * plus que ce jeton.
      */
 
-    private static function _purgetokens()
+    private static function _settoken()
     {
-        if (empty($_SESSION['ploopi']['tokens'])) return;
+        if (!empty($_SESSION['ploopi']['token'])) return;
 
-        // Suppression des jetons périmés
-        $mint = time() - _PLOOPI_TOKENTIME;
-        foreach($_SESSION['ploopi']['tokens'] as $k => $t) if ($t < $mint) unset($_SESSION['ploopi']['tokens'][$k]);
-        // Limitation du nombre de jetons conservés
-        $_SESSION['ploopi']['tokens'] = array_slice($_SESSION['ploopi']['tokens'], -_PLOOPI_TOKENMAX, _PLOOPI_TOKENMAX);
+        $_SESSION['ploopi']['token'] = security::generatetoken();
+        $_SESSION['ploopi']['tokens'] = array($_SESSION['ploopi']['token'] => time());
     }
 
     /**
@@ -675,7 +804,7 @@ abstract class loader
      *
      * Le contrôle ne s'applique qu'aux requêtes authentifiées du backoffice : c'est le seul
      * contexte dans lequel un jeton est généré et transporté par les URL.
-     * Un jeton valide voit sa date de validité repoussée.
+     * Le jeton est celui de la session (self::_settoken) : il vaut jusqu'à sa fermeture.
      *
      * @return boolean true si la requête peut être exécutée
      *
@@ -710,13 +839,14 @@ abstract class loader
 
         $strToken = self::gettoken();
 
-        if (empty($strToken) || !isset($_SESSION['ploopi']['tokens'][$strToken])) return false;
+        if (empty($strToken) || !is_string($strToken)) return false;
 
-        // Mise à jour de la validité du jeton
-        unset($_SESSION['ploopi']['tokens'][$strToken]);
-        $_SESSION['ploopi']['tokens'][$strToken] = time();
+        // Jeton de la session, comparé en temps constant ; rien n'est écrit en session
+        if (!empty($_SESSION['ploopi']['token']) && hash_equals((string) $_SESSION['ploopi']['token'], $strToken)) return true;
 
-        return true;
+        // Session ouverte avant le jeton unique : les jetons déjà émis par ses pages restent
+        // acceptés jusqu'à sa fermeture
+        return isset($_SESSION['ploopi']['tokens'][$strToken]);
     }
 
     /**
@@ -780,6 +910,9 @@ abstract class loader
         global $ploopi_additional_head;
         global $ploopi_additional_javascript;
 
+        // Appel AJAX, fenêtre ou opération : le contexte de la session n'est pas changé (ploopi\context)
+        context::begin(self::$script);
+
         switch(self::$script)
         {
             case 'index':
@@ -825,8 +958,19 @@ abstract class loader
                     }
                 }
 
+                /**
+                 * Derrière un Reverse Proxy SSO, l'identité transmise est relue ici aussi
+                 * : sans entête, ou avec celui d'un autre utilisateur, la session
+                 * applicative est fermée au lieu de servir les opérations. Une session ne
+                 * s'ouvre pas par ce chemin.
+                 */
+                auth::checkproxysession();
+
                 // Opérations rapides : le compte d'une session connectée est relu aussi
                 self::_checkaccount(false);
+
+                // Contexte de l'URL (ploopi_env) : l'opération sert l'instance de module de sa page
+                self::_quickcontext();
 
                 self::_setheader();
                 self::_setheader_connected();
@@ -835,6 +979,59 @@ abstract class loader
             break;
         }
 
+    }
+
+    /**
+     * Applique à une opération rapide (index-quick.php) le contexte de son URL.
+     *
+     * index-quick.php ne passe pas par self::start() : l'opération s'exécutait dans le
+     * contexte laissé en session par la dernière requête, quelle qu'elle soit. Avec deux
+     * onglets ouverts sur deux modules, l'opération de l'un travaillait sur l'instance de
+     * l'autre. L'instance et l'action de ploopi_env sont appliquées, pour la durée de la
+     * requête (ploopi\context), aux conditions de self::start() : jeton valide, instance
+     * rattachée à l'espace. Le menu et l'espace doivent être ceux de la session : en changer
+     * recharge les paramètres des modules, ce que seule une page ou un appel light fait.
+     */
+
+    private static function _quickcontext()
+    {
+        if (empty($_SESSION['ploopi']['connected']) || empty($_SESSION['ploopi']['backoffice']['connected'])
+            || !isset($_SESSION['ploopi']['mode']) || $_SESSION['ploopi']['mode'] != 'backoffice'
+            || !isset($_REQUEST['ploopi_env']) || !is_string($_REQUEST['ploopi_env'])) return;
+
+        if (_PLOOPI_TOKEN && (self::gettoken() == '' || !self::checktoken())) return;
+
+        $arrEnv = explode('/', $_REQUEST['ploopi_env']);
+        if (!isset($arrEnv[2]) || !is_numeric($arrEnv[0]) || !is_numeric($arrEnv[1]) || !is_numeric($arrEnv[2])) return;
+
+        if (!isset($_SESSION['ploopi']['mainmenu'], $_SESSION['ploopi']['backoffice']['workspaceid'])
+            || (int) $arrEnv[0] !== (int) $_SESSION['ploopi']['mainmenu']
+            || (int) $arrEnv[1] !== (int) $_SESSION['ploopi']['backoffice']['workspaceid']
+            || (int) $arrEnv[1] !== (int) $_SESSION['ploopi']['workspaceid']) return;
+
+        $intWorkspace = (int) $arrEnv[1];
+        $intModule = (int) $arrEnv[2];
+
+        if ($intModule > 0 && $intModule !== (int) $_SESSION['ploopi']['moduleid'])
+        {
+            // Seulement une instance rattachée à l'espace servi
+            if (!in_array($intModule, array((int) _PLOOPI_MODULE_SYSTEM, (int) _PLOOPI_MODULE_SEARCH), true)
+                && !in_array($intModule, array_map('intval', isset($_SESSION['ploopi']['workspaces'][$intWorkspace]['modules']) ? $_SESSION['ploopi']['workspaces'][$intWorkspace]['modules'] : array()), true)) return;
+
+            $db = db::get();
+            $rs = $db->query("SELECT m.id_module_type, m.label, mt.label AS module_type FROM ploopi_module m INNER JOIN ploopi_module_type mt ON mt.id = m.id_module_type WHERE m.id = {$intModule}");
+            if (!$rs || !($row = $db->fetchrow($rs))) return;
+
+            $_SESSION['ploopi']['moduleid'] = $_SESSION['ploopi']['backoffice']['moduleid'] = $intModule;
+            $_SESSION['ploopi']['moduletype'] = $row['module_type'];
+            $_SESSION['ploopi']['moduletypeid'] = $row['id_module_type'];
+            $_SESSION['ploopi']['modulelabel'] = $row['label'];
+        }
+        elseif ($intModule !== (int) $_SESSION['ploopi']['moduleid']) return;
+
+        if (isset($arrEnv[3]) && ($arrEnv[3] == 'public' || $arrEnv[3] == 'admin')) $_SESSION['ploopi']['action'] = $arrEnv[3];
+
+        $_SESSION['ploopi']['env'] = sprintf('%s/%s/%s/%s', $_SESSION['ploopi']['mainmenu'], $_SESSION['ploopi']['workspaceid'], $_SESSION['ploopi']['moduleid'], $_SESSION['ploopi']['action']).(_PLOOPI_TOKEN ? '/'.$_SESSION['ploopi']['token'] : '');
     }
 
     /**
@@ -956,28 +1153,16 @@ abstract class loader
         {
             $arrAuthUser = auth::authenticate(self::$script);
         }
-        elseif ((!empty($_REQUEST['ploopi_login']) && !empty($_REQUEST['ploopi_password'])))
+        elseif (!empty($_REQUEST['ploopi_login']) && !empty($_REQUEST['ploopi_password']) && !self::_loginetranger())
         {
             /**
              * Trop d'échecs depuis cette adresse, tous comptes confondus : refus sans
              * vérification, avec le message d'un mot de passe faux.
              */
-            $intMaxIp = defined('_PLOOPI_MAX_CONNECTION_ATTEMPS_IP') ? (int) _PLOOPI_MAX_CONNECTION_ATTEMPS_IP : 30;
-            if ($intMaxIp > 0)
+            if (auth::ipfailuresexceeded())
             {
-                $db->query("
-                    SELECT  COUNT(*) AS nb
-                    FROM    ploopi_user_action_log
-                    WHERE   id_action = "._SYSTEM_ACTION_LOGIN_ERR."
-                    AND     ip = '".$db->addslashes(implode(',', ip::get()))."'
-                    AND     timestp >= ".(int) date::timestamp_add(date::createtimestamp(), 0, 0, -_PLOOPI_JAILING_TIME)
-                );
-                $row = $db->fetchrow();
-                if ($row && $row['nb'] >= $intMaxIp)
-                {
-                    error::syslog(LOG_INFO, 'Trop de connexions échouées depuis '.implode(',', ip::get()));
-                    system::logout(_PLOOPI_ERROR_LOGINERROR);
-                }
+                error::syslog(LOG_INFO, 'Trop de connexions échouées depuis '.implode(',', ip::get()));
+                system::logout(_PLOOPI_ERROR_LOGINERROR);
             }
 
             $db->query("
@@ -992,7 +1177,7 @@ abstract class loader
                 $fields = $db->fetchrow();
 
                 // Trop de tentatives de connexion : mise en prison pendant _PLOOPI_JAILING_TIME
-                $booJailed = $fields['jailed_since'] > 0 && $fields['jailed_since'] + _PLOOPI_JAILING_TIME > date::createtimestamp();
+                $booJailed = $fields['jailed_since'] > 0 && date::timestamp_add($fields['jailed_since'], 0, 0, _PLOOPI_JAILING_TIME) > date::createtimestamp();
 
                 /**
                  * Compte suspendu : la réponse d'un échec, quel que soit le mot de passe. La
@@ -1106,6 +1291,7 @@ abstract class loader
 
 
                 $arrAuthUser = $fields;
+                self::$booLoginRequete = true;
             }
             else
             {
@@ -1174,6 +1360,8 @@ abstract class loader
                     // $strSsoTarget est relatif à la racine du site, _PLOOPI_BASEPATH
                     // portant déjà le chemin d'installation.
                     $strLoginRedirect = _PLOOPI_BASEPATH.'/'.(($strSsoTarget !== '') ? $strSsoTarget : basename(!empty($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : 'admin.php'));
+                    // Garantie indépendante du filtre amont (auth::_getcurrenturi())
+                    if (!output::isinternalurl($strLoginRedirect)) $strLoginRedirect = _PLOOPI_BASEPATH.'/admin.php';
                 }
                 else {
                     // Gestion de la redirection après login (en fonction de l'url de provenance et du script d'authentification)
@@ -1390,15 +1578,14 @@ abstract class loader
         if (!$_SESSION['ploopi']['paramloaded']) self::_get_modules();
 
 
-        // Génération du token en backoffice, et en frontoffice pour les sessions
+        // Jeton de la session en backoffice, et en frontoffice pour les sessions
         // connectées (lot 8, décision D3) : sans lui, les opérations frontoffice
         // qui écrivent avec l'identité de la session (demandes de réservation)
         // ne peuvent être protégées que par une déclaration publicops — qui les
         // expose aux requêtes forgées.
         if (_PLOOPI_TOKEN && $_SESSION['ploopi']['mode'] == 'backoffice')
         {
-            $_SESSION['ploopi']['token'] = security::generatetoken();
-            $_SESSION['ploopi']['tokens'][$_SESSION['ploopi']['token']] = time();
+            self::_settoken();
 
             // Injection du nouveau jeton
             if (!empty($strLoginRedirect)) $strLoginRedirect = crypt::urltoken($strLoginRedirect);
@@ -1406,8 +1593,7 @@ abstract class loader
         elseif (_PLOOPI_TOKEN && $_SESSION['ploopi']['mode'] == 'frontoffice' && !empty($_SESSION['ploopi']['frontoffice']['connected']))
         {
             // Lot 8, décision D3 : jeton de la session frontoffice connectée
-            $_SESSION['ploopi']['token'] = security::generatetoken();
-            $_SESSION['ploopi']['tokens'][$_SESSION['ploopi']['token']] = time();
+            self::_settoken();
         }
 
 
@@ -1445,8 +1631,15 @@ abstract class loader
 
             if ($_SESSION['ploopi']['connected'])
             {
-                // Vérification de la validité du jeton anti-CSRF
-                self::requiretoken();
+                /**
+                 * Vérification de la validité du jeton anti-CSRF.
+                 *
+                 * Un webservice appelé avec un identifiant et un mot de passe, vérifiés à
+                 * l'instant, n'a pas de jeton à présenter et n'en a pas besoin : la requête
+                 * ne doit rien au cookie de session (self::loginrequete). Sans cette
+                 * dispense, tout appel ainsi identifié s'arrêtait sur « Jeton absent ».
+                 */
+                if (!(self::$script == 'webservice' && self::$booLoginRequete)) self::requiretoken();
 
                 if (isset($_REQUEST['ploopi_mainmenu']) && is_numeric($_REQUEST['ploopi_mainmenu']))
                     $ploopi_mainmenu = $_REQUEST['ploopi_mainmenu'];
@@ -1498,13 +1691,18 @@ abstract class loader
                     // SWITCH WORKSPACE
                     ///////////////////////////////////////////////////////////////////////////
 
-                    // Traitement d'un car particulier lié au détachement d'un utilisateur à l'espace qu'il consulte
-                    if (!isset($_SESSION['ploopi']['workspaces'][$_SESSION['ploopi']['backoffice']['workspaceid']]))
+                    // Traitement d'un cas particulier lié au détachement d'un utilisateur à l'espace qu'il consulte
+                    // (['workspaces'] contient tous les espaces du domaine, ['adminlevel'] ceux de l'utilisateur)
+                    if (!isset($_SESSION['ploopi']['workspaces'][$_SESSION['ploopi']['backoffice']['workspaceid']]['adminlevel']) && !empty($_SESSION['ploopi']['workspaces_allowed']))
                     {
-                        $ploopi_workspaceid = $_SESSION['ploopi']['hosts']['backoffice'][0];
+                        $ploopi_workspaceid = $_SESSION['ploopi']['workspaces_allowed'][0];
                     }
 
-                    if (isset($_REQUEST['ploopi_switch_workspace']) || (isset($ploopi_workspaceid) && $_SESSION['ploopi']['backoffice']['workspaceid'] != $ploopi_workspaceid && isset($_SESSION['ploopi']['workspaces'][$ploopi_workspaceid]['adminlevel']) && $_SESSION['ploopi']['workspaces'][$ploopi_workspaceid]['backoffice'])) // new group selected
+                    // Changement d'espace, ou retour à l'accueil de l'espace courant (ploopi_switch_workspace) :
+                    // dans les deux cas, un espace de l'utilisateur seulement
+                    if (isset($ploopi_workspaceid)
+                        && isset($_SESSION['ploopi']['workspaces'][$ploopi_workspaceid]['adminlevel']) && $_SESSION['ploopi']['workspaces'][$ploopi_workspaceid]['backoffice']
+                        && (isset($_REQUEST['ploopi_switch_workspace']) || $_SESSION['ploopi']['backoffice']['workspaceid'] != $ploopi_workspaceid)) // new group selected
                     {
                         $_SESSION['ploopi']['mainmenu'] = _PLOOPI_MENU_WORKSPACES;
                         $_SESSION['ploopi']['backoffice']['workspaceid'] = $ploopi_workspaceid;
@@ -1612,8 +1810,6 @@ abstract class loader
                     $_SESSION['ploopi']['token']
                 );
 
-                self::_purgetokens();
-
             } else {
                 $_SESSION['ploopi']['env'] = sprintf(
                     "%s/%s/%s/%s",
@@ -1647,10 +1843,6 @@ abstract class loader
                     $_SESSION['ploopi']['action'],
                     $_SESSION['ploopi']['token']
                 );
-
-                // Un jeton est émis à chaque page : sans purge, ils
-                // s'accumuleraient en session et ne périmeraient jamais.
-                self::_purgetokens();
             }
         }
 
@@ -1769,8 +1961,6 @@ abstract class loader
             echo "<html><body><div style=\"text-align:center;\"><br /><br /><h1>Erreur de sécurité</h1>reconnectez vous ou fermez votre navigateur ou contactez l'administrateur système<br /><br /><b>erreur : $ploopi_errornum</b><br /><br /><a href=\"admin.php\">continuer</a></div></body></html>";
             system::kill();
         }
-
-        $_SESSION['ploopi']['uri'] = (empty($_SERVER['QUERY_STRING'])) ? '' : "admin.php?{$_SERVER['QUERY_STRING']}";
     }
 
     /**
@@ -1826,6 +2016,63 @@ abstract class loader
     }
 
     /**
+     * Indique si la requête en cours s'est authentifiée elle-même, par un identifiant et
+     * un mot de passe vérifiés à l'instant.
+     *
+     * Une telle requête ne doit rien au cookie de session : elle ne peut pas avoir été
+     * forgée par un autre site à l'insu de l'utilisateur. Un webservice s'en sert pour
+     * dispenser de jeton anti-CSRF le client qui s'identifie à chaque appel.
+     *
+     * @return boolean true si la session vient d'être ouverte par cette requête
+     */
+
+    public static function loginrequete()
+    {
+        return self::$booLoginRequete;
+    }
+
+    /**
+     * Demande émise par un autre site, d'après Sec-Fetch-Site ou à défaut Origin, que le
+     * navigateur pose lui-même. Sans l'un ni l'autre (client hors navigateur), la demande
+     * n'est pas tenue pour étrangère.
+     *
+     * @return boolean true si la demande vient d'un autre site
+     */
+
+    public static function requeteetrangere()
+    {
+        $strSite = isset($_SERVER['HTTP_SEC_FETCH_SITE']) ? strtolower(trim($_SERVER['HTTP_SEC_FETCH_SITE'])) : '';
+
+        if ($strSite !== '') return $strSite === 'cross-site';
+
+        if (!empty($_SERVER['HTTP_ORIGIN']))
+        {
+            $strOrigine = strtolower((string) parse_url($_SERVER['HTTP_ORIGIN'], PHP_URL_HOST));
+            $strHote = strtolower(preg_replace('@:\d+$@', '', isset($_SERVER['HTTP_HOST']) ? (string) $_SERVER['HTTP_HOST'] : ''));
+            return $strOrigine === '' || $strOrigine !== $strHote;
+        }
+
+        return false;
+    }
+
+    /**
+     * Demande de connexion émise par un autre site, ignorée. Le formulaire de connexion ne
+     * porte pas de jeton ; on s'appuie sur Sec-Fetch-Site, ou à défaut sur Origin, que le
+     * navigateur pose lui-même. Sans l'un ni l'autre (client hors navigateur), rien n'est refusé.
+     *
+     * @return boolean true si la demande vient d'un autre site et doit être ignorée
+     */
+
+    private static function _loginetranger()
+    {
+        $booEtranger = self::requeteetrangere();
+
+        if ($booEtranger) error::syslog(LOG_WARNING, 'Connexion refusée : demande émise par un autre site');
+
+        return $booEtranger;
+    }
+
+    /**
      * Chargement très simplifié de l'environnement Ploopi.
      *
      * @package ploopi
@@ -1837,7 +2084,14 @@ abstract class loader
 
     public static function startlight()
     {
+        // Identité transmise par le portail SSO et état du compte relus, comme pour index-quick.php
+        auth::checkproxysession();
+        self::_checkaccount(false);
+
         if (self::$initsession) self::_get_workspaces();
+
+        // Mode et espace imposés ci-dessous, sans contrôle d'appartenance : pour cette requête seulement
+        context::impose();
 
         switch(self::$script)
         {

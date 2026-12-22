@@ -49,7 +49,12 @@ include_once './modules/planning/classes/class_planning_event_detail.php';
 class planning_event extends ploopi\data_object
 {
 
-    private $arrDetail;
+    /**
+     * Nombre maximal d'occurrences d'un événement périodique : au-delà, l'événement est refusé
+     */
+    const MAX_OCCURRENCES = 1000;
+
+    private $arrDetails;
     private $arrResource;
 
     /**
@@ -64,7 +69,7 @@ class planning_event extends ploopi\data_object
             'ploopi_mod_planning_event',
             'id');
 
-        $this->arrDetail = array();
+        $this->arrDetails = array();
 
         $this->initresources();
     }
@@ -72,7 +77,7 @@ class planning_event extends ploopi\data_object
     /**
      * Enregistre l'événement
      *
-     * @return int id de la ressource
+     * @return int id de la ressource, false si l'événement n'a pas été enregistré
      */
 
     public function save()
@@ -80,8 +85,13 @@ class planning_event extends ploopi\data_object
 
         if ($this->new)
         {
+            // Refus avant toute écriture : jamais d'événement tronqué
+            if ($this->hastoomanyoccurrences()) return false;
+
             $this->fields['timestp_request'] = ploopi\date::createtimestamp();
-            parent::save();
+
+            // Sans événement enregistré, pas de détails : ils se rattacheraient à un autre
+            if (parent::save() === false) return false;
 
             // Si il faut enregistrer des "event_detail"
             if (!empty($this->arrDetails))
@@ -185,6 +195,33 @@ class planning_event extends ploopi\data_object
 
 
         return($this->fields['id']);
+    }
+
+    /**
+     * Indique si la périodicité demandée dépasse le nombre d'occurrences admis (MAX_OCCURRENCES,
+     * première date comprise). La date de fin vient du formulaire.
+     *
+     * @return boolean true si l'événement est à refuser
+     */
+    public function hastoomanyoccurrences()
+    {
+        if (empty($this->fields['periodicity']) || empty($this->arrDetails['periodicity_end_date'])) return false;
+
+        // Durée de la période, en jours et en mois (mêmes règles que save())
+        switch ($this->fields['periodicity'])
+        {
+            case 'day': $intDays = 1; $intMonths = 0; break;
+            case 'week': $intDays = 7; $intMonths = 0; break;
+            case 'month': $intDays = 0; $intMonths = 1; break;
+            case 'year': $intDays = 0; $intMonths = 12; break;
+            default: return false;
+        }
+
+        $intBegin = ploopi\date::timestamp2unixtimestamp(ploopi\date::local2timestamp($this->arrDetails['timestp_begin_d'], sprintf("%02d:%02d:00", $this->arrDetails['timestp_begin_h'], $this->arrDetails['timestp_begin_m'])));
+        $intPeriodEnd = ploopi\date::timestamp2unixtimestamp(substr(ploopi\date::local2timestamp($this->arrDetails['periodicity_end_date']), 0, 8).'235959');
+
+        // La première occurrence en trop commence-t-elle avant la fin de la période ?
+        return mktime(date('G', $intBegin), (int) date('i', $intBegin), (int) date('s', $intBegin), date('n', $intBegin) + $intMonths * self::MAX_OCCURRENCES, date('j', $intBegin) + $intDays * self::MAX_OCCURRENCES, date('Y', $intBegin)) < $intPeriodEnd;
     }
 
     /**

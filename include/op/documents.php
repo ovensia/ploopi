@@ -113,17 +113,20 @@ switch($ploopi_op)
                 if (!isset($documentsfile->fields['s3_bucket']) || $documentsfile->fields['s3_bucket']=='') {
 
                     if (file_exists($documentsfile->getfilepath()) && is_writeable($zip_path)) {
-                        $zip_filename = $documentsfile->fields['name'] . '.zip';
+                        // Le nom du document ne compose aucun chemin
+                        $zip_entryname = ploopi\documentsfile::cleanname($documentsfile->fields['name']);
+                        if ($zip_entryname === '') $zip_entryname = 'document';
+                        $zip_filename = $zip_entryname . '.zip';
+                        $zip_diskpath = $zip_path . _PLOOPI_SEP . 'archive.zip';
 
                         $objZip = new ZipArchive();
-                        if ($objZip->open($zip_path . _PLOOPI_SEP . $zip_filename, ZIPARCHIVE::CREATE) === TRUE) {
-                            // Entrée sans « / » initial : un chemin absolu, signalé ou retiré à l'extraction
-                            $objZip->addFile($documentsfile->getfilepath(), $documentsfile->fields['name']);
+                        if ($objZip->open($zip_diskpath, ZIPARCHIVE::CREATE) === TRUE) {
+                            $objZip->addFile($documentsfile->getfilepath(), $zip_entryname);
                             $objZip->close();
                         }
 
                         // Téléchargement du fichier zip
-                        ploopi\fs::downloadfile($zip_path . _PLOOPI_SEP . $zip_filename, $zip_filename, true, true, false);
+                        ploopi\fs::downloadfile($zip_diskpath, $zip_filename, true, true, false);
 
                         // Suppression du dossier temporaire
                         if (isset($zip_path) && is_dir($zip_path)) ploopi\fs::deletedir($zip_path);
@@ -134,22 +137,24 @@ switch($ploopi_op)
                 } else{
 
                     if (ploopi\fs_s3::file_exists($documentsfile->getfilepath()) && is_writeable($zip_path)) {
-                        $zip_filename = $documentsfile->fields['name'] . '.zip';
+                        $zip_entryname = ploopi\documentsfile::cleanname($documentsfile->fields['name']);
+                        if ($zip_entryname === '') $zip_entryname = 'document';
+                        $zip_filename = $zip_entryname . '.zip';
+                        $zip_diskpath = $zip_path . _PLOOPI_SEP . 'archive.zip';
                         // Copie locale dans le dossier temporaire, supprimé après envoi : elle était
                         // écrite dans le dossier courant (la racine web), sous le nom du document
                         $tmp_filepath = $zip_path._PLOOPI_SEP.'document.tmp';
 
                         ploopi\fs_s3::downloadfilelocally($documentsfile->fields['s3_bucket'], "{$documentsfile->fields['id']}.{$documentsfile->fields['extension']}", $tmp_filepath);
 
-
                         $objZip = new ZipArchive();
-                        if ($objZip->open($zip_path . _PLOOPI_SEP . $zip_filename, ZIPARCHIVE::CREATE) === TRUE) {
-                            $objZip->addFile($tmp_filepath, $documentsfile->fields['name']);
+                        if ($objZip->open($zip_diskpath, ZIPARCHIVE::CREATE) === TRUE) {
+                            $objZip->addFile($tmp_filepath, $zip_entryname);
                             $objZip->close();
                         }
 
                         // Téléchargement du fichier zip
-                        ploopi\fs::downloadfile($zip_path . _PLOOPI_SEP . $zip_filename, $zip_filename, true, true, false);
+                        ploopi\fs::downloadfile($zip_diskpath, $zip_filename, true, true, false);
 
                         // Suppression du dossier temporaire
                         if (isset($zip_path) && is_dir($zip_path)) ploopi\fs::deletedir($zip_path);
@@ -170,18 +175,29 @@ switch($ploopi_op)
         $documentsfolder = new ploopi\documentsfolder();
         $documentsfolder_parent = new ploopi\documentsfolder();
 
-        // Contrôle currentfolder
-        if (!isset($_GET['currentfolder']) || !$documentsfolder_parent->openmd5($_GET['currentfolder'])) ploopi\system::kill();
         // Contrôle id instance
         if (!isset($_GET['documents_id']) || !isset($_SESSION['documents'][$_GET['documents_id']])) ploopi\system::kill();
+        // Contrôle currentfolder : dossier du contexte courant
+        if (!isset($_GET['currentfolder']) || !$documentsfolder_parent->openmd5($_GET['currentfolder']) || !ploopi\documents::incontext($documentsfolder_parent, $_GET['documents_id'])) ploopi\system::kill();
 
-        $currentfolder = $_GET['currentfolder'];
+        $currentfolder = rawurlencode($_GET['currentfolder']);
         $documents_id = $_GET['documents_id'];
+
+        // Droits donnés par le module à l'ouverture du contexte
+        if (!ploopi\documents::isrightallowed($documents_id, empty($_GET['documentsfolder_id']) ? 'FOLDER_CREATE' : 'FOLDER_MODIFY')) ploopi\system::kill();
 
         if (!empty($_GET['documentsfolder_id']))
         {
-            $documentsfolder->openmd5($_GET['documentsfolder_id']);
-            $documentsfolder->setvalues($_POST,'documentsfolder_');
+            // Le dossier modifié doit appartenir au contexte courant : openmd5() ne vérifie
+            // que son existence.
+            if (!$documentsfolder->openmd5($_GET['documentsfolder_id']) || !ploopi\documents::incontext($documentsfolder, $documents_id)) ploopi\system::kill();
+
+            // Un dossier « système » (créé par le module) ou la racine ne se modifient pas depuis le navigateur
+            if (!empty($documentsfolder->fields['system']) || empty($documentsfolder->fields['id_folder'])) ploopi\system::kill();
+
+            // Seul le libellé est modifiable par le client ; id_folder, parents et le
+            // triplet de contexte ne doivent jamais venir du POST (setvalues les accepterait).
+            if (isset($_POST['documentsfolder_name'])) $documentsfolder->fields['name'] = $_POST['documentsfolder_name'];
 
             if (isset($_POST['fck_documentsfolder_description']))
                 $documentsfolder->fields['description'] = ploopi\str::htmlpurifier($_POST['fck_documentsfolder_description']);
@@ -190,7 +206,8 @@ switch($ploopi_op)
         }
         else // new folder
         {
-            $documentsfolder->setvalues($_POST,'documentsfolder_');
+            $documentsfolder->init_description();
+            if (isset($_POST['documentsfolder_name'])) $documentsfolder->fields['name'] = $_POST['documentsfolder_name'];
             if (isset($_POST['fck_documentsfolder_description']))
                 $documentsfolder->fields['description'] = ploopi\str::htmlpurifier($_POST['fck_documentsfolder_description']);
 
@@ -207,7 +224,7 @@ switch($ploopi_op)
         }
         ?>
         <script type="text/javascript" nonce="<?php echo ploopi\csp::nonce(); ?>">
-            window.parent.ploopi.documents.browser('<?php echo ploopi\crypt::queryencode("ploopi_op=documents_browser&currentfolder={$currentfolder}&documents_id={$documents_id}"); ?>', '<?php echo ploopi\str::htmlentities($documents_id); ?>');
+            window.parent.ploopi.documents.browser('<?php echo ploopi\crypt::queryencode("ploopi_op=documents_browser&currentfolder={$currentfolder}&documents_id=".rawurlencode($documents_id)); ?>', '<?php echo ploopi\str::htmlentities($documents_id); ?>');
             window.parent.ploopi.popup.hide('ploopi_documents_openfolder_popup');
         </script>
         <?php
@@ -216,8 +233,8 @@ switch($ploopi_op)
 
     case 'documents_openfolder':
 
-        if (empty($_GET['currentfolder'])) return;
-        if (empty($_GET['documents_id'])) return;
+        if (empty($_GET['currentfolder']) || !is_string($_GET['currentfolder'])) return;
+        if (empty($_GET['documents_id']) || !ploopi\documents::isrightallowed($_GET['documents_id'], empty($_GET['documentsfolder_id']) ? 'FOLDER_CREATE' : 'FOLDER_MODIFY')) return;
 
         ob_start();
         $documentsfolder = new ploopi\documentsfolder();
@@ -230,12 +247,13 @@ switch($ploopi_op)
         }
         else
         {
-            $documentsfolder->openmd5($_GET['documentsfolder_id']);
+            if (!$documentsfolder->openmd5($_GET['documentsfolder_id']) || !ploopi\documents::incontext($documentsfolder, $_GET['documents_id'])) ploopi\system::kill();
             $title = "Modification du Dossier";
         }
 
-        $url = "admin-light.php?ploopi_op=documents_savefolder&currentfolder={$_GET['currentfolder']}&documents_id={$_GET['documents_id']}";
-        if (!empty($_GET['documentsfolder_id'])) $url .= "&documentsfolder_id={$_GET['documentsfolder_id']}";
+        // Valeurs encodées
+        $url = 'admin-light.php?ploopi_op=documents_savefolder&currentfolder='.rawurlencode($_GET['currentfolder']).'&documents_id='.rawurlencode($_GET['documents_id']);
+        if (!empty($_GET['documentsfolder_id'])) $url .= '&documentsfolder_id='.rawurlencode($_GET['documentsfolder_id']);
 
         ?>
         <form id="documents_folderform" action="<?php echo ploopi\crypt::urlencode($url); ?>" method="post" target="documents_folderform_iframe" enctype="multipart/form-data">
@@ -269,13 +287,15 @@ switch($ploopi_op)
     case 'documents_savemultiplefile':
         $documentsfolder = new ploopi\documentsfolder();
 
-        // Contrôle currentfolder
-        if (!isset($_GET['currentfolder']) || !$documentsfolder->openmd5($_GET['currentfolder'])) ploopi\system::kill();
         // Contrôle id instance
         if (!isset($_GET['documents_id']) || !isset($_SESSION['documents'][$_GET['documents_id']])) ploopi\system::kill();
+        // Contrôle currentfolder : dossier du contexte courant
+        if (!isset($_GET['currentfolder']) || !$documentsfolder->openmd5($_GET['currentfolder']) || !ploopi\documents::incontext($documentsfolder, $_GET['documents_id'])) ploopi\system::kill();
 
-        $currentfolder = $_GET['currentfolder'];
+        $currentfolder = rawurlencode($_GET['currentfolder']);
         $documents_id = $_GET['documents_id'];
+
+        if (!ploopi\documents::isrightallowed($documents_id, 'DOCUMENT_CREATE')) ploopi\system::kill();
 
         // Fichiers fournis?
         if (!empty($_FILES['documentsfile_files']['name']))
@@ -304,7 +324,7 @@ switch($ploopi_op)
 
         ?>
         <script type="text/javascript" nonce="<?php echo ploopi\csp::nonce(); ?>">
-            window.parent.ploopi.documents.browser('<?php echo ploopi\crypt::queryencode("ploopi_op=documents_browser&currentfolder={$currentfolder}&documents_id={$documents_id}"); ?>', '<?php echo ploopi\str::htmlentities($documents_id); ?>');
+            window.parent.ploopi.documents.browser('<?php echo ploopi\crypt::queryencode("ploopi_op=documents_browser&currentfolder={$currentfolder}&documents_id=".rawurlencode($documents_id)); ?>', '<?php echo ploopi\str::htmlentities($documents_id); ?>');
             window.parent.ploopi.popup.hide('ploopi_documents_openfile_popup');
         </script>
         <?php
@@ -316,20 +336,29 @@ switch($ploopi_op)
         $documentsfile = new ploopi\documentsfile();
         $documentsfolder = new ploopi\documentsfolder();
 
-        // Contrôle currentfolder
-        if (!isset($_GET['currentfolder']) || !$documentsfolder->openmd5($_GET['currentfolder'])) ploopi\system::kill();
         // Contrôle id instance
         if (!isset($_GET['documents_id']) || !isset($_SESSION['documents'][$_GET['documents_id']])) ploopi\system::kill();
+        // Contrôle currentfolder : dossier du contexte courant
+        if (!isset($_GET['currentfolder']) || !$documentsfolder->openmd5($_GET['currentfolder']) || !ploopi\documents::incontext($documentsfolder, $_GET['documents_id'])) ploopi\system::kill();
 
-        $currentfolder = $_GET['currentfolder'];
         $documents_id = $_GET['documents_id'];
 
+        if (!ploopi\documents::isrightallowed($documents_id, empty($_GET['documentsfile_id']) ? 'DOCUMENT_CREATE' : 'DOCUMENT_MODIFY')) ploopi\system::kill();
 
         // Modification
         if (!empty($_GET['documentsfile_id'])) {
-            if (!$documentsfile->openmd5($_GET['documentsfile_id']) || !ploopi\documents::isallowed($documentsfile)) ploopi\system::kill();
+            if (!$documentsfile->openmd5($_GET['documentsfile_id']) || !ploopi\documents::incontext($documentsfile, $documents_id)) ploopi\system::kill();
             $documentsfile->fields['id_folder'] = $documentsfolder->fields['id'];
-            $documentsfile->setvalues($_POST,'documentsfile_');
+            // Champs du formulaire seulement : setvalues() reprendrait tout le POST (triplet de contexte, s3_bucket…)
+            foreach(array('name', 'label', 'ref', 'timestp_file') as $strChamp) if (isset($_POST["documentsfile_{$strChamp}"])) $documentsfile->fields[$strChamp] = $_POST["documentsfile_{$strChamp}"];
+
+            // Déplacement : vers un dossier du même contexte seulement
+            if (!empty($_POST['documentsfile_id_folder']))
+            {
+                $objCible = new ploopi\documentsfolder();
+                if (!$objCible->open((int) $_POST['documentsfile_id_folder']) || !ploopi\documents::incontext($objCible, $documents_id)) ploopi\system::kill();
+                $documentsfile->fields['id_folder'] = $objCible->fields['id'];
+            }
 
             if (isset($_POST['fck_documentsfile_description']))
                 $documentsfile->fields['description'] = ploopi\str::htmlpurifier($_POST['fck_documentsfile_description']);
@@ -354,7 +383,7 @@ switch($ploopi_op)
                 for($i = 0; $i < 100; $i++) {
                     if (!empty($_FILES['documentsfile_file'.$i]['tmp_name'])) {
                         $documentsfile = new ploopi\documentsfile();
-                        $documentsfile->setvalues($_POST,'documentsfile_');
+                        foreach(array('label', 'ref', 'timestp_file') as $strChamp) if (isset($_POST["documentsfile_{$strChamp}"])) $documentsfile->fields[$strChamp] = $_POST["documentsfile_{$strChamp}"];
                         if (isset($_POST['fck_documentsfile_description'])) $documentsfile->fields['description'] = ploopi\str::htmlpurifier($_POST['fck_documentsfile_description']);
                         if (isset($documentsfile->fields['timestp_file'])) $documentsfile->fields['timestp_file'] = sprintf("%014s", preg_replace('@[^0-9]@', '', $documentsfile->fields['timestp_file']));
 
@@ -409,7 +438,7 @@ switch($ploopi_op)
                 // Mise à jour du navigateur
                 else {
                     ?>
-                    window.parent.ploopi.documents.browser('<?php echo ploopi\crypt::queryencode("ploopi_op=documents_browser&currentfolder={$currentfolder}&documents_id={$documents_id}"); ?>', '<?php echo ploopi\str::htmlentities($documents_id); ?>');
+                    window.parent.ploopi.documents.browser('<?php echo ploopi\crypt::queryencode("ploopi_op=documents_browser&currentfolder={$currentfolder}&documents_id=".rawurlencode($documents_id)); ?>', '<?php echo ploopi\str::htmlentities($documents_id); ?>');
                     <?php
                 }
                 ?>
@@ -425,10 +454,10 @@ switch($ploopi_op)
     case 'documents_addmultiplefiles':
         ob_start();
 
-        if (empty($_GET['currentfolder'])) return;
-        if (empty($_GET['documents_id'])) return;
+        if (empty($_GET['currentfolder']) || !is_string($_GET['currentfolder'])) return;
+        if (empty($_GET['documents_id']) || !ploopi\documents::isrightallowed($_GET['documents_id'], 'DOCUMENT_CREATE')) return;
 
-        $url = "admin-light.php?ploopi_op=documents_savemultiplefile&currentfolder={$_GET['currentfolder']}&documents_id={$_GET['documents_id']}";
+        $url = 'admin-light.php?ploopi_op=documents_savemultiplefile&currentfolder='.rawurlencode($_GET['currentfolder']).'&documents_id='.rawurlencode($_GET['documents_id']);
         ?>
         <form id="documents_folderform" action="<?php echo ploopi\crypt::urlencode($url); ?>" method="post" target="documents_fileform_iframe" enctype="multipart/form-data">
         <div class="ploopi_form">
@@ -457,8 +486,8 @@ switch($ploopi_op)
         ob_start();
         $documentsfile = new ploopi\documentsfile();
 
-        if (empty($_GET['currentfolder'])) return;
-        if (empty($_GET['documents_id'])) return;
+        if (empty($_GET['currentfolder']) || !is_string($_GET['currentfolder'])) return;
+        if (empty($_GET['documents_id']) || !ploopi\documents::isrightallowed($_GET['documents_id'], empty($_GET['documentsfile_id']) ? 'DOCUMENT_CREATE' : 'DOCUMENT_MODIFY')) return;
 
         if (empty($_GET['documentsfile_id']))
         {
@@ -468,14 +497,14 @@ switch($ploopi_op)
         }
         else
         {
-            if (!$documentsfile->openmd5($_GET['documentsfile_id']) || !ploopi\documents::isallowed($documentsfile)) ploopi\system::kill();
+            if (!$documentsfile->openmd5($_GET['documentsfile_id']) || !ploopi\documents::incontext($documentsfile, $_GET['documents_id'])) ploopi\system::kill();
             $title = "Modification du Fichier";
         }
 
         //$ldate = ($documentsfile->fields['timestp_file']!=0 && $documentsfile->fields['timestp_file']!='') ? ploopi\date::timestamp2local($documentsfile->fields['timestp_file']) : array('date' => '');
 
-        $url = "admin-light.php?ploopi_op=documents_savefile&currentfolder={$_GET['currentfolder']}&documents_id={$_GET['documents_id']}";
-        if (!empty($_GET['documentsfile_id'])) $url .= "&documentsfile_id={$_GET['documentsfile_id']}";
+        $url = 'admin-light.php?ploopi_op=documents_savefile&currentfolder='.rawurlencode($_GET['currentfolder']).'&documents_id='.rawurlencode($_GET['documents_id']);
+        if (!empty($_GET['documentsfile_id'])) $url .= '&documentsfile_id='.rawurlencode($_GET['documentsfile_id']);
         if (isset($_GET['selectfile'])) $url .= "&selectfile";
 
         /**
@@ -490,7 +519,7 @@ switch($ploopi_op)
             'data-mode' => isset($_GET['selectfile']) && isset($_SESSION['documents'][$documents_id]['mode']) ? $_SESSION['documents'][$documents_id]['mode'] : '',
             'data-target' => isset($_SESSION['documents'][$documents_id]['target']) ? $_SESSION['documents'][$documents_id]['target'] : '',
             'data-download' => ploopi\crypt::urlencode("admin-light.php?ploopi_op=documents_downloadfile"),
-            'data-query' => ploopi\crypt::queryencode("ploopi_op=documents_browser&currentfolder={$_GET['currentfolder']}&documents_id={$documents_id}"),
+            'data-query' => ploopi\crypt::queryencode('ploopi_op=documents_browser&currentfolder='.rawurlencode($_GET['currentfolder']).'&documents_id='.rawurlencode($documents_id)),
             'data-documents-id' => $documents_id,
             'data-filesize' => 50000000,
         );
@@ -582,13 +611,14 @@ switch($ploopi_op)
 
     case 'documents_deletefile':
         // Vérification de l'id de l'instance
-        if (!isset($_REQUEST['documents_id'])) return;
+        if (!isset($_REQUEST['documents_id']) || !is_string($_REQUEST['documents_id'])) return;
 
-        if (!isset($_GET['currentfolder'])) return;
+        if (!isset($_GET['currentfolder']) || !is_string($_GET['currentfolder'])) return;
 
         $documentsfile = new ploopi\documentsfile();
 
-        if (!empty($_GET['documentsfile_id']) && $documentsfile->openmd5($_GET['documentsfile_id']) && ploopi\documents::isallowed($documentsfile))
+        if (!empty($_GET['documentsfile_id']) && ploopi\documents::isrightallowed($_REQUEST['documents_id'], 'DOCUMENT_DELETE')
+            && $documentsfile->openmd5($_GET['documentsfile_id']) && ploopi\documents::incontext($documentsfile, $_REQUEST['documents_id']))
         {
             $documentsfile->delete();
 
@@ -596,24 +626,27 @@ switch($ploopi_op)
             if (!empty($_SESSION['documents'][$_REQUEST['documents_id']]['callback_func'])) $_SESSION['documents'][$_REQUEST['documents_id']]['callback_func']('deletefile', $documentsfile, true);
         }
 
-        ploopi\output::redirect("admin.php?ploopi_op=documents_browser&currentfolder={$_GET['currentfolder']}&documents_id={$_REQUEST['documents_id']}");
+        ploopi\output::redirect('admin.php?ploopi_op=documents_browser&currentfolder='.rawurlencode($_GET['currentfolder']).'&documents_id='.rawurlencode($_REQUEST['documents_id']));
     break;
 
     case 'documents_deletefolder':
         // Vérification de l'id de l'instance
-        if (!isset($_REQUEST['documents_id'])) return;
+        if (!isset($_REQUEST['documents_id']) || !is_string($_REQUEST['documents_id'])) return;
 
-        if (!isset($_GET['currentfolder'])) return;
+        if (!isset($_GET['currentfolder']) || !is_string($_GET['currentfolder'])) return;
 
         $documentsfolder = new ploopi\documentsfolder();
 
-        if (!empty($_GET['documentsfolder_id']) && $documentsfolder->openmd5($_GET['documentsfolder_id']) && ploopi\documents::isallowed($documentsfolder))
+        if (!empty($_GET['documentsfolder_id']) && ploopi\documents::isrightallowed($_REQUEST['documents_id'], 'FOLDER_DELETE')
+            && $documentsfolder->openmd5($_GET['documentsfolder_id']) && ploopi\documents::incontext($documentsfolder, $_REQUEST['documents_id'])
+            // Ni la racine, ni un dossier « système » : le navigateur ne le propose pas
+            && empty($documentsfolder->fields['system']) && !empty($documentsfolder->fields['id_folder']))
         {
             $documentsfolder->delete();
 
             if (!empty($_SESSION['documents'][$_REQUEST['documents_id']]['callback_inc'])) include_once $_SESSION['documents'][$_REQUEST['documents_id']]['callback_inc'];
             if (!empty($_SESSION['documents'][$_REQUEST['documents_id']]['callback_func'])) $_SESSION['documents'][$_REQUEST['documents_id']]['callback_func']('deletefolder', $documentsfolder, true);
         }
-        ploopi\output::redirect("admin.php?ploopi_op=documents_browser&currentfolder={$_GET['currentfolder']}&documents_id={$_REQUEST['documents_id']}");
+        ploopi\output::redirect('admin.php?ploopi_op=documents_browser&currentfolder='.rawurlencode($_GET['currentfolder']).'&documents_id='.rawurlencode($_REQUEST['documents_id']));
     break;
 }

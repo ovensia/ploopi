@@ -77,6 +77,23 @@ class auth_proxy
     }
 
     /**
+     * Renvoie l'URL de déconnexion du Reverse Proxy SSO déclarée par l'administrateur.
+     *
+     * Seuls les schémas http(s) sont acceptés : la valeur alimente une redirection
+     * sortante.
+     *
+     * @return string URL, chaîne vide si aucune URL exploitable n'est déclarée
+     */
+    public static function getlogouturl()
+    {
+        $arrConfig = self::getconfig();
+
+        $strUrl = is_string($arrConfig['logout_url']) ? trim($arrConfig['logout_url']) : '';
+
+        return preg_match('@^https?://[^\s]+$@i', $strUrl) ? $strUrl : '';
+    }
+
+    /**
      * Lit une valeur d'identité dans les entêtes HTTP de la requête courante.
      *
      * Le nom de l'entête est normalisé selon la convention CGI : les tirets
@@ -148,7 +165,11 @@ class auth_proxy
      * Trois formes de règle sont acceptées :
      * - une adresse exacte             : 10.20.129.131
      * - une notation CIDR              : 10.20.129.0/24
-     * - un préfixe avec joker          : 10.20.129.*
+     * - un préfixe avec joker          : 10.20.129.* (ou 10.20.*.*)
+     *
+     * Le joker ne remplace que des octets entiers en fin d'adresse : une règle
+     * comme 10.*.0.1 désignerait sinon l'intervalle 10.0.0.1 - 10.255.0.1, bien plus
+     * large que ce qu'elle laisse lire. Une règle mal formée est refusée et journalisée.
      *
      * @param string $strIp adresse à tester
      * @param string $strRule règle
@@ -184,8 +205,13 @@ class auth_proxy
             return ($intIp & $intMask) === ($intSubnet & $intMask);
         }
 
-        // Préfixe avec joker
+        // Préfixe avec joker : octets entiers, en fin de règle seulement
         if (strpos($strRule, '*') !== false) {
+            if (!preg_match('/^(\d{1,3}\.){1,3}\*(\.\*)*$/D', $strRule) || substr_count($strRule, '.') != 3) {
+                error::syslog(LOG_ERR, "SSO (Reverse Proxy) : règle d'adresse « {$strRule} » ignorée (joker accepté en fin de règle seulement, par exemple 10.20.129.*)");
+                return false;
+            }
+
             $intStart = ip2long(str_replace('*', '0', $strRule));
             $intEnd = ip2long(str_replace('*', '255', $strRule));
 

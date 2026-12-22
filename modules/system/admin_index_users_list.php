@@ -58,7 +58,7 @@ if (!isset($arrFilter['ploopi_email'])) $arrFilter['ploopi_email'] = '';
 if (!isset($arrFilter['ploopi_last_connection_1'])) $arrFilter['ploopi_last_connection_1'] = '';
 if (!isset($arrFilter['ploopi_last_connection_2'])) $arrFilter['ploopi_last_connection_2'] = '';
 
-$_SESSION['system']['directoryform'] = $arrFilter;
+ploopi\session::set(array('system', 'directoryform'), $arrFilter);
 
 // Filtre vide ?
 if (trim(implode('', $arrFilter)) != '') $alphaTabItem = 99; // tous
@@ -294,15 +294,24 @@ if ($intNbRep > 2000)
 }
 else
 {
-    while ($fields = ploopi\db::get()->fetchrow($result))
+    // Modifier, supprimer et détacher suivent les mêmes règles que les opérations
+    // (system_user_isadministrable, system_user_isdetachable)
+    $arrListRows = array();
+    while ($fields = ploopi\db::get()->fetchrow($result)) $arrListRows[] = $fields;
+    $arrMaxLevels = system_users_maxlevel(array_column($arrListRows, 'id'));
+
+    foreach($arrListRows as $fields)
     {
+        $booBelow = $arrMaxLevels[$fields['id']] <= $_SESSION['ploopi']['adminlevel'];
+        $booCan = $booBelow || $fields['id'] == $_SESSION['ploopi']['userid'];
+        $booDetach = $_SESSION['system']['level'] == _SYSTEM_WORKSPACES ? $_SESSION['ploopi']['adminlevel'] >= $fields['adminlevel'] : $booBelow;
+
         $user->fields['id'] = $fields['id'];
         $groups = $user->getgroups();
         $currentgroup = current($groups);
 
-        $action = ' <a href="javascript:ploopi.confirmlink(\''.ploopi\crypt::urlencode("admin.php?op=detach_user&user_id={$fields['id']}").'\',\''._SYSTEM_MSG_CONFIRMUSERDETACH.'\')"><img src="'.$_SESSION['ploopi']['template_path'].'/img/system/btn_cut.png" title="'._SYSTEM_TITLE_USERDETACH.'"></a>
-                    <a href="javascript:ploopi.confirmlink(\''.ploopi\crypt::urlencode("admin.php?op=delete_user&user_id={$fields['id']}").'\',\''._SYSTEM_MSG_CONFIRMUSERDELETE.'\')"><img src="'.$_SESSION['ploopi']['template_path'].'/img/system/btn_delete.png" title="'._SYSTEM_LABEL_DELETE.'"></a>
-                    ';
+        $action = !$booDetach ? '' : ' <a href="javascript:ploopi.confirmlink(\''.ploopi\crypt::urlencode("admin.php?op=detach_user&user_id={$fields['id']}").'\',\''._SYSTEM_MSG_CONFIRMUSERDETACH.'\')"><img src="'.$_SESSION['ploopi']['template_path'].'/img/system/btn_cut.png" title="'._SYSTEM_TITLE_USERDETACH.'"></a>';
+        if ($booCan) $action .= '<a href="javascript:ploopi.confirmlink(\''.ploopi\crypt::urlencode("admin.php?op=delete_user&user_id={$fields['id']}").'\',\''._SYSTEM_MSG_CONFIRMUSERDELETE.'\')"><img src="'.$_SESSION['ploopi']['template_path'].'/img/system/btn_delete.png" title="'._SYSTEM_LABEL_DELETE.'"></a>';
 
         $values[$c]['values']['name']       = array('label' => ploopi\str::htmlentities("{$fields['lastname']}, {$fields['firstname']}"));
         $values[$c]['values']['login']      = array('label' => ploopi\str::htmlentities($fields['login']));

@@ -63,6 +63,9 @@ switch($arrSearchPattern['planning_display_type'])
 
 //ploopi\output::print_r($arrSearchPattern);
 
+// Ressources des espaces vus par le module
+$arrPrintResources = planning_get_resources();
+
 // Recherche des événements
 $arrEvents = array();
 
@@ -122,6 +125,8 @@ $strGroupEventLabel = "";
             {
                 foreach($event['res']['user'] as $id_user)
                 {
+                    // Comme à l'écran : seulement les ressources des espaces vus par le module
+                    if (!isset($arrPrintResources['user'][$id_user])) continue;
                     $objUser = new ploopi\user();
                     if($objUser->open($id_user))
                     {
@@ -134,6 +139,7 @@ $strGroupEventLabel = "";
             {
                 foreach($event['res']['group'] as $id_group)
                 {
+                    if (!isset($arrPrintResources['group'][$id_group])) continue;
                     $objGroup = new ploopi\group();
                     if($objGroup->open($id_group))
                     {
@@ -142,7 +148,7 @@ $strGroupEventLabel = "";
                 }
             }
 
-            echo implode(', ', $arrWho);
+            echo ploopi\str::htmlentities(implode(', ', $arrWho));
             ?>
                 </span><br />
                 <span class="planning_event_time">De : <?php echo substr($arrEventBegin['time'], 0, 2) ?>h<?php echo substr($arrEventBegin['time'], 3, 2) ?> à <?php echo substr($arrEventEnd['time'], 0, 2) ?>h<?php echo substr($arrEventEnd['time'], 3, 2) ?></span>

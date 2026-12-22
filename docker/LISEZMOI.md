@@ -51,11 +51,19 @@ L'assistant d'installation de Ploopi s'affiche.
 | Dossier de stockage des documents | laisser **../ploopi-data** (le volume Docker `documents`) |
 | Identifiant administrateur | votre choix (ex. `admin`) |
 | Mot de passe administrateur | votre choix — **notez-le** |
+| Identifiant SSO de l'administrateur | **laisser vide** |
+| Mode d'authentification | **Ploopi classique** (le SSO est facultatif, voir ci-dessous) |
+| Adresses des courriels | facultatives ; l'adresse émettrice devient celle du compte administrateur (utile pour « mot de passe oublié ») |
 
 Suivez ensuite les écrans ; l'assistant écrit la configuration et crée les
 tables tout seul.
 
 Le **backoffice** est sur **http://localhost:8080/admin.php**.
+
+Le SSO est facultatif. Choisi à l'assistant sans fournisseur configuré, il rend le site
+inutilisable : pour l'essayer, garder « Ploopi classique » et suivre `doc/sso/keycloak.md`
+(Keycloak de développement), ou lancer `tests/docker.sh 8.5 --sso`. Raccordement réel :
+`doc/deploiement.md` § 12.
 
 Pour voir tout de suite à quoi ressemble un site Ploopi : dans le backoffice,
 *Administration → Modules*, bouton **Générer le site de démonstration** (proposé tant
@@ -180,7 +188,10 @@ une mise en ligne, utilisez `docker-compose.prod.yml` :
 - le code est **intégré à l'image** et en lecture seule pour Apache ; seuls les
   modules installés, les documents et la configuration sont dans des volumes ;
 - la base n'est joignable que par Ploopi, les mots de passe sont dans `.env`,
-  hors du dépôt ; opcache est actif.
+  hors du dépôt ; opcache est actif ;
+- Apache ne croit l'adresse du visiteur (`X-Forwarded-For`) que venant de Caddy,
+  à l'adresse fixe `172.31.250.250` (`docker/remoteip.conf`). Si ce réseau
+  `172.31.250.0/24` est déjà pris sur le serveur, changez-le dans les deux fichiers.
 
 Prérequis : un serveur avec Docker, un nom de domaine qui pointe vers lui, les
 ports 80 et 443 ouverts.
@@ -274,6 +285,12 @@ COMPOSE_FILE=docker-compose.prod.yml:docker-compose.local.yml
   **dans le conteneur**, pas celui du serveur : il ne gêne pas un Apache déjà en
   place.
 - `COMPOSE_FILE` : `docker compose` lit les deux fichiers, plus besoin de `-f`.
+
+Ploopi ne répond qu'à l'adresse saisie comme adresse publique dans l'assistant
+(et à `localhost`). Si le serveur est joint par plusieurs noms ou adresses
+(`http://192.168.1.10:8090` et `http://ploopi.bureau:8090`, par exemple), déclarez
+les autres dans `_PLOOPI_TRUSTED_HOSTS`, dans
+`/var/www/ploopi-config/config.php`, puis redémarrez `web`.
 
 Dans `docker-compose.local.yml`, gardez les blocs utiles et supprimez les autres :
 

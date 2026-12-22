@@ -39,7 +39,7 @@
 
 foreach(array('keywords', 'filetype', 'user', 'workspace', 'date1', 'date2', 'stem', 'phonetic', 'and') as $p) {
     $param = 'doc_search_'.$p;
-    if (isset($_GET[$param])) $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_'.$p] = $_GET[$param];
+    if (isset($_GET[$param])) ploopi\session::set(array('doc', $_SESSION['ploopi']['moduleid'], 'search_'.$p), $_GET[$param]);
 }
 
 /**
@@ -122,7 +122,7 @@ if (isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_keywords']))
         if (!ploopi\acl::isadmin() && !ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN))
         {
             // Publié (ou propriétaire)
-            $arrWhere['published'] = "(f.published = 1 OR f.id_user = {$_SESSION['ploopi']['userid']})";
+            $arrWhere['published'] = '('.doc_folder_getsqlpublished($_SESSION['ploopi']['moduleid'])." OR f.id_user = {$_SESSION['ploopi']['userid']})";
 
             // Prioriétaire
             $arrWhere['visibility']['user'] = "f.id_user = {$_SESSION['ploopi']['userid']}";
@@ -206,7 +206,8 @@ if (isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_keywords']))
                 WHERE       {$strWhere}
                 ";
 
-        ploopi\db::get()->query($sql);
+        // Résultat nommé : les contrôles de droits de la boucle lancent leurs propres requêtes
+        $rsDocSearch = ploopi\db::get()->query($sql);
 
         $columns = array();
         $values = array();
@@ -267,10 +268,10 @@ if (isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_keywords']))
 
         $columns['actions_right']['actions'] = array('label' => 'Actions', 'width' => $booConv ? '110' : '90');
 
-        if (ploopi\db::get()->numrows())
+        if (ploopi\db::get()->numrows($rsDocSearch))
         {
             ?>
-            <div class="doc_bandeau_titre"><?php echo ploopi\db::get()->numrows(); ?> fichier(s) trouvé(s)</div>
+            <div class="doc_bandeau_titre"><?php echo ploopi\db::get()->numrows($rsDocSearch); ?> fichier(s) trouvé(s)</div>
             <?php
         }
         else
@@ -283,7 +284,7 @@ if (isset($_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['search_keywords']))
 
 
         // DISPLAY FILES
-        while ($row = ploopi\db::get()->fetchrow())
+        while ($row = ploopi\db::get()->fetchrow($rsDocSearch))
         {
             if ($row['id_folder'] == 0) $row['fd_name'] = 'Racine';
 

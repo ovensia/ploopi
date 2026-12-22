@@ -44,10 +44,10 @@ curl -H 'Authorization: Bearer VOTRE_CLE' https://votre-ploopi.example/api/v1/me
 ```
 
 HTTPS est obligatoire, avec une exception pour les appels de test en loopback.
-La configuration HTTPS derrière un proxy suit celle du socle (`HTTPS` ou
-`HTTP_X_SSL_REQUEST`) : ce dernier en-tête est cru tel quel, le proxy doit donc
-l’écraser sur chaque requête et l’application ne doit pas être joignable sans
-lui. Aucun cookie n’est accepté comme authentification API ;
+Derrière un proxy qui termine TLS, l’en-tête `X-SSL-Request` n’est cru que si la
+requête vient d’un frontal déclaré dans `_PLOOPI_TRUSTED_PROXIES`
+(`doc/deploiement.md`, § 8) ; venu d’ailleurs, il est ignoré et l’appel refusé
+(`https_required`). Aucun cookie n’est accepté comme authentification API ;
 aucune clé n’est lue dans les paramètres d’URL.
 
 Les droits et règles IP de l’espace sont recalculés à chaque appel. Une clé

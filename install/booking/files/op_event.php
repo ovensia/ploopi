@@ -36,43 +36,35 @@
  * Switch sur les différentes opérations possibles
  */
 
+/**
+ * Instance visée par l'opération : l'instance courante en backoffice, celle passée par
+ * booking_moduleid en frontoffice (booking/op.php ne l'admet que si elle est accessible
+ * depuis l'espace courant). Toute demande ouverte par un identifiant venu de la requête
+ * doit lui appartenir : le droit détenu sur une instance ne vaut pas pour une autre.
+ */
+if ($_SESSION['ploopi']['mode'] == 'frontoffice') $intBookingModuleId = (!empty($_GET['booking_moduleid']) && is_numeric($_GET['booking_moduleid'])) ? (int) $_GET['booking_moduleid'] : 0;
+else $intBookingModuleId = (int) $_SESSION['ploopi']['moduleid'];
+
 if ($_SESSION['ploopi']['connected'])
 {
-    /**
-     * Gerer une demande d'autrui (supprimer, deverrouiller, valider) releve de l'action
-     * "gerer les validations" (20). En frontoffice, le droit s'evalue sur l'instance visee.
-     *
-     * @return boolean
-     */
-    $booBookingCanManage = function() {
-        if ($_SESSION['ploopi']['mode'] == 'frontoffice')
-            return !empty($_GET['booking_moduleid']) && is_numeric($_GET['booking_moduleid'])
-                && ploopi\acl::isactionallowed(_BOOKING_ACTION_VALIDATE, $_SESSION['ploopi']['workspaceid'], $_GET['booking_moduleid']);
-
-        return ploopi\acl::isactionallowed(_BOOKING_ACTION_VALIDATE);
-    };
-
     switch($ploopi_op)
     {
         case 'booking_event_planning_delete':
             ploopi\module::init('booking', false, false, false);
 
-            if (!$booBookingCanManage()) ploopi\system::kill();
-
-            if (!empty($_GET['booking_event_id']))
+            if (!empty($_GET['booking_event_id']) && is_numeric($_GET['booking_event_id']))
             {
                 include_once './modules/booking/classes/class_booking_event.php';
 
+                // Demande de l'instance visée, sur une ressource gérée par l'espace courant
                 $objEvent = new booking_event();
-                if ($objEvent->open($_GET['booking_event_id'])) $objEvent->delete();
+                if ($objEvent->open((int) $_GET['booking_event_id']) && booking_event_can_manage($objEvent, $intBookingModuleId)) $objEvent->delete();
             }
             ploopi\output::redirect('admin-light.php?ploopi_op=booking_refresh');
         break;
 
         case 'booking_event_delete':
             ploopi\module::init('booking', false, false, false);
-
-            if (!$booBookingCanManage()) ploopi\output::redirect('admin.php');
 
             if (!empty($_GET['booking_element_list']))
             {
@@ -81,8 +73,11 @@ if ($_SESSION['ploopi']['connected'])
                 $element_array = explode(',', $_GET['booking_element_list']);
                 foreach($element_array as $elementid)
                 {
+                    // Identifiant typé, et demande de l'instance visée, sur une ressource gérée par l'espace courant
+                    if (!is_numeric($elementid)) continue;
+
                     $objEvent = new booking_event();
-                    if ($objEvent->open($elementid)) $objEvent->delete();
+                    if ($objEvent->open((int) $elementid) && booking_event_can_manage($objEvent, $intBookingModuleId)) $objEvent->delete();
                 }
             }
             ploopi\output::redirect('admin.php');
@@ -120,9 +115,9 @@ if ($_SESSION['ploopi']['connected'])
                 $booking_no_collision = 0;
                 $objEvent = new booking_event();
 
-                $objEvent->setvalues($_POST, 'booking_event_');
+                // Seuls les champs du formulaire sont repris : ni clé, ni contexte, ni état de traitement
+                $objEvent->setvalues(booking_form_values($_POST, 'booking_event_', array('id_resource', 'object', 'periodicity', 'comment')), 'booking_event_');
                 $objEvent->setdetails($_POST, '_booking_event_');
-                $objEvent->setsubresources(isset($_POST['booking_sr']) ? $_POST['booking_sr'] : array());
 
                 $objEvent->setuwm();
                 if ($_SESSION['ploopi']['mode'] == 'frontoffice') {
@@ -146,11 +141,18 @@ if ($_SESSION['ploopi']['connected'])
                     ploopi\output::redirect('admin.php');
                 }
 
-                $booError = !$objEvent->isvalid();
-                $booWarning = !$objEvent->isvalid(false);
+                // Sous-ressources : celles de la ressource demandée, donc de l'instance visée
+                $arrBookingSR = booking_filter_subresources(isset($_POST['booking_sr']) ? $_POST['booking_sr'] : array(), $objEvent->fields['id_resource']);
+                $objEvent->setsubresources($arrBookingSR);
+
+                // Périodicité au-delà du nombre d'occurrences admis : refusée, rien n'est enregistré
+                $booTooMany = $objEvent->hastoomanyoccurrences();
+
+                $booError = $booTooMany || !$objEvent->isvalid();
+                $booWarning = $booTooMany || !$objEvent->isvalid(false);
                 if ($booking_no_collision) $booError = $booWarning;
 
-                // Non valide, collision avec un autre événement
+                // Non valide, collision avec un autre événement (ou trop d'occurrences)
                 if ($booError) {
                     $intTs = ploopi\date::timestamp2unixtimestamp(ploopi\date::local2timestamp($_POST['_booking_event_timestp_begin_d']));
 
@@ -161,7 +163,7 @@ if ($_SESSION['ploopi']['connected'])
                     $arrParams[] = "booking_year=".date('Y', $intTs);
                     $arrParams[] = "booking_week=".date('W', $intTs);
                     $arrParams[] = "booking_day=".date('j', $intTs);
-                    $arrParams[] = 'error=collision';
+                    $arrParams[] = $booTooMany ? 'error=periodicity' : 'error=collision';
 
                     if ($_SESSION['ploopi']['mode'] == 'frontoffice') ploopi\output::redirect($_SESSION['booking'][$_GET['booking_moduleid']]['article_url'].'&'.implode('&', $arrParams));
                     else ploopi\output::redirect('admin.php?'.implode('&', $arrParams));
@@ -182,8 +184,8 @@ if ($_SESSION['ploopi']['connected'])
                     $objEvent->save();
 
                     // Selection des destinataires du ticket
-                    $_SESSION['ploopi']['tickets']['users_selected'] = array();
-                    foreach(array_keys($arrUsers) as $intIdUser) $_SESSION['ploopi']['tickets']['users_selected'][] = $intIdUser;
+                    $arrBookingDest = array();
+                    foreach(array_keys($arrUsers) as $intIdUser) $arrBookingDest[] = $intIdUser;
 
                     $strResource = $objResource->fields['name'];
 
@@ -192,11 +194,9 @@ if ($_SESSION['ploopi']['connected'])
                     $strEnd = $rowDetails['timestp_end_d'].' à '.sprintf("%02dh%02d", $rowDetails['timestp_end_h'], $rowDetails['timestp_end_m']);
 
                     $arrSR = array();
-                    if (!empty($_POST['booking_sr'])) {
-                        foreach($_POST['booking_sr'] as $intIdSR) {
-                            $objSR = new booking_subresource();
-                            if ($objSR->open($intIdSR)) $arrSR[] = $objSR->fields['name'];
-                        }
+                    foreach($arrBookingSR as $intIdSR) {
+                        $objSR = new booking_subresource();
+                        if ($objSR->open($intIdSR)) $arrSR[] = $objSR->fields['name'];
                     }
 
                     $strSR = empty($arrSR) ? '' : ' (incluant: '.implode(', ', $arrSR).')';
@@ -205,6 +205,8 @@ if ($_SESSION['ploopi']['connected'])
                     $strMessage = "Nouvelle demande de réservation pour {$strResource}{$strSR} pour la période du {$strBegin} au {$strEnd} pour le motif suivant : <br /><br />".ploopi\str::nl2br(ploopi\str::htmlentities($_POST['booking_event_object'])).'<br /><br />Observations:<br /><br />'.ploopi\str::nl2br(ploopi\str::htmlentities($rowDetails['message']));
 
                     // Envoi du ticket
+                    // Destinataires du message : en un bloc, par l'API du socle
+                    ploopi\session::set(array('ploopi', 'tickets', 'users_selected'), $arrBookingDest);
                     ploopi\ticket::send($strTitle, $strMessage);
                 }
 
@@ -234,8 +236,6 @@ if ($_SESSION['ploopi']['connected'])
         case 'booking_event_validate':
             ploopi\module::init('booking', false, false, false);
 
-            if (!$booBookingCanManage()) ploopi\system::kill();
-
             include_once './modules/booking/classes/class_booking_event.php';
             include_once './modules/booking/classes/class_booking_event_detail.php';
             include_once './modules/booking/classes/class_booking_resource.php';
@@ -245,11 +245,40 @@ if ($_SESSION['ploopi']['connected'])
 
             $objEvent = new booking_event();
 
-            if (!empty($_GET['booking_event_id']) && is_numeric($_GET['booking_event_id'])) $objEvent->open($_GET['booking_event_id']);
-            else ploopi\output::redirect("admin.php");
+            /**
+             * La demande doit exister, appartenir à l'instance visée et porter sur une ressource
+             * que l'espace courant gère. Une demande inconnue n'est pas créée.
+             * Une demande verrouillée (traitement terminé) se déverrouille d'abord.
+             */
+            if (empty($_GET['booking_event_id']) || !is_numeric($_GET['booking_event_id'])
+                || !$objEvent->open((int) $_GET['booking_event_id'])
+                || !booking_event_can_manage($objEvent, $intBookingModuleId)
+                || !empty($objEvent->fields['managed']))
+            {
+                ploopi\output::redirect("admin.php");
+            }
 
-            $objEvent->setvalues($_POST, 'booking_event_');
-            $objEvent->setsubresources(isset($_POST['booking_sr']) ? $_POST['booking_sr'] : array());
+            $mixIdResource = $objEvent->fields['id_resource'];
+
+            // Seuls les champs du formulaire sont repris : ni clé, ni contexte, ni état de traitement
+            $objEvent->setvalues(booking_form_values($_POST, 'booking_event_', array('id_resource', 'object', 'periodicity', 'comment')), 'booking_event_');
+
+            // La ressource, que le validateur peut changer, reste une ressource de l'instance que l'espace courant gère
+            if (!is_scalar($objEvent->fields['id_resource']) || (string) $objEvent->fields['id_resource'] !== (string) $mixIdResource)
+            {
+                $objResource = new booking_resource();
+                if (empty($objEvent->fields['id_resource']) || !is_numeric($objEvent->fields['id_resource'])
+                    || !$objResource->open((int) $objEvent->fields['id_resource'])
+                    || !booking_in_module($objResource, $intBookingModuleId)
+                    || !booking_event_can_manage($objEvent, $intBookingModuleId))
+                {
+                    ploopi\output::redirect("admin.php");
+                }
+            }
+
+            // Sous-ressources : celles de la ressource de la demande, donc de l'instance visée
+            $arrBookingSR = booking_filter_subresources(isset($_POST['booking_sr']) ? $_POST['booking_sr'] : array(), $objEvent->fields['id_resource']);
+            $objEvent->setsubresources($arrBookingSR);
 
 
             if ($_SESSION['ploopi']['mode'] == 'frontoffice') {
@@ -257,6 +286,17 @@ if ($_SESSION['ploopi']['connected'])
             } else {
                 $booking_no_collision = ploopi\param::get('booking_default_no_collision');
             }
+
+            /**
+             * Seuls les détails de la demande encore indéterminés se traitent, comme dans la
+             * fenêtre : une décision prise s'annule d'abord (booking_event_detail_cancel). Les
+             * autres clés postées, dont celles d'une autre demande, sont écartées ici.
+             */
+            $arrPending = array();
+            foreach ($objEvent->getdetails() as $rowDetail) if (empty($rowDetail['validated']) && empty($rowDetail['canceled'])) $arrPending[$rowDetail['id']] = 1;
+
+            foreach ($_POST as $k => $v)
+                if (is_array($v) && substr($k, 0, strlen('_booking_event_')) == '_booking_event_') $_POST[$k] = array_intersect_key($v, $arrPending);
 
             // Calcul de la validité
             // Ici on transforme le tableau en autant de détails d'événements différents
@@ -308,11 +348,9 @@ if ($_SESSION['ploopi']['connected'])
 
 
             $arrSR = array();
-            if (!empty($_POST['booking_sr'])) {
-                foreach($_POST['booking_sr'] as $intIdSR) {
-                    $objSR = new booking_subresource();
-                    if ($objSR->open($intIdSR)) $arrSR[] = $objSR->fields['name'];
-                }
+            foreach($arrBookingSR as $intIdSR) {
+                $objSR = new booking_subresource();
+                if ($objSR->open($intIdSR)) $arrSR[] = $objSR->fields['name'];
             }
 
             $strSR = empty($arrSR) ? '' : ' (incluant: '.implode(', ', $arrSR).')';
@@ -324,8 +362,9 @@ if ($_SESSION['ploopi']['connected'])
 
                 foreach($_POST['_booking_event_timestp_begin_d'] as $intIdEventDetail => $_booking_event_timestp_begin_d)
                 {
+                    // Seuls les détails de la demande traitée
                     $objEventDetail = new booking_event_detail();
-                    if ($objEventDetail->open($intIdEventDetail))
+                    if (is_numeric($intIdEventDetail) && $objEventDetail->open((int) $intIdEventDetail) && (int) $objEventDetail->fields['id_event'] === (int) $objEvent->fields['id'])
                     {
                         $objEventDetail->fields['timestp_begin'] =
                             ploopi\date::local2timestamp(
@@ -360,7 +399,7 @@ if ($_SESSION['ploopi']['connected'])
 
 
                         $strMessage = $strtitle = '';
-                        $_SESSION['ploopi']['tickets']['users_selected'] = array();
+                        $arrBookingDest = array();
 
 
                         // Changement d'état (Validation, annulation...)
@@ -378,9 +417,9 @@ if ($_SESSION['ploopi']['connected'])
                                     $arrUsers = $objResource->getusers();
 
                                     // Selection des destinataires du ticket
-                                    foreach(array_keys($arrUsers) as $intIdUser) $_SESSION['ploopi']['tickets']['users_selected'][] = $intIdUser;
+                                    foreach(array_keys($arrUsers) as $intIdUser) $arrBookingDest[] = $intIdUser;
 
-                                    if (!in_array($objEvent->fields['id_user'], $_SESSION['ploopi']['tickets']['users_selected'])) $_SESSION['ploopi']['tickets']['users_selected'][] = $objEvent->fields['id_user'];
+                                    if (!in_array($objEvent->fields['id_user'], $arrBookingDest)) $arrBookingDest[] = $objEvent->fields['id_user'];
 
                                     $strMessage = "La demande de réservation pour {$strResource}{$strSR} du {$arrDateBegin['date']} à ".substr($arrDateBegin['time'], 0, 5)." au {$arrDateEnd['date']} à ".substr($arrDateEnd['time'], 0, 5)." a été validée par {$_SESSION['ploopi']['user']['lastname']} {$_SESSION['ploopi']['user']['firstname']}<br /><br />".ploopi\str::nl2br(ploopi\str::htmlentities($objEventDetail->fields['message']));
                                     $strTitle = "Validation de la demande de réservation pour {$strResource}{$strSR}";
@@ -397,9 +436,9 @@ if ($_SESSION['ploopi']['connected'])
                                     $arrUsers = $objResource->getusers();
 
                                     // Selection des destinataires du ticket
-                                    foreach(array_keys($arrUsers) as $intIdUser) $_SESSION['ploopi']['tickets']['users_selected'][] = $intIdUser;
+                                    foreach(array_keys($arrUsers) as $intIdUser) $arrBookingDest[] = $intIdUser;
 
-                                    if (!in_array($objEvent->fields['id_user'], $_SESSION['ploopi']['tickets']['users_selected'])) $_SESSION['ploopi']['tickets']['users_selected'][] = $objEvent->fields['id_user'];
+                                    if (!in_array($objEvent->fields['id_user'], $arrBookingDest)) $arrBookingDest[] = $objEvent->fields['id_user'];
 
                                     $strMessage = "La demande de réservation pour {$strResource}{$strSR} du {$arrDateBegin['date']} à ".substr($arrDateBegin['time'], 0, 5)." au {$arrDateEnd['date']} à ".substr($arrDateEnd['time'], 0, 5)." a été refusée par {$_SESSION['ploopi']['user']['lastname']} {$_SESSION['ploopi']['user']['firstname']} pour le motif suivant : <br /><br />".ploopi\str::nl2br(ploopi\str::htmlentities($objEventDetail->fields['message']));
                                     $strTitle = "Refus de la demande de réservation pour {$strResource}{$strSR}";
@@ -414,9 +453,9 @@ if ($_SESSION['ploopi']['connected'])
                                     $arrUsers = $objResource->getusers();
 
                                     // Selection des destinataires du ticket
-                                    foreach(array_keys($arrUsers) as $intIdUser) $_SESSION['ploopi']['tickets']['users_selected'][] = $intIdUser;
+                                    foreach(array_keys($arrUsers) as $intIdUser) $arrBookingDest[] = $intIdUser;
 
-                                    if (!in_array($objEvent->fields['id_user'], $_SESSION['ploopi']['tickets']['users_selected'])) $_SESSION['ploopi']['tickets']['users_selected'][] = $objEvent->fields['id_user'];
+                                    if (!in_array($objEvent->fields['id_user'], $arrBookingDest)) $arrBookingDest[] = $objEvent->fields['id_user'];
 
                                     $strMessage = "La demande de réservation pour {$strResource}{$strSR} du {$arrDateBegin['date']} à ".substr($arrDateBegin['time'], 0, 5)." au {$arrDateEnd['date']} à ".substr($arrDateEnd['time'], 0, 5)." a été supprimée par {$_SESSION['ploopi']['user']['lastname']} {$_SESSION['ploopi']['user']['firstname']} pour le motif suivant : <br /><br />".ploopi\str::nl2br(ploopi\str::htmlentities($objEventDetail->fields['message']));
                                     $strTitle = "Suppression de la demande de réservation pour {$strResource}{$strSR}";
@@ -433,14 +472,16 @@ if ($_SESSION['ploopi']['connected'])
                             $arrUsers = $objResource->getusers();
 
                             // Selection des destinataires du ticket
-                            foreach(array_keys($arrUsers) as $intIdUser) $_SESSION['ploopi']['tickets']['users_selected'][] = $intIdUser;
+                            foreach(array_keys($arrUsers) as $intIdUser) $arrBookingDest[] = $intIdUser;
 
-                            if (!in_array($objEvent->fields['id_user'], $_SESSION['ploopi']['tickets']['users_selected'])) $_SESSION['ploopi']['tickets']['users_selected'][] = $objEvent->fields['id_user'];
+                            if (!in_array($objEvent->fields['id_user'], $arrBookingDest)) $arrBookingDest[] = $objEvent->fields['id_user'];
                         }
 
                         if (!empty($strMessage))
                         {
                             // Envoi d'un ticket à l'initiateur de la demande
+                            // Destinataires du message : en un bloc, par l'API du socle
+                            ploopi\session::set(array('ploopi', 'tickets', 'users_selected'), $arrBookingDest);
                             ploopi\ticket::send(
                                 $strTitle,
                                 $strMessage
@@ -680,8 +721,6 @@ if ($_SESSION['ploopi']['connected'])
         case 'booking_event_unlock':
             ploopi\module::init('booking', false, false, false);
 
-            if (!$booBookingCanManage()) ploopi\system::kill();
-
             include_once './modules/booking/classes/class_booking_event.php';
 
             $objEvent = new booking_event();
@@ -690,7 +729,8 @@ if ($_SESSION['ploopi']['connected'])
             {
                 $arrId = explode(',', $_GET['booking_element_id']);
 
-                if ($objEvent->open($arrId[0]))
+                // Demande de l'instance visée, sur une ressource gérée par l'espace courant
+                if (is_numeric($arrId[0]) && $objEvent->open((int) $arrId[0]) && booking_event_can_manage($objEvent, $intBookingModuleId))
                 {
                     $objEvent->fields['managed'] = 0;
                     $objEvent->save();
@@ -705,15 +745,21 @@ if ($_SESSION['ploopi']['connected'])
         case 'booking_event_detail_cancel':
             ploopi\module::init('booking', false, false, false);
 
+            /**
+             * Revenir sur une validation ou un refus est une décision de validateur :
+             * l'interface ne propose ce lien qu'à lui, et l'opération exige le même droit, sur une
+             * demande de l'instance. Une demande verrouillée se déverrouille d'abord.
+             */
             include_once './modules/booking/classes/class_booking_event.php';
             include_once './modules/booking/classes/class_booking_event_detail.php';
 
             $objEventDetail = new booking_event_detail();
 
-            if (!empty($_GET['booking_event_detail_id']) && is_numeric($_GET['booking_event_detail_id']) && $objEventDetail->open($_GET['booking_event_detail_id']))
+            if (!empty($_GET['booking_event_detail_id']) && is_numeric($_GET['booking_event_detail_id']) && $objEventDetail->open((int) $_GET['booking_event_detail_id']))
             {
+                // Demande de l'instance visée, sur une ressource gérée par l'espace courant
                 $objEvent = new booking_event();
-                if ($objEvent->open($objEventDetail->fields['id_event']))
+                if ($objEvent->open((int) $objEventDetail->fields['id_event']) && booking_event_can_manage($objEvent, $intBookingModuleId) && empty($objEvent->fields['managed']))
                 {
                     $objEventDetail->fields['validated'] = 0;
                     $objEventDetail->fields['canceled'] = 0;
@@ -734,11 +780,14 @@ if ($_SESSION['ploopi']['connected'])
 
             $objEventDetail = new booking_event_detail();
 
-            if (!empty($_GET['booking_event_detail_id']) && is_numeric($_GET['booking_event_detail_id']) && $objEventDetail->open($_GET['booking_event_detail_id']))
+            if (!empty($_GET['booking_event_detail_id']) && is_numeric($_GET['booking_event_detail_id']) && $objEventDetail->open((int) $_GET['booking_event_detail_id']))
             {
 
+                // Le demandeur supprime sa propre demande, dans l'instance visée
                 $objEvent = new booking_event();
-                if ($objEvent->open($objEventDetail->fields['id_event']) && $objEvent->fields['id_user'] == $_SESSION['ploopi']['userid'])
+                // et, comme à l'écran, tant qu'elle n'est ni traitée, ni validée, ni refusée
+                if ($objEvent->open((int) $objEventDetail->fields['id_event']) && $objEvent->fields['id_user'] == $_SESSION['ploopi']['userid'] && booking_in_module($objEvent, $intBookingModuleId)
+                    && empty($objEvent->fields['managed']) && empty($objEventDetail->fields['validated']) && empty($objEventDetail->fields['canceled']))
                 {
                     $objResource = new booking_resource();
                     $strResource = $objResource->open($objEvent->fields['id_resource']) ? $objResource->fields['name'] : 'inconnu';
@@ -758,20 +807,22 @@ if ($_SESSION['ploopi']['connected'])
 
                     $strSR = empty($arrSR) ? '' : ' (incluant: '.implode(', ', $arrSR).')';
 
-                    $_SESSION['ploopi']['tickets']['users_selected'] = array();
+                    $arrBookingDest = array();
 
                     // On récupère les utilisateurs gestionnaires de la ressource
                     $arrUsers = $objResource->getusers();
 
                     // Selection des destinataires du ticket
-                    foreach(array_keys($arrUsers) as $intIdUser) $_SESSION['ploopi']['tickets']['users_selected'][] = $intIdUser;
+                    foreach(array_keys($arrUsers) as $intIdUser) $arrBookingDest[] = $intIdUser;
 
-                    if (!in_array($objEvent->fields['id_user'], $_SESSION['ploopi']['tickets']['users_selected'])) $_SESSION['ploopi']['tickets']['users_selected'][] = $objEvent->fields['id_user'];
+                    if (!in_array($objEvent->fields['id_user'], $arrBookingDest)) $arrBookingDest[] = $objEvent->fields['id_user'];
 
                     $strMessage = "La demande de réservation pour {$strResource}{$strSR} du {$strBegin} au {$strEnd} a été supprimée par {$_SESSION['ploopi']['user']['lastname']} {$_SESSION['ploopi']['user']['firstname']}";
                     $strTitle = "Suppression de la demande de réservation pour {$strResource}{$strSR}";
 
                     // Envoi d'un ticket à l'initiateur de la demande
+                    // Destinataires du message : en un bloc, par l'API du socle
+                    ploopi\session::set(array('ploopi', 'tickets', 'users_selected'), $arrBookingDest);
                     ploopi\ticket::send(
                         $strTitle,
                         $strMessage
@@ -795,7 +846,6 @@ switch($ploopi_op)
         global $arrBookingColor;
 
         include_once './modules/booking/classes/class_booking_resource.php';
-        include_once './modules/booking/classes/class_booking_resource_workspace.php';
         include_once './modules/booking/classes/class_booking_event.php';
         $objEvent = new booking_event();
 
@@ -806,14 +856,32 @@ switch($ploopi_op)
             // $arrId[1] = event_detail_id (option)
             $arrId = explode(',', $_GET['booking_element_id']);
 
-            $booking_moduleid = ($_SESSION['ploopi']['mode'] == 'backoffice') ? $_SESSION['ploopi']['moduleid'] : $_GET['booking_moduleid'];
+            $booking_moduleid = $intBookingModuleId;
 
-            if ($objEvent->open($arrId[0]))
+            $booValidator = false;
+            $arrDetails = array();
+
+            // Une demande d'une autre instance n'est pas affichée
+            if (is_numeric($arrId[0]) && $objEvent->open((int) $arrId[0]) && booking_in_module($objEvent, $intBookingModuleId))
+            {
+                // Validateur ?
+                $booValidator = ($_SESSION['ploopi']['mode'] == 'backoffice') && booking_event_can_manage($objEvent, $intBookingModuleId);
+
+                // Récupération des détails de l'événement
+                $arrDetails = $objEvent->getdetails(isset($arrId[1]) ? $arrId[1] : 0);
+            }
+
+            // On n'affiche un détail que si validé ou validateur connecté ou propriétaire (ou option de filtrage désactivée)
+            $funcDetailVisible = function($detail) use ($objEvent, $booValidator, $booking_moduleid) {
+                return $detail['validated'] || $booValidator || ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['userid'] == $objEvent->fields['id_user']) || !$_SESSION['ploopi']['modules'][$booking_moduleid]['booking_eventfilter'];
+            };
+
+            // La règle vaut pour toute la fenêtre : sans détail visible, ni objet, ni ressource, ni demandeur
+            if ($booValidator || array_filter($arrDetails, $funcDetailVisible))
             {
                 $objUser = new ploopi\user();
                 $objWorkspace = new ploopi\workspace();
                 $objResource = new booking_resource();
-                $objResourceWorkspace = new booking_resource_workspace();
 
                 if ($objWorkspace->open($objEvent->fields['id_workspace'])) $strWorkspace = $objWorkspace->fields['label'];
                 else $strWorkspace = "inconnu";
@@ -824,15 +892,9 @@ switch($ploopi_op)
                 if ($objResource->open($objEvent->fields['id_resource'])) $strResource = $objResource->fields['name'].(empty($objResource->fields['reference']) ? '' : " ({$objResource->fields['reference']})");
                 else $strResource = 'inconnue';
 
-                // Validateur ?
-                $booValidator = ($_SESSION['ploopi']['mode'] == 'backoffice') && ploopi\acl::isactionallowed(_BOOKING_ACTION_VALIDATE) && $objResourceWorkspace->open($objEvent->fields['id_resource'], $_SESSION['ploopi']['workspaceid']);
-
                 // Modification possible si "traitement non terminé" (managed=0) et "backoffice"
                 // Penser à gérer également les droits de modif
                 $booModify = ($objEvent->fields['managed'] == 0 && $booValidator);
-
-                // Récupération des détails de l'événement
-                $arrDetails = $objEvent->getdetails(isset($arrId[1]) ? $arrId[1] : 0);
 
                 // True si au moins un événement modifiable
                 $booModifyEventGlobal = $booModify;
@@ -946,8 +1008,7 @@ switch($ploopi_op)
                         // On boucle sur l'affichage des détail d'événement
                         foreach($arrDetails as $detail)
                         {
-                            // On n'affiche que si validé ou validateur connecté ou propriétaire (ou option de filtrage désactivée)
-                            if ($detail['validated'] || $booValidator  || ($_SESSION['ploopi']['connected'] && $_SESSION['ploopi']['userid'] == $objEvent->fields['id_user']) || !$_SESSION['ploopi']['modules'][$booking_moduleid]['booking_eventfilter'])
+                            if ($funcDetailVisible($detail))
                             {
                                 //$booModify = ($objEvent->fields['managed'] == 0 && $_SESSION['ploopi']['mode'] == 'backoffice' && (!isset($arrId[1]) || (isset($arrId[1]) && $arrId[1] == $detail['id'])));
                                 //$booModify = ($objEvent->fields['managed'] == 0 && $_SESSION['ploopi']['mode'] == 'backoffice' && $detail['canceled'] == 0 && $detail['validated'] == 0 && (!isset($arrId[1]) || (isset($arrId[1]) && $arrId[1] == $detail['id'])));
@@ -1139,7 +1200,7 @@ switch($ploopi_op)
                         <?php
                     }
                     // Déverrouillage
-                    elseif ($objEvent->fields['managed'] == 1 && ploopi\acl::isactionallowed(_BOOKING_ACTION_VALIDATE)) {
+                    elseif ($objEvent->fields['managed'] == 1 && booking_event_can_manage($objEvent, $intBookingModuleId)) {
 
                         // Déverrouillage dans la fenêtre (js/actions.js)
                         if ($_SESSION['ploopi']['mode'] == 'frontoffice') {

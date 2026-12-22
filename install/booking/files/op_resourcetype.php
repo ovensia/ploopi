@@ -58,8 +58,11 @@ switch($_REQUEST['ploopi_op'])
             $element_array = preg_split('/,/', $_GET['booking_element_list']);
             foreach($element_array as $elementid)
             {
+                // Identifiant typé, et type de l'instance courante seulement
+                if (!is_numeric($elementid)) continue;
+
                 $objResourceType = new booking_resourcetype();
-                if ($objResourceType->open($elementid)) $objResourceType->delete();
+                if ($objResourceType->open((int) $elementid) && booking_in_module($objResourceType)) $objResourceType->delete();
             }
         }
         ploopi\output::redirect('admin.php');
@@ -72,8 +75,18 @@ switch($_REQUEST['ploopi_op'])
 
         $objResourceType = new booking_resourcetype();
 
-        if (!empty($_GET['booking_resourcetype_id']) && is_numeric($_GET['booking_resourcetype_id'])) $objResourceType->open($_GET['booking_resourcetype_id']);
-        $objResourceType->setvalues($_POST, 'booking_resourcetype_');
+        /**
+         * Un type existant doit être celui de l'instance courante : le droit de gérer les
+         * types d'une instance ne vaut pas pour ceux d'une autre. Un identifiant inconnu
+         * n'est pas une création (le formulaire d'ajout n'en transmet pas).
+         */
+        if (!empty($_GET['booking_resourcetype_id']))
+        {
+            if (!is_numeric($_GET['booking_resourcetype_id']) || !$objResourceType->open((int) $_GET['booking_resourcetype_id']) || !booking_in_module($objResourceType)) ploopi\output::redirect("admin.php?booking_tab=resourcetype");
+        }
+
+        // Seuls les champs du formulaire sont repris : ni clé, ni contexte
+        $objResourceType->setvalues(booking_form_values($_POST, 'booking_resourcetype_', array('name', 'active')), 'booking_resourcetype_');
 
         if (!isset($_POST['booking_resourcetype_active'])) $objResourceType->fields['active'] = 0;
 
@@ -97,8 +110,12 @@ switch($_REQUEST['ploopi_op'])
             break;
 
             case 'booking_resourcetype_open':
-                if (!empty($_GET['booking_element_id']) && is_numeric($_GET['booking_element_id'])) $objResourceType->open($_GET['booking_element_id']);
-                else $objResourceType->init_description();
+                // Un type inconnu ou d'une autre instance n'est pas affiché
+                if (empty($_GET['booking_element_id']) || !is_numeric($_GET['booking_element_id']) || !$objResourceType->open((int) $_GET['booking_element_id']) || !booking_in_module($objResourceType))
+                {
+                    ob_end_clean();
+                    ploopi\system::kill();
+                }
             break;
         }
         ?>

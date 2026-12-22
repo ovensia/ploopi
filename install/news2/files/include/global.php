@@ -36,3 +36,10 @@
  * du socle, include/functions.js du module)
  */
 define('_NEWS2_CSP', true);
+
+/**
+ * Le module n'écrit en session que par l'API du socle (ploopi\session::set() / del() /
+ * setflag()) : ses écrans et ses opérations s'exécutent sans tenir le verrou de session
+ * (ploopi\session::moduleready, cf. doc/developpement.md)
+ */
+define('_NEWS2_SESSION', true);

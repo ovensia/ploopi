@@ -131,7 +131,9 @@ function booking_get_workspaces($idw = 0)
 
     $objWorkspace = new ploopi\workspace();
     $objWorkspace->open($idw);
-    $parents = "{$objWorkspace->fields['parents']};{$idw}";
+    $idw = (int) $idw;
+    // 'parents' est relu de la base : seuls ses identifiants entiers entrent dans la requête
+    $parents = implode(';', array_merge(ploopi\system::parentids($objWorkspace->fields['parents']), array($idw)));
 
     $arrWorkspaces = array(
         'list' => array(),
@@ -488,9 +490,114 @@ function booking_subresources_html($arrSubresources, $intIdResource, $arrChecked
 }
 
 /**
+ * Indique si un objet du module (type de ressource, ressource, sous-ressource, demande)
+ * appartient à une instance. À appeler après un open() réussi : un objet ouvert par un
+ * identifiant venu de la requête peut être celui d'une autre instance du module.
+ *
+ * @param ploopi\data_object $objObject objet ouvert
+ * @param int $intIdModule identifiant de l'instance, par défaut l'instance courante
+ * @return boolean true si l'objet appartient à l'instance
+ */
+function booking_in_module($objObject, $intIdModule = -1)
+{
+    if ($intIdModule == -1) $intIdModule = $_SESSION['ploopi']['moduleid'];
+
+    return isset($objObject->fields['id_module']) && is_numeric($objObject->fields['id_module'])
+        && (int) $objObject->fields['id_module'] === (int) $intIdModule;
+}
+
+/**
+ * L'espace courant peut-il gérer une demande (valider, refuser, déverrouiller, supprimer) ?
+ *
+ * Il y faut l'action « gérer les validations » (20) sur l'instance de la demande, et que
+ * l'espace courant soit un espace gestionnaire de la ressource demandée, comme dans la
+ * fenêtre et dans booking_get_resources() : une instance partagée entre plusieurs espaces
+ * confie chaque ressource aux siens. À appeler après un open() réussi.
+ *
+ * @param booking_event $objEvent demande
+ * @param int $intIdModule identifiant de l'instance, par défaut l'instance courante
+ * @return boolean true si la demande est gérable depuis l'espace courant
+ */
+function booking_event_can_manage($objEvent, $intIdModule = -1)
+{
+    if ($intIdModule == -1) $intIdModule = $_SESSION['ploopi']['moduleid'];
+
+    if (!booking_in_module($objEvent, $intIdModule) || !ploopi\acl::isactionallowed(_BOOKING_ACTION_VALIDATE, $_SESSION['ploopi']['workspaceid'], (int) $intIdModule)) return false;
+
+    include_once './modules/booking/classes/class_booking_resource_workspace.php';
+
+    $objResourceWorkspace = new booking_resource_workspace();
+
+    return (bool) $objResourceWorkspace->open((int) $objEvent->fields['id_resource'], (int) $_SESSION['ploopi']['workspaceid']);
+}
+
+/**
+ * Valeurs d'un formulaire destinées à setvalues(), réduites aux champs que ce formulaire
+ * porte. Une liste de champs admis, plutôt qu'une liste de champs
+ * interdits : une colonne ajoutée plus tard n'est pas ouverte par défaut. Les noms de
+ * colonnes ne sont pas sensibles à la casse en SQL : la comparaison ne l'est pas non plus.
+ *
+ * @param array $arrValues valeurs du formulaire ($_POST)
+ * @param string $strPrefix préfixe des champs de l'objet
+ * @param array $arrFields champs du formulaire (noms de colonnes, sans préfixe)
+ * @return array valeurs préfixées des seuls champs admis
+ */
+function booking_form_values($arrValues, $strPrefix, $arrFields)
+{
+    $arrFiltered = array();
+    $intPrefixLength = strlen($strPrefix);
+
+    foreach ($arrValues as $strKey => $mixValue)
+    {
+        $strKey = (string) $strKey;
+        if (strncmp($strKey, $strPrefix, $intPrefixLength) === 0 && in_array(strtolower(substr($strKey, $intPrefixLength)), $arrFields, true)) $arrFiltered[$strPrefix.strtolower(substr($strKey, $intPrefixLength))] = $mixValue;
+    }
+
+    return $arrFiltered;
+}
+
+/**
+ * Parmi des identifiants venus de la requête, ne retient que les sous-ressources de la
+ * ressource indiquée : une demande ne porte que sur les sous-ressources de sa ressource,
+ * donc de son instance.
+ *
+ * @param mixed $mixIds identifiants transmis (tableau attendu)
+ * @param int $intIdResource identifiant de la ressource
+ * @return array identifiants (entiers) des sous-ressources de la ressource
+ */
+function booking_filter_subresources($mixIds, $intIdResource)
+{
+    $arrIds = array();
+    if (is_array($mixIds)) foreach ($mixIds as $mixId) if (is_numeric($mixId) && (int) $mixId > 0) $arrIds[(int) $mixId] = (int) $mixId;
+
+    if (empty($arrIds) || !is_numeric($intIdResource)) return array();
+
+    $db = ploopi\db::get();
+
+    $rs = $db->query("
+        SELECT  id
+        FROM    ploopi_mod_booking_subresource
+        WHERE   id_resource = ".((int) $intIdResource)."
+        AND     id IN (".implode(',', $arrIds).")
+    ");
+
+    $arrFiltered = array();
+    while ($row = $db->fetchrow($rs)) $arrFiltered[] = (int) $row['id'];
+
+    return $arrFiltered;
+}
+
+/**
  * Écrans prêts pour la Content-Security-Policy stricte (ploopi\csp::moduleready) : aucun
  * script ni gestionnaire en ligne, comportements par attributs data-* (js/actions.js
  * du socle, include/functions.js du module)
  */
 define('_BOOKING_CSP', true);
+
+/**
+ * Le module n'écrit en session que par l'API du socle (ploopi\session::set() / del()) :
+ * ses écrans et ses opérations s'exécutent sans tenir le verrou de session
+ * (ploopi\session::moduleready, cf. doc/developpement.md)
+ */
+define('_BOOKING_SESSION', true);
 ?>

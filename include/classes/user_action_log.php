@@ -176,9 +176,15 @@ class user_action_log extends data_object
         if ($id_module_type == -1) $id_module_type = $_SESSION['ploopi']['moduletypeid'];
         if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
+        // API des modules : chaque valeur est typée ou échappée
         $where = '';
-        if ($id_action != -1) $where .= " AND ploopi_user_action_log.id_action = {$id_action}";
-        if ($id_object != -1) $where .= " AND ploopi_mb_action.id_object = {$id_object}";
+        if ($id_action != -1) $where .= ' AND ploopi_user_action_log.id_action = '.((int) $id_action);
+        if ($id_object != -1) $where .= ' AND ploopi_mb_action.id_object = '.((int) $id_object);
+        $id_module_type = (int) $id_module_type;
+        $id_module = (int) $id_module;
+        $id_record = $db->addslashes((string) $id_record);
+        $limit_offset = max(0, (int) $limit_offset);
+        $limit_count = max(0, (int) $limit_count);
 
         $sql =  "
                 SELECT      ploopi_user_action_log.*,
@@ -196,7 +202,7 @@ class user_action_log extends data_object
                 LEFT JOIN   ploopi_user ON ploopi_user.id = ploopi_user_action_log.id_user
                 WHERE       ploopi_user_action_log.id_module_type = $id_module_type
                 AND         ploopi_user_action_log.id_module = $id_module
-                AND         ploopi_user_action_log.id_record = $id_record
+                AND         ploopi_user_action_log.id_record = '{$id_record}'
                 {$where}
                 ORDER BY    timestp DESC
                 LIMIT {$limit_offset}, {$limit_count}

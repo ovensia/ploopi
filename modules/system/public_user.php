@@ -38,7 +38,7 @@ if (ploopi\skin::get()->version() >= 4)
     if (!empty($_SESSION['ploopi']['updateprofile_notice']))
     {
         echo '<div class="p4-profile-incomplete p4-ui">'.ploopi\system\ui::callout('warning', ploopi\system\ui::e(_SYSTEM_MYS_PROFILE_INCOMPLETE)).'</div>';
-        unset($_SESSION['ploopi']['updateprofile_notice']);
+        ploopi\session::del(array('ploopi', 'updateprofile_notice'));
     }
     echo ploopi\system\ui::card_open('', '', array(), array('class' => 'p4-profile-card'));
     $strUserFormMode = 'profile';
@@ -47,7 +47,7 @@ if (ploopi\skin::get()->version() >= 4)
     return;
 }
 
-$booReadonly = ploopi\param::get('system_profile_edit_allowed') == '0';
+$booReadonly = ploopi\param::get('system_profile_edit_allowed', _PLOOPI_MODULE_SYSTEM) == '0';
 
 $strDisabled = $booReadonly ? 'disabled="disabled"' : '';
 
@@ -154,7 +154,7 @@ if (!$booReadonly) {
 }
 
 // Suppression de la variable de stockage de la photo temporaire
-if (isset($_SESSION['system']['user_photopath'])) unset($_SESSION['system']['user_photopath']);
+if (isset($_SESSION['system']['user_photopath'])) ploopi\session::del(array('system', 'user_photopath'));
 
 echo ploopi\skin::get()->create_pagetitle(_PLOOPI_LABEL_MYWORKSPACE);
 echo ploopi\skin::get()->open_simplebloc(_PLOOPI_LABEL_MYPROFILE);
@@ -200,6 +200,10 @@ if (isset($_GET['error']))
 
         case 'login':
             $error = ploopi\str::nl2br(_SYSTEM_MSG_LOGINERROR);
+        break;
+
+        case 'email':
+            $error = ploopi\str::nl2br(_SYSTEM_MSG_EMAILERROR);
         break;
     }
     ?>
@@ -451,7 +455,7 @@ if (isset($_GET['error']))
                     <?php if ($booReadonly) { ?>
                     <p>
                         <label><?php echo _SYSTEM_LABEL_COLOR; ?>:</label>
-                        <input type="text" style="width:100px;background-color:<?php echo $user->fields['color']; ?>" class="text" name="user_color" id="user_color" value="<?php echo ploopi\str::htmlentities($user->fields['color']); ?>" <?php echo $strDisabled; ?> tabindex="29" />
+                        <input type="text" style="width:100px;background-color:<?php echo ploopi\str::htmlentities($user->fields['color']); ?>" class="text" name="user_color" id="user_color" value="<?php echo ploopi\str::htmlentities($user->fields['color']); ?>" <?php echo $strDisabled; ?> tabindex="29" />
                     </p>
                     <?php } else { ?>
                     <p>

@@ -109,7 +109,7 @@ if ($news_count > 0) {
 				$template_body->assign_block_vars("{$rootTpl}.btn_cat", array());
 				$isCat = true;
 			}
-			$categories[$news_fields['id_cat']]['label'] = $news_fields['titlecat'];
+			$categories[$news_fields['id_cat']]['label'] = str::htmlentities($news_fields['titlecat'], ENT_QUOTES);
 			if (isset($categories[$news_fields['id_cat']]['count'])) {
 				$categories[$news_fields['id_cat']]['links'] .= ','.$rank;
 				$categories[$news_fields['id_cat']]['count'] += 1;

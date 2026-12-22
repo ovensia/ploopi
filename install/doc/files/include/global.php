@@ -35,6 +35,12 @@
  * Définition des constantes
  */
 
+/**
+ * Le module n'écrit en session que par ploopi\session::set() / del() / local() : ses écrans
+ * et ses opérations s'exécutent sans tenir le verrou de session (cf. doc/developpement.md)
+ */
+define ('_DOC_SESSION', true);
+
 define ('_DOC_TAB_PARSERS',     1);
 define ('_DOC_TAB_INDEX',       2);
 define ('_DOC_TAB_CLEAN_CACHE', 3);
@@ -58,6 +64,12 @@ define('_DOC_OBJECT_FILEDRAFT', 3);
 define('_DOC_ERROR_MAXFILESIZE',        100);
 define('_DOC_ERROR_FILENOTWRITABLE',    101);
 define('_DOC_ERROR_EMPTYFILE',          102);
+
+// Décompression d'un envoi : taille totale admise, en nombre de fichiers de taille maximale
+define('_DOC_UNZIP_MAXFILES', 20);
+
+// Dimension maximale d'une vignette, en pixels
+define('_DOC_THUMBNAIL_MAXSIZE', 2000);
 
 global $doc_arrDocViewableFormats;
 
@@ -217,6 +229,9 @@ function doc_countelements($id_folder)
 {
     $db = ploopi\db::get();
 
+    // L'identifiant vient souvent d'un champ de formulaire (id_folder) : entier, sans exception
+    $id_folder = (int) $id_folder;
+
     $c = 0;
 
     $db->query("SELECT count(id) as c FROM ploopi_mod_doc_folder WHERE id_folder = {$id_folder}");
@@ -241,9 +256,14 @@ function doc_getshare($id_module = -1)
 {
     if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
-    if (empty($_SESSION['doc'][$id_module]['share']))
+    /**
+     * La liste est relue une fois par requête : un partage retiré cesse aussitôt.
+     */
+    if (empty($GLOBALS['doc_arrShareLoaded'][$id_module]) || empty($_SESSION['doc'][$id_module]['share']))
     {
-        $_SESSION['doc'][$id_module]['share'] = array('folders' => array(), 'files' => array());
+        $GLOBALS['doc_arrShareLoaded'][$id_module] = true;
+
+        $arrDocShare = array('folders' => array(), 'files' => array());
 
         $objUser = new ploopi\user();
         if ($objUser->open($_SESSION['ploopi']['userid']))
@@ -254,12 +274,15 @@ function doc_getshare($id_module = -1)
             {
                 if (($sh['type_share'] == 'user' && $sh['id_share'] == $_SESSION['ploopi']['userid']) || ($sh['type_share'] == 'group' && in_array($sh['id_share'], $arrGroups)))
                 {
-                    if ($sh['id_object'] == _DOC_OBJECT_FOLDER) $_SESSION['doc'][$id_module]['share']['folders'][] = $sh['id_record'];
-                    if ($sh['id_object'] == _DOC_OBJECT_FILE) $_SESSION['doc'][$id_module]['share']['files'][] = $sh['id_record'];
+                    if ($sh['id_object'] == _DOC_OBJECT_FOLDER) $arrDocShare['folders'][] = $sh['id_record'];
+                    if ($sh['id_object'] == _DOC_OBJECT_FILE) $arrDocShare['files'][] = $sh['id_record'];
                 }
 
             }
         }
+
+        // Valeur de travail de la requête, lue dans $_SESSION par les écrans : rien à enregistrer
+        ploopi\session::local(array('doc', $id_module, 'share'), $arrDocShare);
     }
 }
 
@@ -273,7 +296,8 @@ function doc_resetshare($id_module = -1)
 {
     if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
-    unset($_SESSION['doc'][$id_module]['share']);
+    ploopi\session::local(array('doc', $id_module, 'share'), null);
+    unset($GLOBALS['doc_arrShareLoaded'][$id_module]);
 }
 
 /**
@@ -289,9 +313,12 @@ function doc_getvalidation($id_module = -1)
 {
     if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
-    if (empty($_SESSION['doc'][$id_module]['validation']))
+    // Relue une fois par requête, comme les partages
+    if (empty($GLOBALS['doc_arrValidationLoaded'][$id_module]) || empty($_SESSION['doc'][$id_module]['validation']))
     {
-        $_SESSION['doc'][$id_module]['validation'] = array('folders' => array());
+        $GLOBALS['doc_arrValidationLoaded'][$id_module] = true;
+
+        $arrDocValidation = array('folders' => array());
 
         $objUser = new ploopi\user();
         if ($objUser->open($_SESSION['ploopi']['userid']))
@@ -300,9 +327,11 @@ function doc_getvalidation($id_module = -1)
 
             foreach(ploopi\validation::get(_DOC_OBJECT_FOLDER, '', $id_module) as $wf)
             {
-                if (($wf['type_validation'] == 'user' && $wf['id_validation'] == $_SESSION['ploopi']['userid']) || ($wf['type_validation'] == 'group' && in_array($wf['id_validation'], $arrGroups))) $_SESSION['doc'][$id_module]['validation']['folders'][$wf['id_record']] = $wf['id_record'];
+                if (($wf['type_validation'] == 'user' && $wf['id_validation'] == $_SESSION['ploopi']['userid']) || ($wf['type_validation'] == 'group' && in_array($wf['id_validation'], $arrGroups))) $arrDocValidation['folders'][$wf['id_record']] = $wf['id_record'];
             }
         }
+
+        ploopi\session::local(array('doc', $id_module, 'validation'), $arrDocValidation);
     }
 }
 
@@ -316,7 +345,8 @@ function doc_resetvalidation($id_module = -1)
 {
     if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
-    unset($_SESSION['doc'][$id_module]['validation']);
+    ploopi\session::local(array('doc', $id_module, 'validation'), null);
+    unset($GLOBALS['doc_arrValidationLoaded'][$id_module]);
 }
 
 /**
@@ -393,16 +423,8 @@ function doc_record_isenabled($id_object, $id_record, $id_module)
             $objFolder = new docfolder();
             if ($objFolder->open($id_record))
             {
-                if (ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, $objFolder->fields['id_workspace'], $id_module) || $objFolder->fields['id_user'] == $_SESSION['ploopi']['userid']) $enabled = true;
-                else
-                {
-                    if ($objFolder->fields['foldertype'] == 'public' && in_array($objFolder->fields['id_workspace'], explode(',', ploopi\system::viewworkspaces()))) $enabled = true;
-                    else
-                    {
-                        doc_getshare($id_module);
-                        if (in_array($id_record, $_SESSION['doc'][$id_module]['share']['folders'])) $enabled = true;
-                    }
-                }
+                // Gestionnaire dans l'espace du dossier, sinon la règle d'accès du dossier (publication, espaces visibles, partage)
+                $enabled = ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, $objFolder->fields['id_workspace'], $id_module) || doc_folder_isenabled($objFolder->fields, $id_module);
             }
         break;
 
@@ -413,22 +435,8 @@ function doc_record_isenabled($id_object, $id_record, $id_module)
             $objFile = new docfile();
             if ($objFile->openmd5($id_record))
             {
-                //ploopi\output::print_r($objFile);
-
-                if (ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, $objFile->fields['id_workspace'], $id_module) || $objFile->fields['id_user'] == $_SESSION['ploopi']['userid']) $enabled = true;
-                else
-                {
-                    $objFolder = new docfolder();
-                    if ($objFolder->open($objFile->fields['id_folder']))
-                    {
-                        if ($objFolder->fields['foldertype'] == 'public' && in_array($objFolder->fields['id_workspace'], explode(',', ploopi\system::viewworkspaces()))) $enabled = true;
-                        else
-                        {
-                            doc_getshare($id_module);
-                            if (in_array($objFile->fields['id_folder'], $_SESSION['doc'][$id_module]['share']['folders'])) $enabled = true;
-                        }
-                    }
-                }
+                // Un document ne s'annonce (recherche, messages) qu'à qui peut l'ouvrir
+                $enabled = ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, $objFile->fields['id_workspace'], $id_module) || doc_file_isenabled($objFile->fields, $id_module);
             }
         break;
 
@@ -491,7 +499,7 @@ function doc_getfolders()
     if (!ploopi\acl::isadmin() && !ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN))
     {
         // Publié (ou propriétaire)
-        $arrWhere['published'] = "(f.published = 1 OR f.id_user = {$id_user})";
+        $arrWhere['published'] = '('.doc_folder_getsqlpublished($id_module)." OR f.id_user = {$id_user})";
 
         // Prioriétaire
         $arrWhere['visibility']['user'] = "f.id_user = {$id_user}";
@@ -517,6 +525,8 @@ function doc_getfolders()
                     f.readonly,
                     f.parents,
                     f.id_user,
+                    f.id_module,
+                    f.id_workspace,
                     f.published,
                     f.waiting_validation,
                     f.id_folder,
@@ -552,7 +562,10 @@ function doc_getfolders()
         'parents' => '',
         'published' => 1,
         'waiting_validation' => 0,
-        'id_folder' => -1
+        'id_folder' => -1,
+        'id_user' => 0,
+        'id_module' => $id_module,
+        'id_workspace' => 0
     );
 
     $arrFolders['tree'][-1][] = 0;
@@ -615,7 +628,8 @@ function doc_gettreeview($arrFolders = array(), $strPrefix = '', $arrExcludes = 
                 $strLink = 'javascript:void(0);';
                 if ($id == 0 || !doc_folder_contentisreadonly($arrFolders['list'][$id]))
                 {
-                    $strOnClick = "jQuery('#docfolder_id_folder')[0].value='{$fields['id']}'; jQuery('#docfolder_id_folder_name')[0].innerHTML='".addslashes(ploopi\str::htmlentities($fields['name']))."'; ploopi.popup.hide('doc_popup_folderselect');";
+                    // Nom : chaîne JavaScript (json_encode) dans un attribut HTML (htmlentities), affichée comme texte
+                    $strOnClick = "jQuery('#docfolder_id_folder')[0].value='{$fields['id']}'; jQuery('#docfolder_id_folder_name').text(".ploopi\str::htmlentities(json_encode((string) $fields['name'], JSON_INVALID_UTF8_SUBSTITUTE))."); ploopi.popup.hide('doc_popup_folderselect');";
                 }
                 else
                 {
@@ -701,32 +715,163 @@ function doc_getrenderer($strExtension)
 }
 
 /**
+ * Indique si un objet de la GED (ligne de dossier, de fichier ou de brouillon) appartient
+ * à l'instance du module.
+ *
+ * Les objets sont ouverts par un identifiant venu de la requête, alors que les droits
+ * sont évalués sur l'instance courante : l'objet doit lui être rattaché.
+ *
+ * @param array $row ligne de ploopi_mod_doc_folder, _file ou _file_draft
+ * @param int $id_module identifiant de l'instance (instance courante par défaut)
+ * @return boolean true si l'objet appartient à l'instance
+ */
+function doc_incontext($row, $id_module = -1)
+{
+    if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
+
+    return isset($row['id_module']) && (int) $row['id_module'] === (int) $id_module;
+}
+
+/**
+ * Retourne la ligne d'un dossier, lue une seule fois par requête
+ *
+ * @param int $id_folder identifiant du dossier
+ * @return array ligne de ploopi_mod_doc_folder, tableau vide si le dossier n'existe pas
+ */
+function doc_folder_getrow($id_folder)
+{
+    static $arrCache = array();
+
+    $id_folder = (int) $id_folder;
+
+    if (!isset($arrCache[$id_folder]))
+    {
+        $db = ploopi\db::get();
+        $rs = $db->query("SELECT * FROM ploopi_mod_doc_folder WHERE id = {$id_folder}");
+        $arrCache[$id_folder] = ($row = $db->fetchrow($rs)) ? $row : array();
+    }
+
+    return $arrCache[$id_folder];
+}
+
+/**
+ * Dossiers en attente de publication dont le contenu reste caché à l'utilisateur courant :
+ * ni les siens, ni ceux qu'il valide (validateur du dossier qui les porte).
+ *
+ * @param int $id_module identifiant de l'instance
+ * @return array identifiants des dossiers
+ */
+function doc_folder_gethidden($id_module)
+{
+    static $arrCache = array();
+
+    $id_module = (int) $id_module;
+    $id_user = empty($_SESSION['ploopi']['userid']) ? 0 : (int) $_SESSION['ploopi']['userid'];
+
+    if (!isset($arrCache[$id_module][$id_user]))
+    {
+        doc_getvalidation($id_module);
+        $arrValidation = $_SESSION['doc'][$id_module]['validation']['folders'];
+
+        $arrCache[$id_module][$id_user] = array();
+
+        $db = ploopi\db::get();
+        $rs = $db->query("SELECT id, id_folder, id_user FROM ploopi_mod_doc_folder WHERE published = 0 AND id_module = {$id_module}");
+        while ($row = $db->fetchrow($rs))
+        {
+            if ($id_user && (int) $row['id_user'] === $id_user) continue;
+            if (!in_array($row['id_folder'], $arrValidation)) $arrCache[$id_module][$id_user][] = (int) $row['id'];
+        }
+    }
+
+    return $arrCache[$id_module][$id_user];
+}
+
+/**
+ * Indique si un dossier est contenu, à quelque niveau que ce soit, dans un dossier en attente de
+ * publication (doc_folder_gethidden) : son contenu attend la validation du parent.
+ *
+ * @param array $row ligne de ploopi_mod_doc_folder
+ * @return boolean true si le dossier est caché par l'un de ses parents
+ */
+function doc_folder_ishidden($row)
+{
+    if (!isset($row['parents'])) $row += doc_folder_getrow(isset($row['id']) ? $row['id'] : 0);
+    if (empty($row['parents']) || empty($row['id_module'])) return false;
+
+    return (bool) array_intersect(array_map('intval', explode(',', $row['parents'])), doc_folder_gethidden($row['id_module']));
+}
+
+/**
+ * Clause SQL des dossiers publiés, eux et tous leurs parents (même règle que doc_folder_ishidden)
+ *
+ * @param int $id_module identifiant de l'instance
+ * @param string $strAlias alias de ploopi_mod_doc_folder
+ * @return string clause, entre parenthèses
+ */
+function doc_folder_getsqlpublished($id_module, $strAlias = 'f')
+{
+    $strSql = "{$strAlias}.published = 1";
+    foreach (doc_folder_gethidden($id_module) as $intId) $strSql .= " AND NOT FIND_IN_SET({$intId}, {$strAlias}.parents)";
+
+    return "({$strSql})";
+}
+
+/**
  * Retourne true si le dossier n'est pas modifiable
  * Modifiable par l'admin sys, le rôle admin, le propriétaire, accessible + role sup
+ * Un dossier d'une autre instance n'est jamais modifiable.
  */
-function doc_folder_isreadonly($row, $action = null)
+function doc_folder_isreadonly($row, $action = null, $id_module = -1)
 {
-    $booActionIsOk = is_null($action) || ploopi\acl::isactionallowed($action);
+    if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
-    return !(ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN) || $row['id_user'] == $_SESSION['ploopi']['userid'] || (doc_folder_isenabled($row) && $booActionIsOk));
+    if (!doc_incontext($row, $id_module)) return true;
+
+    $booActionIsOk = is_null($action) || ploopi\acl::isactionallowed($action, -1, $id_module);
+
+    return !(ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, -1, $id_module) || $row['id_user'] == $_SESSION['ploopi']['userid'] || (doc_folder_isenabled($row, $id_module) && $booActionIsOk));
 }
 
 /**
  * Retourne true si le dossier est accessible dans le contexte courant
  * Equivalent de la méthode doc->isEnabled
+ * Un dossier d'une autre instance n'est jamais accessible.
  */
-function doc_folder_isenabled($row)
+function doc_folder_isenabled($row, $id_module = -1)
 {
-    doc_getshare();
+    if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
-    return  $row['id_user'] == $_SESSION['ploopi']['userid'] // Propriétaire ?
-            || ploopi\acl::isadmin() // Admin sys ?
-            || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN) // Rôle admin ?
-            || ($row['foldertype'] == 'public' && in_array($row['id_workspace'], explode(',', ploopi\system::viewworkspaces()))) // Public pour l'espace courant ?
-            || ($row['foldertype'] == 'shared' &&  in_array($row['id'], $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['share']['folders'])); // Partagé pour l'utilisateur ?
+    if (!doc_incontext($row, $id_module)) return false;
+
+    // Propriétaire (jamais un visiteur anonyme), admin sys, rôle admin
+    if ((!empty($_SESSION['ploopi']['userid']) && $row['id_user'] == $_SESSION['ploopi']['userid'])
+        || ploopi\acl::isadmin()
+        || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, -1, $id_module)) return true;
+
+    /**
+     * Un dossier en attente de publication n'est visible, en plus, que des validateurs
+     * du dossier qui le porte : c'est la règle des listes (explorateur, wsdoc).
+     */
+    if (empty($row['published']))
+    {
+        doc_getvalidation($id_module);
+
+        return isset($row['id_folder']) && in_array($row['id_folder'], $_SESSION['doc'][$id_module]['validation']['folders']);
+    }
+
+    if (doc_folder_ishidden($row)) return false;
+
+    doc_getshare($id_module);
+
+    return  ($row['foldertype'] == 'public' && in_array($row['id_workspace'], explode(',', ploopi\system::viewworkspaces($id_module)))) // Public pour l'espace courant ?
+            || ($row['foldertype'] == 'shared' &&  in_array($row['id'], $_SESSION['doc'][$id_module]['share']['folders'])); // Partagé pour l'utilisateur ?
 }
 
-
+/**
+ * Retourne true si on ne peut pas écrire dans le dossier (ou dans la racine)
+ * Un dossier d'une autre instance, ou que l'utilisateur ne voit pas, est en lecture seule.
+ */
 function doc_folder_contentisreadonly($row, $action = null, $id_module = -1)
 {
     if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
@@ -735,26 +880,340 @@ function doc_folder_contentisreadonly($row, $action = null, $id_module = -1)
 
     $root = empty($row['id']);
 
+    // Le dossier doit appartenir à l'instance et être visible de l'utilisateur
+    if (!$root && !doc_folder_isenabled($row, $id_module)) return true;
+
     // On peut écrire dans le dossier si
     // - racine & le droit d'écrire dans la racine & actionOK
     // - pas racine & pas en lecture seule & actionOK
     // - propriétaire du dossier & actionOK
     // - admin du module
     // - super admin
-    return !((((!$root && empty($row['readonly'])) || $row['id_user'] == $_SESSION['ploopi']['userid'] || ($root && ploopi\param::get('doc_rootwritable', $id_module))) && $booActionIsOk) || ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, -1, $id_module));
+    return !((((!$root && empty($row['readonly'])) || (!$root && $row['id_user'] == $_SESSION['ploopi']['userid']) || ($root && ploopi\param::get('doc_rootwritable', $id_module))) && $booActionIsOk) || ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, -1, $id_module));
 }
 
+/**
+ * Retourne true si le fichier (ou le brouillon) est accessible dans l'instance : à son
+ * propriétaire et aux gestionnaires, sinon à qui voit le dossier qui le porte. À la
+ * racine, un utilisateur ne voit que ses propres fichiers.
+ * Un fichier d'une autre instance n'est jamais accessible.
+ */
+function doc_file_isenabled($row, $id_module = -1)
+{
+    if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
+
+    if (!doc_incontext($row, $id_module)) return false;
+
+    // Propriétaire : un visiteur anonyme (identifiant 0) n'est propriétaire de rien
+    $booProprietaire = !empty($_SESSION['ploopi']['userid']) && $row['id_user'] == $_SESSION['ploopi']['userid'];
+
+    if (ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, -1, $id_module) || $booProprietaire) return true;
+
+    if (empty($row['id_folder'])) return false;
+
+    $arrFolder = doc_folder_getrow($row['id_folder']);
+
+    return !empty($arrFolder) && doc_folder_isenabled($arrFolder, $id_module);
+}
 
 /**
- * Retourne true si le fichier n'est pas modifiable
+ * Retourne true si l'utilisateur peut lire le fichier (ou le brouillon) : le dossier qui
+ * le porte lui est visible (doc_isfolderallowed, dans l'instance du dossier), ou bien il
+ * en est le propriétaire ou un gestionnaire de l'instance courante — seul cas possible
+ * pour un fichier de la racine, qui n'a pas de dossier.
+ */
+function doc_file_isreadable($row)
+{
+    if (empty($row) || empty($row['id'])) return false;
+
+    if (!empty($row['id_folder']) && doc_isfolderallowed(doc_folder_getrow($row['id_folder']))) return true;
+
+    return doc_file_isenabled($row);
+}
+
+/**
+ * Retourne true si l'utilisateur peut lire le brouillon : son propriétaire, les
+ * validateurs du dossier où il attend sa publication et les gestionnaires de l'instance,
+ * comme dans la liste de l'explorateur. Voir le dossier ne suffit pas : un brouillon
+ * n'est pas encore un document du dossier.
+ *
+ * @param array $row ligne de ploopi_mod_doc_file_draft
+ * @return boolean true si le brouillon est lisible
+ */
+function doc_draft_isreadable($row)
+{
+    if (empty($row) || empty($row['id']) || !doc_incontext($row)) return false;
+
+    if (ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN)) return true;
+
+    if (!empty($_SESSION['ploopi']['userid']) && $row['id_user'] == $_SESSION['ploopi']['userid']) return true;
+
+    doc_getvalidation();
+
+    return in_array($row['id_folder'], $_SESSION['doc'][$_SESSION['ploopi']['moduleid']]['validation']['folders']);
+}
+
+/**
+ * Retourne true si le fichier (ou le brouillon) n'est pas modifiable
  * Modifiable par l'admin sys, le rôle admin, le propriétaire, non readonly + role sup
+ * dans un dossier visible de l'utilisateur. Un fichier d'une autre instance n'est jamais
+ * modifiable.
  */
 
-function doc_file_isreadonly($row, $action = null)
+function doc_file_isreadonly($row, $action = null, $id_module = -1)
 {
-    $booActionIsOk = is_null($action) || ploopi\acl::isactionallowed($action);
+    if ($id_module == -1) $id_module = $_SESSION['ploopi']['moduleid'];
 
-    return !(ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN) || $row['id_user'] == $_SESSION['ploopi']['userid'] || ($booActionIsOk && empty($row['readonly'])));
+    if (!doc_incontext($row, $id_module)) return true;
+
+    if (ploopi\acl::isadmin() || ploopi\acl::isactionallowed(_DOC_ACTION_ADMIN, -1, $id_module) || $row['id_user'] == $_SESSION['ploopi']['userid']) return false;
+
+    $booActionIsOk = is_null($action) || ploopi\acl::isactionallowed($action, -1, $id_module);
+
+    if (!$booActionIsOk || !empty($row['readonly'])) return true;
+
+    /**
+     * Le rôle ne vaut que pour un fichier que l'utilisateur peut atteindre
+     * (doc_file_isenabled).
+     */
+    return !doc_file_isenabled($row, $id_module);
+}
+
+/**
+ * Nom d'un document tel qu'il s'enregistre. Le nom vient du navigateur, d'une archive ou
+ * d'un formulaire et peut servir à composer un chemin : ni séparateur, ni caractère de contrôle.
+ *
+ * @param string $strName nom fourni
+ * @return string nom sans séparateur de chemin
+ */
+function doc_cleanfilename($strName)
+{
+    return preg_replace('@[/\\\\\x00-\x1F\x7F]@', '-', (string) $strName);
+}
+
+/**
+ * Nom d'un document ou d'un dossier dans le titre et le texte d'un message, qui sont du
+ * HTML : les chevrons sont remplacés, un nom n'y apporte ni balise ni lien.
+ *
+ * @param string $strName nom
+ * @return string nom sans chevron
+ */
+function doc_ticketname($strName)
+{
+    return str_replace(array('<', '>'), array('‹', '›'), (string) $strName);
+}
+
+/**
+ * Extension d'un document sur le disque. L'extension réelle reste en base (icône, rendu,
+ * indexation) ; celle d'un fichier qu'un serveur web pourrait exécuter est neutralisée
+ * (ploopi\fs::safe_extension), pour que sa protection ne repose pas sur le seul .htaccess.
+ *
+ * @param string $strExtension extension du document
+ * @return string extension du fichier sur le disque
+ */
+function doc_diskextension($strExtension)
+{
+    $strExtension = preg_replace('@[^A-Za-z0-9]@', '', (string) $strExtension);
+    $strSafe = ploopi\fs::safe_extension($strExtension);
+
+    // Une extension admise garde sa casse : les fichiers déjà enregistrés aussi
+    return $strSafe === strtolower($strExtension) ? $strExtension : $strSafe;
+}
+
+/**
+ * Chemin d'un document sur le disque.
+ *
+ * @param string $strBase chemin sans extension
+ * @param string $strExtension extension du document
+ * @return string chemin complet ; celui d'un fichier enregistré avant la neutralisation des
+ *     extensions (4.10.29), s'il existe
+ */
+function doc_diskpath($strBase, $strExtension)
+{
+    $strPath = $strBase.'.'.doc_diskextension($strExtension);
+
+    if ($strPath !== "{$strBase}.{$strExtension}" && !file_exists($strPath) && file_exists("{$strBase}.{$strExtension}")) return "{$strBase}.{$strExtension}";
+
+    return $strPath;
+}
+
+/**
+ * Contenu d'un document texte, prêt à être affiché : en UTF-8, et échappé (il vient de
+ * l'auteur du document et s'affiche dans la page de celui qui le lit).
+ *
+ * @param string $strPath chemin du fichier
+ * @return string contenu échappé
+ */
+function doc_gettextcontent($strPath)
+{
+    $strContent = (string) file_get_contents($strPath);
+    if (!mb_check_encoding($strContent, 'UTF-8')) $strContent = mb_convert_encoding($strContent, 'UTF-8', 'Windows-1252');
+
+    return ploopi\str::htmlentities($strContent);
+}
+
+/**
+ * Décompresse une archive ZIP dans un dossier de travail.
+ *
+ * Le nom d'une entrée ne sert jamais de chemin : chaque entrée est copiée sous un numéro, et
+ * son nom, sans dossier, ne devient que le nom du document. Les tailles sont mesurées à la copie.
+ *
+ * @param string $strZip chemin de l'archive
+ * @param string $strDest dossier de travail, existant
+ * @param int $intMaxFile taille maximale d'un fichier, au-delà il est ignoré (0 : sans limite)
+ * @param int $intMaxTotal taille totale maximale, au-delà l'archive est refusée (0 : sans limite)
+ * @return array fichiers : array('name' => nom, 'path' => chemin, 'size' => taille)
+ */
+function doc_unzip($strZip, $strDest, $intMaxFile = 0, $intMaxTotal = 0)
+{
+    $arrFiles = array();
+    $intTotal = 0;
+
+    $objZip = new ZipArchive();
+    if ($objZip->open($strZip) !== true) return $arrFiles;
+
+    for ($intNum = 0; $intNum < $objZip->numFiles; $intNum++)
+    {
+        $arrStat = $objZip->statIndex($intNum);
+
+        // Dossier, fichier vide ou trop grand : ignoré
+        if ($arrStat === false || empty($arrStat['size']) || ($intMaxFile && $arrStat['size'] > $intMaxFile)) continue;
+
+        $arrPath = explode('/', str_replace('\\', '/', $arrStat['name']));
+        $strName = end($arrPath);
+        if ($strName === '' || $strName === '.' || $strName === '..') continue;
+
+        $resIn = $objZip->getStream($arrStat['name']);
+        if ($resIn === false) continue;
+
+        // Un octet de plus que la limite suffit à constater le dépassement
+        $intLimit = $intMaxFile ? $intMaxFile + 1 : -1;
+        if ($intMaxTotal) $intLimit = $intLimit < 0 ? $intMaxTotal - $intTotal + 1 : min($intLimit, $intMaxTotal - $intTotal + 1);
+
+        $strPath = $strDest._PLOOPI_SEP.$intNum;
+        $resOut = fopen($strPath, 'wb');
+        $intSize = $resOut === false ? 0 : (int) stream_copy_to_stream($resIn, $resOut, $intLimit < 0 ? null : $intLimit);
+        fclose($resIn);
+        if ($resOut !== false) fclose($resOut);
+
+        $intTotal += $intSize;
+
+        if ($intMaxTotal && $intTotal > $intMaxTotal)
+        {
+            ploopi\error::syslog(LOG_WARNING, "doc : archive refusée, plus de {$intMaxTotal} octets une fois décompressée");
+            $arrFiles = array();
+            break;
+        }
+
+        if (!$intSize || ($intMaxFile && $intSize > $intMaxFile)) continue;
+
+        $arrFiles[] = array('name' => $strName, 'path' => $strPath, 'size' => $intSize);
+    }
+
+    $objZip->close();
+
+    return $arrFiles;
+}
+
+/**
+ * Circuit de validation d'un dossier, pour l'utilisateur courant.
+ *
+ * @param int $id_folder identifiant du dossier réel de l'objet (0 = racine, sans validateur)
+ * @param int $id_module identifiant de l'instance (instance courante par défaut)
+ * @return array 'draft' : true si un dépôt attend une validation (le dossier a des
+ *     validateurs et l'utilisateur n'en est pas un) ; 'users' : validateurs, groupes compris
+ */
+function doc_getworkflow($id_folder, $id_module = -1)
+{
+    $arrWorkflow = array('draft' => false, 'users' => array());
+
+    $id_folder = (int) $id_folder;
+    if (!$id_folder) return $arrWorkflow;
+
+    $objUser = new ploopi\user();
+    $arrGroups = $objUser->open($_SESSION['ploopi']['userid']) ? $objUser->getgroups(true) : array();
+
+    $booValidator = false;
+    $arrValidation = ploopi\validation::get(_DOC_OBJECT_FOLDER, $id_folder, $id_module);
+
+    foreach ($arrValidation as $row)
+    {
+        if ($row['type_validation'] == 'user')
+        {
+            if ($row['id_validation'] == $_SESSION['ploopi']['userid']) $booValidator = true;
+            $arrWorkflow['users'][] = $row['id_validation'];
+        }
+
+        if ($row['type_validation'] == 'group')
+        {
+            if (isset($arrGroups[$row['id_validation']])) $booValidator = true;
+            $objGroup = new ploopi\group();
+            if ($objGroup->open($row['id_validation'])) $arrWorkflow['users'] = array_merge($arrWorkflow['users'], array_keys($objGroup->getusers()));
+        }
+    }
+
+    $arrWorkflow['draft'] = !empty($arrValidation) && !$booValidator;
+
+    return $arrWorkflow;
+}
+
+/**
+ * Envoie une demande de validation aux validateurs d'un dossier.
+ *
+ * @param string $strType « document » ou « dossier »
+ * @param string $strName nom de l'objet
+ * @param string $id_record enregistrement lié au message : md5id du brouillon, ou dossier où attend le dossier
+ * @param array $arrUsers identifiants des validateurs
+ * @param int $id_module identifiant de l'instance (instance courante par défaut)
+ */
+function doc_sendvalidation($strType, $strName, $id_record, $arrUsers, $id_module = -1)
+{
+    // Le message porte l'instance et le type de module de la session : un webservice n'y est pas forcément
+    $arrContext = array();
+    if ($id_module != -1 && $id_module != $_SESSION['ploopi']['moduleid'])
+    {
+        foreach (array('moduleid', 'moduletypeid') as $strKey) $arrContext[$strKey] = isset($_SESSION['ploopi'][$strKey]) ? $_SESSION['ploopi'][$strKey] : 0;
+        ploopi\session::local(array('ploopi', 'moduleid'), (int) $id_module);
+        ploopi\session::local(array('ploopi', 'moduletypeid'), (int) $_SESSION['ploopi']['modules'][$id_module]['id_module_type']);
+    }
+
+    $strName = doc_ticketname($strName);
+    $strModule = $_SESSION['ploopi']['modules'][$_SESSION['ploopi']['moduleid']]['label'];
+
+    ploopi\session::set(array('ploopi', 'tickets', 'users_selected'), $arrUsers);
+    ploopi\ticket::send(
+        "Demande de validation du {$strType} <strong>\"{$strName}\"</strong> (module {$strModule})",
+        "Ceci est un message automatique envoyé suite à une demande de validation du {$strType} \"{$strName}\" du module {$strModule}<br /><br />Vous pouvez accéder à ce {$strType} pour le valider en cliquant sur le lien ci-dessous.",
+        true,
+        0,
+        _DOC_OBJECT_FILEDRAFT,
+        $id_record,
+        $strName
+    );
+
+    foreach ($arrContext as $strKey => $mixValue) ploopi\session::local(array('ploopi', $strKey), $mixValue);
+}
+
+/**
+ * Résout un chemin relatif fourni par la requête dans le dossier partagé du serveur
+ * (_PLOOPI_PATHSHARED, dépôt de fichiers « depuis le serveur »).
+ *
+ * Le chemin doit désigner un fichier situé réellement sous le dossier partagé.
+ *
+ * @param string $strRelatif chemin relatif au dossier partagé
+ * @return string|false chemin réel du fichier, false s'il sort du dossier partagé ou n'existe pas
+ */
+function doc_sharedfile_realpath($strRelatif)
+{
+    if (!is_string($strRelatif) || $strRelatif === '') return false;
+
+    $strRacine = realpath(_PLOOPI_PATHSHARED);
+    $strReel = realpath(_PLOOPI_PATHSHARED.$strRelatif);
+
+    if ($strRacine === false || $strReel === false || !is_file($strReel)) return false;
+    if (strpos($strReel, rtrim($strRacine, '/').'/') !== 0) return false;
+
+    return $strReel;
 }
 
 /**
@@ -794,6 +1253,9 @@ function doc_isfolderallowed($arrFolder)
     if (empty($arrFolder['published']) && !$booProprietaire) return false;
 
     if ($booProprietaire) return true;
+
+    // Ni un dossier publié contenu dans un dossier qui ne l'est pas
+    if (doc_folder_ishidden($arrFolder)) return false;
 
     if ($arrFolder['foldertype'] == 'shared')
         return !empty($_SESSION['doc'][$intModuleId]['share']['folders'])

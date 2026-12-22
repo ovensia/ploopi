@@ -30,8 +30,8 @@
  * @author Ovensia
  */
 
-define ('_PLOOPI_VERSION', '2.3.0');
-define ('_PLOOPI_REVISION', '261123');
+define ('_PLOOPI_VERSION', '2.3.2');
+define ('_PLOOPI_REVISION', '261222');
 
 define ('_SYSTEM_SYSTEMADMIN',  0);
 define ('_SYSTEM_WORKSPACES',   'work');
@@ -137,17 +137,21 @@ define('_PLOOPI_ERROR_MAXFILESIZE',        100);
 define('_PLOOPI_ERROR_FILENOTWRITABLE',    101);
 define('_PLOOPI_ERROR_EMPTYFILE',          102);
 
+// Chemin de l'application dérivé de SCRIPT_NAME, qui ne porte que le script exécuté,
+// et NON de PHP_SELF, qui contient aussi le PATH_INFO.
+if (!defined ('_PLOOPI_SCRIPTNAME')) define ('_PLOOPI_SCRIPTNAME', empty($_SERVER['SCRIPT_NAME']) ? (isset($_SERVER['PHP_SELF']) ? $_SERVER['PHP_SELF'] : '') : $_SERVER['SCRIPT_NAME']);
+
 // Chemin absolu de l'application depuis la racine
 if (!defined ('_PLOOPI_SELFPATH'))
 {
-     if (php_sapi_name() != 'cli') define ('_PLOOPI_SELFPATH', rtrim(dirname($_SERVER['PHP_SELF']), '/\\'));
+     if (php_sapi_name() != 'cli') define ('_PLOOPI_SELFPATH', rtrim(dirname(_PLOOPI_SCRIPTNAME), '/\\'));
      else define ('_PLOOPI_SELFPATH', '');
 }
 
 // Chemin web absolu de l'application
 if (!defined ('_PLOOPI_BASEPATH'))
 {
-     if (php_sapi_name() != 'cli') define ('_PLOOPI_BASEPATH', ((!empty($_SERVER['HTTPS']) || (isset($_SERVER['HTTP_X_SSL_REQUEST']) && ($_SERVER['HTTP_X_SSL_REQUEST'] == 1 || $_SERVER['HTTP_X_SSL_REQUEST'] == true || $_SERVER['HTTP_X_SSL_REQUEST'] == 'on'))) ? 'https://' : 'http://').((!empty($_SERVER['HTTP_HOST'])) ? $_SERVER['HTTP_HOST'] : $_SERVER['SERVER_NAME']).((!empty($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] != '80' && empty($_SERVER['HTTP_HOST'])) ? ":{$_SERVER['SERVER_PORT']}" : '').rtrim(dirname($_SERVER['PHP_SELF']), '/\\'));
+     if (php_sapi_name() != 'cli') define ('_PLOOPI_BASEPATH', ((!empty($_SERVER['HTTPS']) || (isset($_SERVER['HTTP_X_SSL_REQUEST']) && ($_SERVER['HTTP_X_SSL_REQUEST'] == 1 || $_SERVER['HTTP_X_SSL_REQUEST'] == true || $_SERVER['HTTP_X_SSL_REQUEST'] == 'on'))) ? 'https://' : 'http://').((!empty($_SERVER['HTTP_HOST'])) ? $_SERVER['HTTP_HOST'] : $_SERVER['SERVER_NAME']).((!empty($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] != '80' && empty($_SERVER['HTTP_HOST'])) ? ":{$_SERVER['SERVER_PORT']}" : '').rtrim(dirname(_PLOOPI_SCRIPTNAME), '/\\'));
      else define ('_PLOOPI_BASEPATH', '');
 }
 

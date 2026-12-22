@@ -57,7 +57,7 @@ switch($ploopi_op)
             }
 
             // Sauvegarde du panel sélectionné
-            if (isset($_POST['forms_panel'])) $arrValues['panel'] = $_POST['forms_panel'];
+            if (isset($_POST['forms_panel']) && is_numeric($_POST['forms_panel'])) $arrValues['panel'] = (int) $_POST['forms_panel'];
 
             // Sauvegarde en session
             ploopi\session::setvar($strVarName, $arrValues);
@@ -71,44 +71,42 @@ switch($ploopi_op)
         include_once './modules/forms/classes/formsForm.php';
         include_once './modules/forms/classes/formsField.php';
 
-        //ploopi\system::kill($_GET);
-
-        if (!empty($_GET['forms_fields']) && !empty($_GET['forms_params']) && !empty($_GET['forms_requested']))
+        if (!empty($_GET['forms_fields']) && !empty($_GET['forms_params']) && is_array($_GET['forms_params']) && !empty($_GET['forms_requested']) && is_numeric($_GET['forms_requested']))
         {
-            $arrParams = array();
-            foreach($_GET['forms_params'] as $intFieldId => $strValue)
-            {
-                // Requête Ajax en UTF8
-                $strValue = $strValue;
-
-                $objField = new formsField();
-                $objLinkedField = new formsField();
-                if ($objField->open($intFieldId) && $objLinkedField->open($objField->fields['values']))
-                {
-                    $arrParams[$objLinkedField->fields['fieldname']] = $strValue;
-                }
-            }
-
             // Champ à remplir
             $objField = new formsField();
             $objForm = new formsForm();
             /**
-             * Le champ demandé doit être une liste liée (tablelink), d'un formulaire public
-             * (cms) ou, pour une session connectée, d'un formulaire de l'instance courante.
-             * Toute session connectée lisait jusqu'ici les valeurs d'un champ de n'importe
-             * quel formulaire de la plateforme.
+             * Le champ demandé doit être une liste liée (tablelink) que le formulaire présente :
+             * formulaire de l'instance courante pour une session connectée, ou formulaire public
+             * (cms).
              */
-            if (is_numeric($_GET['forms_requested']) && $objField->open($_GET['forms_requested'])
+            if ($objField->open($_GET['forms_requested'])
                 && $objField->fields['type'] == 'tablelink'
                 && $objForm->open($objField->fields['id_form'])
-                && ($objForm->fields['typeform'] == 'cms' || ($_SESSION['ploopi']['connected'] && formsForm::openInModule($objForm->fields['id']))))
+                && (
+                    ($_SESSION['ploopi']['connected'] && formsForm::openInModule($objForm->fields['id']) && $objForm->isAccessible() && $objForm->isFieldEditable($objField, false))
+                    || ($objForm->fields['typeform'] == 'cms' && $objForm->isPublished() && $objForm->isFieldEditable($objField, true))
+                )
+                && ($objFieldValues = formsField::openLinked($objField->fields['values'])))
             {
-                // Valeur de la table liée
-                $objFieldValues = new formsField();
-                if ($objFieldValues->open($objField->fields['values']))
+                // Choix déjà faits dans les autres listes du formulaire qui visent la même table
+                $arrParams = array();
+                foreach($_GET['forms_params'] as $intFieldId => $strValue)
                 {
-                    ploopi\str::print_json(array_keys($objFieldValues->getValues($arrParams)));
+                    $objParam = new formsField();
+                    if (is_numeric($intFieldId) && is_string($strValue) && $objParam->open($intFieldId)
+                        && $objParam->fields['type'] == 'tablelink'
+                        && $objParam->fields['id_form'] == $objForm->fields['id']
+                        && ($objLinkedField = formsField::openLinked($objParam->fields['values']))
+                        && $objLinkedField->fields['id_form'] == $objFieldValues->fields['id_form'])
+                    {
+                        $arrParams[$objLinkedField->fields['fieldname']] = $strValue;
+                    }
                 }
+
+                // Valeur de la table liée
+                ploopi\str::print_json(array_keys($objFieldValues->getValues($arrParams)));
             }
         }
 
@@ -124,15 +122,21 @@ switch($ploopi_op)
         include_once './modules/forms/classes/formsForm.php';
 
         /**
-         * En backoffice, le formulaire doit relever de l'instance courante. Ailleurs, seul
-         * un formulaire public (cms) s'imprime, et uniquement la saisie en cours : une
-         * réponse enregistrée, désignée par son identifiant, peut être celle d'un autre.
+         * En backoffice, pour un utilisateur connecté, le formulaire doit relever de l'instance courante et la réponse être
+         * visible de l'utilisateur. Ailleurs, seul un formulaire public (cms) et publié
+         * s'imprime, et uniquement la saisie en cours : une réponse enregistrée, désignée par
+         * son identifiant, peut être celle d'un autre.
          */
-        if ($_SESSION['ploopi']['mode'] == 'backoffice') $objForm = formsForm::openInModule(isset($_REQUEST['forms_id']) ? $_REQUEST['forms_id'] : null);
+        if ($_SESSION['ploopi']['mode'] == 'backoffice' && !empty($_SESSION['ploopi']['connected']))
+        {
+            $objForm = formsForm::openInModule(isset($_REQUEST['forms_id']) ? $_REQUEST['forms_id'] : null);
+            if ($objForm && !$objForm->isAccessible()) $objForm = false;
+            if ($objForm && !empty($_REQUEST['record_id']) && !$objForm->openVisibleRecord($_REQUEST['record_id'])) $objForm = false;
+        }
         else
         {
             $objForm = new formsForm();
-            if (empty($_REQUEST['forms_id']) || !is_numeric($_REQUEST['forms_id']) || !$objForm->open($_REQUEST['forms_id']) || $objForm->fields['typeform'] != 'cms') $objForm = false;
+            if (empty($_REQUEST['forms_id']) || !is_numeric($_REQUEST['forms_id']) || !$objForm->open($_REQUEST['forms_id']) || $objForm->fields['typeform'] != 'cms' || !$objForm->isPublished()) $objForm = false;
             $_REQUEST['record_id'] = '';
         }
 
@@ -237,7 +241,7 @@ if ($_SESSION['ploopi']['connected'])
 
                 include_once './modules/forms/classes/formsForm.php';
 
-                if ($objForm = formsForm::openInModule(isset($_GET['forms_id']) ? $_GET['forms_id'] : null))
+                if (($objForm = formsForm::openInModule(isset($_GET['forms_id']) ? $_GET['forms_id'] : null)) && $objForm->isAccessible())
                 {
                     $strUrl = '';
                     // Retour différencié en fonction de l'origine de la demande
@@ -255,6 +259,9 @@ if ($_SESSION['ploopi']['connected'])
                         $arrKeys = array();
                         $intCount = 0;
 
+                        // Colonnes de type fichier : le nom importé suit la même règle qu'un nom déposé
+                        $arrFileKeys = array();
+                        foreach($objForm->getFields() as $objField) if ($objField->fields['type'] == 'file') $arrFileKeys[] = $objField->fields['fieldname'];
 
                         // Import CSV
                         while (($arrLine = fgetcsv($ptrFileHandler, null, ',', '"', '\\')) !== false)
@@ -274,7 +281,9 @@ if ($_SESSION['ploopi']['connected'])
                                     if (isset($arrKeys[$strKey]) && isset($objRecord->fields[$arrKeys[$strKey]]))
                                     {
                                         $booValid = true;
-                                        $objRecord->fields[$arrKeys[$strKey]] = $strValue;
+                                        // Même filtre que la saisie : le fichier n'est pas passé par loader::
+                                        $strValue = ploopi\security::filtervar($strValue);
+                                        $objRecord->fields[$arrKeys[$strKey]] = $strValue != '' && in_array($arrKeys[$strKey], $arrFileKeys) ? formsField::safeFileName($strValue) : $strValue;
                                     }
                                 }
 
@@ -304,7 +313,7 @@ if ($_SESSION['ploopi']['connected'])
 
                 include_once './modules/forms/classes/formsForm.php';
 
-                if ($objForm = formsForm::openInModule(isset($_POST['forms_id']) ? $_POST['forms_id'] : null))
+                if (($objForm = formsForm::openInModule(isset($_POST['forms_id']) ? $_POST['forms_id'] : null)) && $objForm->isAccessible())
                 {
                     $arrFields = array();
                     foreach($objForm->getFields() as $objField) $arrFields[] = $objField->fields['fieldname'];
@@ -362,9 +371,44 @@ if ($_SESSION['ploopi']['connected'])
                 {
                     if ($field->isnew()) $field->fields['id_form'] = $objForm->fields['id'];
 
-                    $field->setvalues($_POST,'field_');
-                    // Le rattachement ne se choisit pas par le formulaire de saisie
-                    $field->fields['id_form'] = $objForm->fields['id'];
+                    /**
+                     * Champs de saisie propres à chaque écran : l'identifiant, le rattachement, la
+                     * nature (séparateur, HTML) et le nom physique d'un élément sans colonne ne se
+                     * choisissent pas par la requête.
+                     */
+                    $arrNames = array('position', 'interline', 'id_group', 'option_pagebreak');
+                    switch($ploopi_op)
+                    {
+                        case 'forms_field_save':
+                            array_push($arrNames,
+                                'name', 'fieldname', 'type', 'format', 'values', 'maxlength', 'description', 'defaultvalue', 'formula',
+                                'style_field', 'style_form', 'export_width', 'option_needed', 'option_formview', 'option_arrayview',
+                                'option_exportview', 'option_wceview', 'option_adminonly'
+                            );
+                        break;
+
+                        case 'forms_separator_save':
+                            array_push($arrNames, 'name', 'description', 'separator_level', 'style_form', 'option_wceview');
+                        break;
+
+                        case 'forms_html_save':
+                            array_push($arrNames, 'option_disablexhtmlfilter');
+                        break;
+
+                        case 'forms_captcha_save':
+                            array_push($arrNames, 'captcha', 'name', 'description', 'style_form', 'option_needed', 'option_formview', 'option_wceview');
+                        break;
+                    }
+
+                    $mixValues = $field->fields['type'] == 'tablelink' ? $field->fields['values'] : null;
+                    $field->setvalues(array_intersect_key($_POST, array_flip(preg_filter('/^/', 'field_', $arrNames))), 'field_');
+
+                    // Une liste liée montre les valeurs du champ visé : pas celles d'un champ réservé aux administrateurs
+                    if ($field->fields['type'] == 'tablelink' && !empty($field->fields['values']) && $field->fields['values'] != $mixValues)
+                    {
+                        $objLinkedField = formsField::openLinked($field->fields['values']);
+                        if (!$objLinkedField || $objLinkedField->fields['option_adminonly']) ploopi\output::redirect("admin.php?op=forms_modify&forms_id={$objForm->fields['id']}&ploopi_mod_error=_FORMS_ERROR_2");
+                    }
 
                     if ($ploopi_op == 'forms_separator_save')
                     {
@@ -420,7 +464,13 @@ if ($_SESSION['ploopi']['connected'])
                     $forms = formsForm::openInModule($_GET['forms_id']);
                     if (!$forms) ploopi\output::redirect('admin.php');
                 }
-                $forms->setvalues($_POST,'forms_');
+                $forms->setvalues(array_intersect_key($_POST, array_flip(preg_filter('/^/', 'forms_', array(
+                    'label', 'description', 'typeform', 'model', 'style', 'pubdate_start', 'pubdate_end', 'cms_response', 'cms_link', 'nbline',
+                    'autobackup', 'autobackup_date', 'option_onlyone', 'option_onlyoneday', 'option_adminonly', 'option_view', 'option_modify',
+                    'option_displayuser', 'option_displaygroup', 'option_displaydate', 'option_displayip',
+                    'option_multidisplaysave', 'option_multidisplaypages',
+                    'export_landscape', 'export_border', 'export_fitpage_width', 'export_fitpage_height'
+                )))), 'forms_');
                 $forms->fields['pubdate_start'] = ploopi\date::local2timestamp($forms->fields['pubdate_start']);
                 $forms->fields['pubdate_end'] = ploopi\date::local2timestamp($forms->fields['pubdate_end']);
                 if (!isset($_POST['forms_option_onlyone'])) $forms->fields['option_onlyone'] = 0;
@@ -444,8 +494,8 @@ if ($_SESSION['ploopi']['connected'])
                 if ($forms->fields['nbline'] > 500) $forms->fields['nbline'] = 500;
                 if ($forms->fields['nbline'] <= 0) $forms->fields['nbline'] = 100;
 
-                if (!empty($forms->fields['autobackup_date'])) $forms->fields['autobackup_date'] = ploopi\date::local2timestamp($forms->fields['autobackup_date']);
-
+                // Colonne entière : une date vide, cas courant de l'écran, est refusée en mode SQL strict
+                $forms->fields['autobackup_date'] = empty($forms->fields['autobackup_date']) ? 0 : ploopi\date::local2timestamp($forms->fields['autobackup_date']);
 
                 $forms->setuwm();
                 $forms->save();
@@ -541,7 +591,15 @@ if ($_SESSION['ploopi']['connected'])
 
                 if ($objForm)
                 {
-                    $objGraphic->setvalues($_POST,'forms_graphic_');
+                    $arrNames = array(
+                        'label', 'description', 'type', 'percent', 'filled', 'timefield', 'line_aggregation', 'pie_field', 'pie_color1', 'pie_color2',
+                        'param_font', 'param_font_size_title', 'param_font_size_legend', 'param_font_size_data', 'param_label_angle',
+                        'param_margin_left', 'param_margin_right', 'param_margin_top', 'param_margin_bottom', 'param_center_x', 'param_center_y',
+                        'param_transparency', 'param_fill_transparency', 'param_shadow_transparency',
+                        'param_mark_type', 'param_mark_width', 'param_mark_transparency'
+                    );
+                    for ($intI = 1; $intI <= 5; $intI++) array_push($arrNames, "line{$intI}_field", "line{$intI}_operation", "line{$intI}_color", "line{$intI}_legend", "line{$intI}_filter", "line{$intI}_filter_op", "line{$intI}_filter_value");
+                    $objGraphic->setvalues(array_intersect_key($_POST, array_flip(preg_filter('/^/', 'forms_graphic_', $arrNames))), 'forms_graphic_');
                     $objGraphic->fields['id_form'] = $objForm->fields['id'];
                     if (!isset($_POST['forms_graphic_percent'])) $objGraphic->fields['percent'] = 0;
                     if (!isset($_POST['forms_graphic_filled'])) $objGraphic->fields['filled'] = 0;
@@ -591,7 +649,7 @@ if ($_SESSION['ploopi']['connected'])
 
                 if ($objForm)
                 {
-                    $objGroup->setvalues($_POST,'forms_group_');
+                    $objGroup->setvalues(array_intersect_key($_POST, array_flip(array('forms_group_label', 'forms_group_description', 'forms_group_formula'))), 'forms_group_');
                     $objGroup->fields['id_form'] = $objForm->fields['id'];
                     $objGroup->fields['conditions'] = isset($_POST['_forms_group_cond']) ? ploopi\crypt::serialize($_POST['_forms_group_cond']) : '';
                     $objGroup->save();
@@ -634,7 +692,7 @@ if ($_SESSION['ploopi']['connected'])
 
                     if (!empty($_GET['record_id']) && is_numeric($_GET['record_id']) && $objRecord->open($_GET['record_id']))
                     {
-                        if ($objForm->isRecordEditable($objRecord->fields, _FORMS_ACTION_DELETE))
+                        if ($objForm->isAccessible() && $objForm->isRecordEditable($objRecord->fields, _FORMS_ACTION_DELETE))
                         {
                             $objRecord->delete();
 
@@ -685,19 +743,17 @@ if ($_SESSION['ploopi']['connected'])
                 // Ouverture formulaire, qui doit relever de l'instance courante
                 if ($objForm = formsForm::openInModule(isset($_GET['forms_id']) ? $_GET['forms_id'] : null))
                 {
-                    $objRecord = new formsRecord($objForm);
-                    $objField = new formsField();
+                    // Champ de type fichier de ce formulaire, visible de l'utilisateur, dans une réponse qu'il voit
+                    $arrFields = $objForm->getFields();
+                    $objField = isset($_GET['field_id']) && is_numeric($_GET['field_id']) && isset($arrFields[$_GET['field_id']]) ? $arrFields[$_GET['field_id']] : null;
 
-                    // Ouverture enregistrement + champ
-                    if (!empty($_GET['record_id']) && !empty($_GET['field_id']) && is_numeric($_GET['record_id']) && is_numeric($_GET['field_id']) && $objRecord->open($_GET['record_id']) && $objField->open($_GET['field_id']))
+                    if ($objField && $objField->fields['type'] == 'file'
+                        && (!$objField->fields['option_adminonly'] || ploopi\acl::isactionallowed(_FORMS_ACTION_ADMIN))
+                        && $objForm->isAccessible()
+                        && ($objRecord = $objForm->openVisibleRecord(isset($_GET['record_id']) ? $_GET['record_id'] : null)))
                     {
-                        if (!empty($objRecord->fields[$objField->fields['fieldname']]))
-                        {
-                            ploopi\fs::downloadfile(
-                                formsField::getFilePath($_GET['forms_id'], _PLOOPI_SEP.$_GET['record_id'], $objRecord->fields[$objField->fields['fieldname']]),
-                                $objRecord->fields[$objField->fields['fieldname']]
-                            );
-                        }
+                        $strFile = $objRecord->fields[$objField->fields['fieldname']];
+                        if ($strPath = formsField::getStoredFile($objForm, $objRecord->fields['#id'], $strFile)) ploopi\fs::downloadfile($strPath, $strFile);
                     }
                     // On ne passe ici qu'en cas d'échec de téléchargement
                     ploopi\output::redirect("admin.php?op=forms_viewreplies&forms_id={$_GET['forms_id']}");
@@ -707,10 +763,11 @@ if ($_SESSION['ploopi']['connected'])
             break;
 
             case 'forms_xml_switchdisplay':
-                if (!empty($_GET['display']))
+                // Blocs repliables des écrans, et eux seuls
+                if (!empty($_GET['display']) && in_array($_GET['display'], array('block', 'none'), true)
+                    && isset($_GET['switch']) && in_array($_GET['switch'], array('forms_modify_options', 'forms_filter_box', 'forms_archive_box'), true))
                 {
-                    $switch = (!isset($_GET['switch'])) ? 'empty' : $_GET['switch'];
-                    $_SESSION['forms'][$_SESSION['ploopi']['moduleid']][$switch] = $_GET['display'];
+                    ploopi\session::set(array('forms', 'display', $_SESSION['ploopi']['moduleid'], $_GET['switch']), $_GET['display']);
                 }
                 ploopi\system::kill();
             break;
@@ -736,7 +793,7 @@ if ($_SESSION['ploopi']['connected'])
                     <div class="forms_encadre"><strong>Suppression des données</strong>
                     <?php
                     $objForm = formsForm::openInModule(isset($_GET['form_id']) ? $_GET['form_id'] : null);
-                    if ($objForm && !empty($_GET['form_delete_date']))
+                    if ($objForm && $objForm->isAccessible() && !empty($_GET['form_delete_date']))
                     {
                         $objForm->deleteToDate(ploopi\date::local2timestamp($_GET['form_delete_date'], '23:59:59'));
                     }
@@ -783,7 +840,7 @@ if ($_SESSION['ploopi']['connected'])
 
                 // Le graphique révèle les données : droit d'afficher les graphiques, sur un formulaire de l'instance courante
                 $objGraphic = new formsGraphic();
-                if (ploopi\acl::isactionallowed(_FORMS_ACTION_GRAPHICS) && isset($_GET['forms_graphic_id']) && is_numeric($_GET['forms_graphic_id']) && $objGraphic->open($_GET['forms_graphic_id']) && formsForm::openInModule($objGraphic->fields['id_form']))
+                if (ploopi\acl::isactionallowed(_FORMS_ACTION_GRAPHICS) && isset($_GET['forms_graphic_id']) && is_numeric($_GET['forms_graphic_id']) && $objGraphic->open($_GET['forms_graphic_id']) && ($objForm = formsForm::openInModule($objGraphic->fields['id_form'])) && $objForm->isAccessible())
                 {
                     $intWidth = isset($_GET['forms_graphic_width']) && is_numeric($_GET['forms_graphic_width']) ? $_GET['forms_graphic_width'] : null;
 

@@ -43,7 +43,7 @@ if ($_REQUEST['op'] == 'demo')
     ini_set('max_execution_time', 0);
 
     $intDemoWorkspace = ploopi\system\demo::generate($arrDemoRapport);
-    $_SESSION['ploopi']['system_demo'] = array('workspace' => $intDemoWorkspace, 'rapport' => $arrDemoRapport);
+    ploopi\session::set(array('ploopi', 'system_demo'), array('workspace' => $intDemoWorkspace, 'rapport' => $arrDemoRapport));
 
     ploopi\output::redirect(ploopi\crypt::urlencode('admin.php?op=demo_done&reloadsession'), false);
 }

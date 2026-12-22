@@ -35,6 +35,15 @@ use ploopi;
  * S'appuie uniquement sur l'extension openssl, déjà requise par Ploopi.
  * Aucune dépendance Composer supplémentaire n'est introduite.
  *
+ * Contrôles de verify() : algorithme RS* imposé, clé de signature
+ * (use) de type RSA (kty, et type réel de la clé d'un certificat x5c), algorithme de
+ * la clé (alg) identique à celui du jeton s'il est déclaré, kid. Volontairement non
+ * contrôlés : l'entête « typ », facultatif (RFC 7519 § 5.1) et omis par la plupart
+ * des portails pour un jeton d'identité ; « at_hash », facultatif dans le flux
+ * Authorization Code (OpenID Connect Core § 3.1.3.6), le jeton d'accès étant reçu
+ * directement du point d'accès des jetons, par TLS. Les revendications (iss, aud,
+ * exp, nonce…) sont contrôlées par checkclaims() et par ploopi\oidc.
+ *
  * @package ploopi
  * @subpackage jwt
  * @copyright Ovensia
@@ -166,6 +175,11 @@ class jwt
             // Sélection par identifiant de clé si le jeton en fournit un
             if (!is_null($strKid) && isset($arrKey['kid']) && $arrKey['kid'] != $strKid) continue;
 
+            // Clé d'un autre type, ou déclarée pour un autre algorithme que celui du jeton
+            // (RFC 7517 § 4.1 et 4.4) : écartée, y compris sur la voie x5c
+            if (isset($arrKey['kty']) && $arrKey['kty'] !== 'RSA') continue;
+            if (isset($arrKey['alg']) && $arrKey['alg'] !== $strAlg) continue;
+
             $strPem = self::jwk2pem($arrKey);
             if ($strPem === false) continue;
 
@@ -173,6 +187,10 @@ class jwt
 
             $rscKey = openssl_pkey_get_public($strPem);
             if ($rscKey === false) continue;
+
+            // Le certificat x5c pourrait porter une clé EC : seule une clé RSA vérifie un RS*
+            $arrDetails = openssl_pkey_get_details($rscKey);
+            if (!is_array($arrDetails) || !isset($arrDetails['type']) || $arrDetails['type'] !== OPENSSL_KEYTYPE_RSA) continue;
 
             $intResult = openssl_verify($arrToken['signed'], $arrToken['signature'], $rscKey, self::$arrAlgos[$strAlg]);
 
