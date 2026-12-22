@@ -63,15 +63,18 @@ modules spécifiques, le garder tant qu'ils n'ont pas été éprouvés en mode s
 ## 4. Code et dépendances
 
 ```sh
-sudo git clone https://github.com/faf2019/ploopi.git /var/www/ploopi
+sudo git clone -b STABLE-2.3 https://github.com/ovensia/ploopi.git /var/www/ploopi
 cd /var/www/ploopi
 sudo composer install --no-dev --no-interaction
 sudo cp .htaccess_modele .htaccess
 ```
 
+`STABLE-2.3` est la version stable, qui ne reçoit que des corrections ; `master` porte le
+développement de la version suivante, à ne pas installer en production.
+
 Le `.htaccess` refuse les chemins cachés (`.git/`…), les fichiers du dépôt (`*.md`,
 `composer.*`, `*.yml`…) et les dossiers `tests/`, `docker/`, `screenshots/`. Mieux encore,
-servir une copie sans historique : `git archive master | sudo tar -x -C /var/www/ploopi`
+servir une copie sans historique : `git archive STABLE-2.3 | sudo tar -x -C /var/www/ploopi`
 ou `rsync --exclude .git`.
 
 `composer.lock` est versionné : l'installation est reproductible, avec les versions
@@ -457,6 +460,9 @@ sudo git pull
 sudo composer install --no-dev --no-interaction
 sudo tools/postinstall.sh www-data:www-data /var/www/ploopi-data
 ```
+
+`git pull` suit la branche installée. Une copie clonée sur `master` passe d'abord à la version
+stable : `sudo git fetch origin`, puis `sudo git checkout STABLE-2.3`.
 
 Puis, dans le backoffice, avec un compte administrateur système :
 
