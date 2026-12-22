@@ -19,9 +19,14 @@ laissez le temps de publier une correction avant toute divulgation.
 
 ## Versions corrigées
 
-Les corrections sont publiées dans la dernière version des branches `master` et `STABLE-2.3`
-(série 2.3). Une partie d'entre elles peut se trouver dans les modules : mettre à jour le socle **et** chaque module
-installé ([`doc/deploiement.md`](doc/deploiement.md), § 9).
+Les corrections sont publiées dans la dernière version des branches `master` et
+`STABLE-2.3` (série 2.3).
+
+La **série 2.2** (branche `STABLE-2.2`) **n'est plus maintenue** et ne reçoit plus de
+corrections de sécurité : passer à la série 2.3.
+
+Une partie des corrections peut se trouver dans les modules : mettre à jour le socle **et**
+chaque module installé ([`doc/deploiement.md`](doc/deploiement.md), § 9).
 
 ## Relectures de sécurité
 
