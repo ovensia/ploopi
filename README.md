@@ -24,7 +24,7 @@ Site historique : http://www.ploopi.org/
 ## Essayer en cinq minutes (Docker)
 
 ```sh
-git clone https://github.com/faf2019/ploopi.git
+git clone -b STABLE-2.3 https://github.com/ovensia/ploopi.git
 cd ploopi
 docker compose up --build -d
 # puis ouvrir http://localhost:8080/

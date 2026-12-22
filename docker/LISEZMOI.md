@@ -8,9 +8,12 @@ installer à la main.
 ## 1. Récupérer le dépôt
 
 ```sh
-git clone https://github.com/faf2019/ploopi.git
+git clone -b STABLE-2.3 https://github.com/ovensia/ploopi.git
 cd ploopi
 ```
+
+`STABLE-2.3` est la version stable, qui ne reçoit que des corrections ; `master` porte le
+développement de la version suivante.
 
 ## 2. Modifier les mots de passe (30 secondes)
 
@@ -249,7 +252,7 @@ docker compose version               # 2.24.4 ou plus récent
 ### 2. Récupérer le dépôt
 
 ```sh
-git clone https://github.com/faf2019/ploopi.git ~/ploopi   # -b <branche> au besoin
+git clone -b STABLE-2.3 https://github.com/ovensia/ploopi.git ~/ploopi
 cd ~/ploopi
 ```
 
