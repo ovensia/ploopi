@@ -19,8 +19,8 @@ laissez le temps de publier une correction avant toute divulgation.
 
 ## Versions corrigées
 
-Les corrections sont publiées dans la dernière version de la branche `master`. Une partie
-d'entre elles peut se trouver dans les modules : mettre à jour le socle **et** chaque module
+Les corrections sont publiées dans la dernière version des branches `master` et `STABLE-2.3`
+(série 2.3). Une partie d'entre elles peut se trouver dans les modules : mettre à jour le socle **et** chaque module
 installé ([`doc/deploiement.md`](doc/deploiement.md), § 9).
 
 ## Relectures de sécurité
